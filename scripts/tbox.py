@@ -464,16 +464,32 @@ class Worker:
             print(f"[status] {e}", flush=True)
 
     def talishar_for(self, wt: str) -> str:
+        """job の Talishar。メモリ上（/dev/shm）の写しを返す: Talishar は 1 手ごとに Games/ へ書くので、ディスクだと
+        並列で取り合って遅い（192 スレッドの箱で 96 局 134 秒 → /dev/shm で 23 秒、12-13）。"""
         p = os.path.join(wt, "tools/talishar/TALISHAR_COMMIT")
         want = open(p).read().strip() if os.path.exists(p) else os.environ["TALISHAR_COMMIT"]
-        if want == os.environ["TALISHAR_COMMIT"]:
-            return "/root/Talishar"
-        d = f"/root/talishar/{want}"
         with self.tal_lock:
-            if not os.path.isdir(d):
-                subprocess.run(["git", "fetch", "-q", "origin", want], cwd="/root/Talishar")
-                subprocess.run(["git", "worktree", "add", "-f", "--detach", d, want], cwd="/root/Talishar", check=True)
-        return d
+            src = "/root/Talishar"
+            if want != os.environ["TALISHAR_COMMIT"]:
+                src = f"/root/talishar/{want}"
+                if not os.path.isdir(src):
+                    subprocess.run(["git", "fetch", "-q", "origin", want], cwd="/root/Talishar")
+                    subprocess.run(["git", "worktree", "add", "-f", "--detach", src, want], cwd="/root/Talishar", check=True)
+            shm = f"/dev/shm/tal/{want}"
+            if os.path.isdir(shm):
+                return shm
+            try:
+                st = os.statvfs("/dev/shm")
+                if st.f_bavail * st.f_frsize < 1 << 30:
+                    raise OSError("/dev/shm が 1GB 未満")
+                os.makedirs(shm + ".tmp", exist_ok=True)
+                subprocess.run(f"tar -C {shlex.quote(src)} --exclude=.git -cf - . | tar -C {shlex.quote(shm + '.tmp')} -xf -",
+                               shell=True, check=True)
+                os.rename(shm + ".tmp", shm)
+                return shm
+            except (OSError, subprocess.CalledProcessError) as e:
+                print(f"[talishar] /dev/shm に置けない（ディスクのまま）: {e}", flush=True)
+                return src
 
     def job_env(self, tal: str) -> dict:
         env = {k: v for k, v in os.environ.items() if k not in ("HF_TOKEN", "CONTAINER_API_KEY", "TBOX_PY")}
