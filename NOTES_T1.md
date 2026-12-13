@@ -9,6 +9,11 @@
   - デッキの乱数は入力の乱数と別（`seed*104729+17`）。spec なしの局は以前と同じ。
   - 回帰: `record.py --games 1 --seed0 1000 --check 0.05 --max-moves 3000` が /home/user/gravy/traces/g1000.jsonl と入力列・状態・合法手の一覧すべて一致（738 行）。
 - [x] coverage.py: プールを pool.txt ∪ pool_v11.txt に、カードごとの使用回数、--min 未満、答えが 1 種類のプロンプト。
-- [ ] v1.1 のデッキで試走 → 新しいプロンプトの対応
+- [x] v1.1 のデッキで試走（/tmp/agentT1/try1・try3、16 局、--check 0.05）→ 検査の bad は OPT のパス 1 件だけ（パス＝今の並びのまま opt。数えない入力に追加、状態が同じことをテストで確認）。
+  - 新しいプロンプト: OPT（Eye of Ophidia）、MAYCHOOSEHAND（Sink Below）、MAYCHOOSEMULTIZONE（Crown of Providence、Tricorn、Base of the Mountain、Restless Bones、Sea Floor Salvage、Skeletal Puppetry）、CHOOSEMULTIZONE（Scrub the Deck）。語彙の追加は不要（opt は既にあった）。
+  - 乱数は Call to the Grave のサーチだけ（v1 と同じ）。Crown of Dominion は開始時に Gold（最初の state の items）。
+  - 両者のデッキと手札が尽きると終局しない局が 16 局中 2 局（4000 手で打ち切り）。本番は --max-moves 2000、打ち切りは unfinished/ に分ける。
+- [x] 重み: v1.1 のカード ×2、v1.1 の装備のブロック ×6（ブロックの確率 0.35→0.7）。v1 のデッキの局は不変。入れ替えで足す札・装備は seed の順に候補を回す。
+- [ ] 本番: /home/user/gravy/traces_v11（seed 3000〜3159、--swap 12 --swap-from v11、--check 0.02、--max-moves 2000、/tmp/agentT1/run_v11.sh）
 - [ ] traces_v11 128 局以上
 - [ ] test_record.py、TALISHAR_PROTOCOL.md

@@ -4,7 +4,7 @@ Rust エンジン（`engine/`）が Talishar と 1 手ずつ照合するため�
 Talishar の版は `tools/talishar/TALISHAR_COMMIT`（b34ad12b）。行番号はその版のもの（`ファイル:行`）。
 **事実**は Talishar を実際に動かして確かめたか、コードを読んで確かめたもの。確かめていないものは「推測」と書く。
 
-版: v1（2026-12-13）。出現回数は `python3 tools/talishar/coverage.py traces/*.jsonl` の値（§9）。
+版: v1（2026-12-13）、v1.1 の追記（2026-12-13、担当 T1。§2・§3.8・§4・§5.3・§6・§8・§9.2 の「v1.1」）。出現回数は `python3 tools/talishar/coverage.py traces/*.jsonl` の値（§9）。
 
 ---
 
@@ -17,6 +17,9 @@ Talishar の版は `tools/talishar/TALISHAR_COMMIT`（b34ad12b）。行番号は
 | `tools/talishar/record.py` | 無作為対局を記録して trace（JSONL）を作る。`--check` で列挙の抜き取り検査 |
 | `tools/talishar/coverage.py` | trace の集計（カード・能力・プロンプトの分岐の出現回数、終局率、手数） |
 | `tools/talishar/test_record.py` | record.py のテスト |
+| `tools/talishar/decks.py` | v1.1: 複数デッキからの選び方、入れ替えデッキ（`record.py --decks … --swap K`）、デッキの合法性の確認 |
+| `tools/talishar/import_human_lists.py` | v1.1: 人間の Gravy リストを `data/decks/human_1207/` に取り込む（相手のデッキ・候補プールの出どころ。学習の教師にはしない） |
+| `tools/talishar/pool_meta.json` | v1.1: プール（pool.txt ∪ pool_v11.txt）のカードの種類・部位・Legendary など（`dump_cards.php` の出力） |
 
 runner.php に足した要求（`--serve` で 1 行の JSON）:
 
@@ -62,6 +65,21 @@ Gravy ミラーで出た判断点（v1 の trace）:
 | OK | 見る人 | Chart the High Seas の 2 枚を見せる | ok |
 | CHOOSEMULTIZONE（`Choose_a_card_to_prevent_damage`） | ダメージを受ける人 | 防ぐ効果（Sawbones の「次のダメージを 1 防ぐ」が 2 つ以上あるとき）のどれを使うか。選択肢は `CURRENTTURNEFFECTS-i` | choose（zone `effect`） |
 | ORDERTRIGGERS | 誘発の持ち主 | 同時に誘発した自分の誘発の順番（例: Gold-Baited Hook と Avast Ye! の命中時） | order |
+
+v1.1 のプール（`data/pool_v11.txt`）で増えた判断点（v1.1 の trace、§9.2）:
+
+| phase | 誰に聞く | 意味 | 入力 |
+|---|---|---|---|
+| OPT | ピッチした人 | Eye of Ophidia をピッチしたときの opt 2（誘発。層 `TRIGGER` を両者がパスした後に聞く）。選択肢は `$turn[2]`＝`上;下`（初めは全部が上） | opt |
+| MAYCHOOSEHAND | 防御する人 | Sink Below「手札 1 枚をデッキの下に置いてよい（置いたら 1 枚引く）」 | choose（`myhand`）/ pass |
+| MAYCHOOSEMULTIZONE | 防御する人 | Crown of Providence「手札かアーセナルの 1 枚をデッキの下に（`Choose_a_card_to_sink`）」、Tricorn of Saltwater Death「watery grave のカードを捨ててよい」 | choose / pass |
+| MAYCHOOSEMULTIZONE | 防御する人 | Base of the Mountain「手札のアクションを追放してブロックに足す」。**1 枚ずつ聞き、パスで終わる**（ブロックしない Block カードは選択肢に出ない） | choose（`myhand`）/ pass |
+| MAYCHOOSEMULTIZONE | 攻撃する人 | Restless Bones（v1 の Jittery Bones と同じ形）、Sea Floor Salvage「墓地の 1 枚を裏向きに」（`mygrave`／`theirgrave`。Sunken Treasure と同じヘルプ文）、Circlet of Eternal End「攻撃側の追放の 1 枚を裏向きに」（`theirbanish`）、Violent Gusto「相手のオーラ（Loan Shark）を手札に戻す」（`theirauras`） | choose / pass |
+| MAYCHOOSEMULTIZONE | 出す人 | Skeletal Puppetry「コストの代わりに Ally を捨てるか」（`Discard_an_Ally_instead_of_paying_Skeletal_Puppetry's_cost?`） | choose（`myally`）/ pass |
+| CHOOSEMULTIZONE | 出す人 | Scrub the Deck「どちらのデッキの上を壊すか」（`Choose_whose_deck_to_scrub`、`mychar`／`theirchar`） | choose |
+| CHOOSEHAND | 命中された人 | Loot the Hold の命中時「1 枚捨てる」（`Choose_a_card_to_discard`） | choose |
+| BUTTONINPUT | Ally の持ち主 | Chowder・Moray le Fay の `Attack` / `Instant`（v1 の Sawbones と同じ） | button |
+| YESNO | 攻撃する人（手番） | Cheating Scoundrel: 賭け（wager）に負けるとき「代わりに手札を 1 枚捨てて勝つか」（`ProcessWager`、`CardDictionaries/Keywords.php:384-399`）。賭けをするかどうかは聞かない（攻撃時の誘発が `AddOnWagerEffects` を直接呼ぶ: `Classes/CardObjects/PENCards.php` の `cheating_scoundrel_red`。コードを読んだもの） | yes / no |
 
 この表は §9 の集計から作った。trace に出た全種類の一覧と回数は `coverage.py` の「prompt」の節（判断点|効果の元|ヘルプ文 → 答え）。
 
@@ -164,6 +182,17 @@ Ally（Anka、Chum、Sawbones、Riggermortis、Scooba）を押す（mode 24）�
 | RequireYesNoAnswer（50） | 0 | 1 なら `YESNO` でパスできない（どちらにせよ一覧には入れていない） |
 | 装備の宝石（char piece 9） | Gravy の装備はすべてオン（1 か 2） | オフの装備は `HasPlayableCard` で数えられず、それしか無ければ自動パスになる |
 
+### 3.8 v1.1 のプールで加わる自動処理・判断点の規則
+
+- **Crown of Dominion**: 開始時に Gold を 1 つ作る（`StartEffects.php:153-161`。決定キューの `PUTPLAY` で、聞かない）。trace の最初の行の `state` で
+  その席の `items` に `gold` がある（v1.1 の trace で確認）。エンジンは開始局面にこの Gold を置く。
+- **Arcane Barrier**（Nullrune Hood・Scuttle Toes）: プールに秘術（arcane）ダメージを与えるカードが無い（文面で確認）ので、払うかどうかのプロンプト
+  （`CHOOSEARCANE`）は出ない。Nullrune Hood は防御 0 の装備としてブロックにだけ使われる。
+- **Base of the Mountain** の追放は 1 枚ずつ MAYCHOOSEMULTIZONE で聞き、パスで終わる（選択肢が 1 つでも MAY なので聞く）。
+- **OPT**（Eye of Ophidia）: ピッチの誘発が層に積まれ、両者がパスして解決すると OPT で聞く。OPT は選択肢がいくつでも聞く（自動選択の規則に無い。
+  見たカードが 1 枚のときも聞くかは未確認: 推測では聞く）。
+- **相手のデッキリスト**（席ごとに違うデッキ）で判断点の規則は変わらない（runner.php はデッキファイルを席ごとに書くだけ。v1.1 の trace は席ごとに違うデッキ）。
+
 ---
 
 ## 4. 正規化した入力の語彙
@@ -190,7 +219,7 @@ Ally は `slot`（Talishar の Ally の配列の順＝場に出た順。0 から
 | `multi` | `items`（`{zone,card,…}` を並べ替えた列） | MULTICHOOSE…、MAXCOUNT 付きの CHOOSEMULTIZONE | 19、`chk`＝選択肢の添字 | 複数を選ぶ（v1 では未出現） |
 | `ok` | — | OK | 99 | 見た |
 | `order` | `cards`（誘発のカード ID の列。**後ろほど先に解決**） | ORDERTRIGGERS | `{"mode":"REORDER","button":"a,b"}`（ProcessInput の `REORDER`、`Libraries/NetworkingLibraries.php:1404-1407`、`ApplyTriggerOrder`:1655-） | 誘発の順番 |
-| `opt` | `top`、`bottom` | OPT | `"OPT"` | 上下に並べる（v1 では未出現） |
+| `opt` | `top`、`bottom` | OPT | `{"mode":"OPT","button":上の列,"card":下の列}`（runner.php が `OptAndLog` を呼ぶ） | 見たカードを上下に並べる。`top` の先頭がデッキの一番上、`bottom` は先頭から順にデッキの下へ（`bottom` の最後が一番下）。全部の分け方×並べ方を列挙（2 枚なら 6 通り。同名は 1 つ）。v1.1（Eye of Ophidia）で出現 |
 | `handtop` / `handbottom` | `card` | HANDTOPBOTTOM | 12 / 13 | （v1 では未出現） |
 | `choosetop`/`choosebottom`※ | `card` | CHOOSETOP / CHOOSEBOTTOM | 8 / 9 | （v1 では未出現。 ） |
 
@@ -244,6 +273,7 @@ Talishar は**払えないコストのカードのプレイも受け付ける**�
 | YESNO でのパス | NO と同じ（`PassInput`、`Libraries/NetworkingLibraries.php:1729-1731`） |
 | BUTTONINPUT でのパス（既定のボタンがあるとき）、CHOOSENUMBER・CHOOSEARCANE でのパス | 既定のボタン・`0` と同じ（:1732-1740） |
 | ORDERTRIGGERS でのパス | 既定の順（`DefaultTriggerOrderCardIDs`、:1606-1617）を受け入れる。同じ並びの `order` と同じ結果（2 例で状態を比べて確認） |
+| OPT でのパス（v1.1） | `$turn[2]` の今の並び（初めは見た順のまま全部が上）で `OptAndLog` する（`PassInput`、`Libraries/NetworkingLibraries.php:1762-1778`）。`{"t":"opt","top":[見た順],"bottom":[]}` と同じ状態になる（test_record.py `test_opt_pass_equals_keeping_order`）。record.py は `OPT` を `EXCLUDED_PASS_PROMPTS` に入れて `pass_shortcut` と数える |
 | PDECK でのパス | ピッチゾーンを今の順でまとめて戻す近道（`bottom` を先頭から順に選ぶのと同じ。:1754-） |
 | 解決ステップのアクションの近道 | §3.3 |
 | 同名の 2 枚目以降 | 同じ正規化入力（先頭の 1 枚と同じ結果。違う状態のもの（裏向きの墓地、Ally）は別の入力にしてある） |
@@ -267,6 +297,7 @@ test_record.py で確かめる。
 1 局 1 ファイル、1 行 1 JSON。
 
 - 1 行目: `{"v":1,"talishar_commit":"<sha>","seed":<int>,"scenario":{…runner.php に渡したもの…}}`
+  - v1.1: `record.py --decks`／`--swap` で作った局は `"decks":{"p1":{"base":元のリストのファイル,"k":入れ替えた枚数,"swaps":[[抜いた札,足した札],…],"trimmed":[60 枚にそろえるため抜いた札],"equip":[…]},"p2":…}` が付く（記録のためだけ。エンジンは `scenario` だけを読む）。
   - `scenario`: `p1`/`p2` の `hero`、`weapons`、`equip`、`deck`（上から順）、`hand`（開始時の手札。make_scenario.py: seed でデッキを切り、先頭 4 枚が手札）、
     `first`（先攻）、`format`（`cc`）、`turn`（0）、`talishar`（空）。runner.php はこの手札・デッキを開始時の引きの後で上書きする（「Rig the zones」）。
 - 2 行目から 1 判断点 1 行:
@@ -289,6 +320,13 @@ v1 の trace で `rand`/`shuffled` が付いたのは **Call to the Grave のサ
 Call to the Grave でパス（選ばない）したときはシャッフルしない（trace で確認）。デッキが 1 枚以下ならシャッフルしても乱数を引かない（`Deck::Shuffle`、`Classes/Deck.php:171-188`）。
 プールのほかのカード（Murderous Rabble・Saltwater Swell の公開、Chart の 2 枚、Blood in the Water・Jittery Bones のデッキの上の破壊、Compass の確認）は
 デッキの上を見るだけで乱数を使わない（コードを読んだ範囲と trace の両方で）。開始時のシャッフルは runner がシナリオのデッキ順で上書きするので trace には出ない。
+
+### 乱数を使う所（v1.1 のプール）
+
+v1.1 の trace（§9.2）でも `rand`／`shuffled` が付いたのは **Call to the Grave のサーチでカードを選んだとき**だけ。v1.1 で足したカードの効果
+（Eye of Ophidia の opt、Sink Below・Crown of Providence の「デッキの下に置いて 1 枚引く」、Scrub the Deck のデッキの上の破壊、Cheating Scoundrel の賭け、
+Sea Floor Salvage・Circlet の裏向き）は乱数を使わない（Talishar のコードを読んだ範囲と trace の両方。賭けの勝敗は戦闘の結果で決まる）。
+乱数の結果（シャッフル後のデッキ順）は v1 と同じく次の行の `state` の `deck` にある。
 
 ---
 
