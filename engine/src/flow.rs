@@ -817,6 +817,7 @@ impl Game {
         if playing {
             let cost = cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability);
             self.p[cur].need += cost;
+            self.p[cur].need += cards::v11_k4::cost_modifier(self, self.pend_card, self.pend_from); // v1.1 K4: Give No Quarter
             if self.p[cur].need < 0 {
                 self.p[cur].need = 0;
             }
@@ -1466,6 +1467,7 @@ impl Game {
             p.next_naa_ga = false;
             p.actions_played = 0;
             p.cards_played = 0;
+            p.drawn = 0; // v1.1 K4: CS_NumCardsDrawn
             for i in 0..p.n_allies as usize {
                 p.allies[i].status = 2;
             }
@@ -1491,6 +1493,10 @@ impl Game {
     /// DestroyCharacter
     /// 壊した装備は墓地へ置き、キャラクターの配列から取り除く（CoreLogic.php:2867-2900 DestroyCharacter → RemoveCharacter）。
     pub fn destroy_character(&mut self, player: u8, i: usize) {
+        // v1.1 K4: チェインに載っている装備（ブロックした Balance of Justice を起動したとき）は今のリンクから取り除く（CoreLogic.php:2880）
+        if self.p[player as usize].chr[i].on_chain {
+            crate::cards::v11_k4::remove_from_chain(self, player, self.p[player as usize].chr[i].card);
+        }
         let pl = &mut self.p[player as usize];
         let c = pl.chr[i].card;
         let n = pl.n_chr as usize;

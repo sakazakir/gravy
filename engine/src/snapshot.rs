@@ -40,6 +40,7 @@ fn zone_prefix(z: u8) -> &'static str {
         Z_THEIRALLY => "THEIRALLY",
         Z_EFFECT => "CURRENTTURNEFFECTS",
         crate::cards::v11_k1::Z_THEIRARS => "THEIRARS", // v1.1 K1
+        Z_MYARS => "MYARS",
         _ => "THEIRCHAR",
     }
 }
@@ -173,7 +174,7 @@ impl Game {
     /// 何を比べ何を比べないかは engine/README.md の「厳しい照合」。
     pub fn snapshot_x(&self) -> Value {
         let mut eff: Vec<String> =
-            self.eff[..self.n_eff as usize].iter().map(|e| format!("{}/{}", crate::cards::effect_name(e.id), e.player + 1)).collect();
+            self.eff[..self.n_eff as usize].iter().map(|e| crate::cards::v11_k4::effect_key(crate::cards::effect_name(e.id), e.player + 1, e.id, e.uid)).collect();
         eff.sort();
         let target = if self.n_chain == 0 && !self.chain_target_set {
             "NA".to_string()
@@ -206,6 +207,7 @@ impl Game {
                     "NextNAACardGoAgain": (p.next_naa_ga as u8).to_string(),
                     "NumActionsPlayed": p.actions_played.to_string(),
                     "NumCardsPlayed": p.cards_played.to_string(),
+                    "NumCardsDrawn": p.drawn.to_string(), // v1.1 K4
                 },
             });
         }
@@ -218,7 +220,7 @@ pub fn talishar_x(t: &Value) -> Value {
     let x = &t["x"];
     let mut eff: Vec<String> = x["effects"]
         .as_array()
-        .map(|a| a.iter().map(|e| format!("{}/{}", e[0].as_str().unwrap_or(""), e[1].as_str().unwrap_or(""))).collect())
+        .map(|a| a.iter().map(|e| crate::cards::v11_k4::talishar_effect_key(e)).collect())
         .unwrap_or_default();
     eff.sort();
     let s = |v: &Value| match v {
@@ -253,6 +255,7 @@ pub fn talishar_x(t: &Value) -> Value {
                 "NextNAACardGoAgain": csv("NextNAACardGoAgain"),
                 "NumActionsPlayed": csv("NumActionsPlayed"),
                 "NumCardsPlayed": csv("NumCardsPlayed"),
+                "NumCardsDrawn": csv("NumCardsDrawn"), // v1.1 K4
             },
         });
     }
@@ -271,6 +274,7 @@ fn zone_name(z: u8) -> &'static str {
         Z_MYALLY => "myally",
         Z_THEIRALLY => "theirally",
         crate::cards::v11_k1::Z_THEIRARS => "theirarsenal", // v1.1 K1（推測: 自動で選ばれるので記録には出ない見込み）
+        Z_MYARS => "myarsenal",
         _ => "theirchar",
     }
 }

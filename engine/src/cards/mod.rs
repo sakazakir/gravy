@@ -215,7 +215,7 @@ pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8,
     let excl = if from == F_HAND { c } else { 0 };
     let affordable = |g: &Game, p: u8, cost: i8, e: u8| !strict || affordable(g, p, cost, e);
     match info.ty {
-        TY_ACTION => main_ok && affordable(g, p, info.cost, excl),
+        TY_ACTION => main_ok && affordable(g, p, info.cost - v11_k4::cost_reduction(g, p, c, from), excl),
         TY_ATTACK => {
             if c == FEARLESS_CONFRONTATION_BLUE && from == F_HAND && instant_phase(phase) && fearless_ability_ok(g) {
                 return true;
@@ -243,6 +243,7 @@ pub fn equip_playable(g: &Game, p: u8, i: usize, phase: u8, main_ok: bool, stric
         // 解決ステップでは種類 A の起動は払わずにパス扱い（NetworkingLibraries.php:2741-2758）なので、払えなくても行き止まりにならない
         MAGE_MASTER_BOOTS => main_ok && (g.is_resolution_step() || affordable(g, p, 1, 0)),
         CARRION_CROWN => main_ok && hand_has_ally(g, p),
+        c if v11_k4::is_mine(c) => v11_k4::equip_playable(g, p, i, phase, main_ok, strict),
         _ => false,
     }
 }
@@ -323,7 +324,7 @@ pub fn is_shortcut_action(card: u8, from: u8) -> bool {
 /// CanPlayAsInstant（プレイを始める前）。
 pub fn can_play_as_instant(g: &Game, card: u8, from: u8, _idx: u8) -> bool {
     match from {
-        F_EQUIP => matches!(card, GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS),
+        F_EQUIP => matches!(card, GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS) || v11_k4::equip_is_instant(card),
         F_PLAY => match card {
             GOLDKISS_RUM => true,
             SAWBONES_DOCK_HAND_YELLOW => true,
@@ -347,6 +348,7 @@ pub fn resolved_ability_type(g: &Game, card: u8, from: u8, _idx: u8) -> u8 {
     match from {
         F_EQUIP => match card {
             GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS => AT_I,
+            c if v11_k4::equip_is_instant(c) => AT_I,
             _ => AT_A,
         },
         F_PLAY => match card {
@@ -529,6 +531,7 @@ pub fn pay_zone_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
                     g.add_dq(OP_C_CARRION_OPTS, p, 0, false);
                     g.add_dq(OP_C_DISCARD_HAND, p, 0, true);
                 }
+                c if v11_k4::is_mine(c) => v11_k4::pay_zone_costs_equip(g, c, p, i),
                 _ => {}
             }
         }
@@ -672,6 +675,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             }
             // LookAtTopCard（PEEKTOPCARD、持ち主だけ）。規則の状態は変わらない
             COMPASS_OF_SUNKEN_DEPTHS => g.kn_peek_top(p, 1),
+            c if v11_k4::is_mine(c) => v11_k4::play_ability(g, l),
             _ => {}
         },
         F_PLAY => match l.card {
@@ -792,6 +796,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             }
             c if v11_k1::is_mine(c) => v11_k1::play_ability(g, l), // v1.1 K1
             c if v11_k2::is_mine_play(c) => v11_k2::play_ability(g, l),
+            c if v11_k4::is_mine(c) => v11_k4::play_ability(g, l),
             _ => {}
         },
     }
@@ -861,6 +866,7 @@ fn resolved_ability_type_layer(l: Layer) -> u8 {
     match l.from {
         F_EQUIP => match l.card {
             GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS => AT_I,
+            c if v11_k4::equip_is_instant(c) => AT_I,
             _ => AT_A,
         },
         F_PLAY => match l.card {
@@ -898,6 +904,7 @@ pub fn on_block_resolve(g: &mut Game, card: u8, player: u8, _i: usize) {
     if card == SUNKEN_TREASURE_BLUE {
         g.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
     }
+    v11_k4::on_block_resolve(g, card, player, _i);
 }
 
 // ======================= コンバットの値 =======================
@@ -980,6 +987,7 @@ pub fn effect_name(id: u8) -> &'static str {
         E_CARRION => "carrion_crown",
         id if v11_k1::is_my_effect(id) => v11_k1::effect_name(id), // v1.1 K1
         id if v11_k2::is_my_effect(id) => v11_k2::effect_name(id),
+        id if v11_k4::is_my_effect(id) => v11_k4::effect_name(id),
         _ => "?",
     }
 }
@@ -1011,6 +1019,7 @@ pub fn effect_card(id: u8) -> u8 {
         E_GRAVY => GRAVY_BONES_SHIPWRECKED_LOOTER,
         id if v11_k1::is_my_effect(id) => v11_k1::effect_card(id), // v1.1 K1
         id if v11_k2::is_my_effect(id) => v11_k2::effect_card(id),
+        id if v11_k4::is_my_effect(id) => v11_k4::effect_card(id),
         _ => 0,
     }
 }
@@ -1030,7 +1039,7 @@ pub fn attack_has_go_again(g: &Game) -> bool {
     if v11_k3::attack_go_again(a) {
         return true;
     }
-    a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED && high_tide(g, a.player)
+    a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED && high_tide(g, a.player) || v11_k4::attack_go_again(g, a)
 }
 
 /// ヒット時の誘発（hero = ヒーローに当たった）。
@@ -1053,6 +1062,9 @@ pub fn chain_link_resolved(_g: &mut Game) {}
 
 /// チェインが閉じて装備がチェインから離れるとき: Blade Break は破壊、Battleworn は -1 カウンター。
 pub fn equip_leaves_chain(g: &mut Game, c: ChainCard) {
+    if v11_k4::equip_leaves_chain(g, c) {
+        return;
+    }
     let info = ci(c.card);
     let Some(k) = g.p[c.player as usize].chr_slot(c.card) else { return };
     if info.blade_break {
@@ -1148,6 +1160,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
         }
         c if v11_k2::is_mine_trigger(c) => v11_k2::process_trigger(g, l),
         c if v11_k3::is_mine(c) => v11_k3::process_trigger(g, l),
+        c if v11_k4::is_mine(c) => v11_k4::process_trigger(g, l),
         _ => {}
     }
 }
@@ -1533,6 +1546,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if v11_k1::is_my_op(op) => v11_k1::exec_op(g, f, last), // v1.1 K1
         op if v11_k2::is_my_op(op) => v11_k2::exec_op(g, f, last),
         op if v11_k3::is_my_op(op) => v11_k3::exec_op(g, f, last),
+        op if v11_k4::is_my_op(op) => v11_k4::exec_op(g, f, last),
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

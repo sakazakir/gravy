@@ -151,6 +151,7 @@ impl Game {
             Z_EFFECT => crate::cards::effect_card(self.eff[i].id),
             crate::cards::v11_k1::Z_THEIRARS => self.p[th].arsenal, // v1.1 K1
             crate::cards::v11_k2::Z_OPT => o.idx, // v1.1 K2: OPT で見ているカード（ID そのもの）
+            Z_MYARS => self.p[me].arsenal,
             _ => 0,
         }
     }
@@ -279,6 +280,9 @@ impl Game {
                     _ => {}
                 }
             }
+        }
+        if cards::v11_k4::chain_equip_playable(self, p, phase) {
+            return true; // v1.1 K4: 連鎖上の Balance of Justice
         }
         let mut out = ActionList::default();
         self.gen_moves(p, phase, &mut out, false);
