@@ -1,0 +1,299 @@
+"""学習の本体（同期: 対局 → 価値 → GAE → 更新）。
+
+    python3 -m train.run --env toy --out runs/toy1 --iters 50
+    python3 -m train.run --out runs/toy1 --resume          # runs/toy1 の最新のチェックポイントから続ける
+    python3 -m train.run --resume runs/toy1/ckpt_000040.pt --iters 80
+
+ログは <out>/log.jsonl（1 反復 1 行）。時間の内訳（対局の env・推論、価値、GAE、更新、評価、保存、その他）を
+実時間と突き合わせ、計っていない時間が大きければ警告を出す。
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import random
+import sys
+import time
+import warnings
+
+import numpy as np
+import torch
+
+from .envs import dims, make_env
+from .evaluate import RANDOM, play_match
+from .league import League
+from .model import Agent, net_from_config
+from .ppo import Collector, PPOConfig, RolloutBuffer, compute_advantages, make_optimizer, ppo_update
+
+
+def build_parser():
+    ap = argparse.ArgumentParser(description="Gravy の 2 席自己対戦 PPO")
+    ap.add_argument("--env", default="toy")
+    ap.add_argument("--envs", type=int, default=4096)
+    ap.add_argument("--threads", type=int, default=2, help="VecEnv のスレッド数")
+    ap.add_argument("--torch-threads", type=int, default=0, help="0 なら torch の既定")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--iters", type=int, default=100, help="この反復の番号まで進める（再開しても通しの番号）")
+    ap.add_argument("--device", default="auto")
+    # ネット
+    ap.add_argument("--width", type=int, default=256)
+    ap.add_argument("--depth", type=int, default=2)
+    ap.add_argument("--v-width", type=int, default=None)
+    ap.add_argument("--v-depth", type=int, default=None)
+    ap.add_argument("--obs-scale", type=float, default=0.125)
+    ap.add_argument("--amp", action="store_true")
+    ap.add_argument("--compile", action="store_true")
+    # PPO
+    d = PPOConfig()
+    ap.add_argument("--steps", type=int, default=d.n_steps)
+    ap.add_argument("--gamma", type=float, default=d.gamma)
+    ap.add_argument("--lam", type=float, default=d.lam)
+    ap.add_argument("--epochs", type=int, default=d.epochs)
+    ap.add_argument("--minibatch", type=int, default=d.minibatch)
+    ap.add_argument("--clip", type=float, default=d.clip)
+    ap.add_argument("--ent-coef", type=float, default=d.ent_coef)
+    ap.add_argument("--vf-coef", type=float, default=d.vf_coef)
+    ap.add_argument("--lr", type=float, default=d.lr)
+    ap.add_argument("--max-grad-norm", type=float, default=d.max_grad_norm)
+    # リーグ
+    ap.add_argument("--league-frac", type=float, default=0.25)
+    ap.add_argument("--league-size", type=int, default=16)
+    ap.add_argument("--snapshot-every", type=int, default=10)
+    # 評価・保存
+    ap.add_argument("--eval-every", type=int, default=10, help="無作為の方策との対戦（0 で無し）")
+    ap.add_argument("--eval-envs", type=int, default=1024)
+    ap.add_argument("--ckpt-every", type=int, default=10)
+    ap.add_argument("--keep", type=int, default=5, help="残すチェックポイントの数（0 で全部）")
+    ap.add_argument("--out", default="runs/default")
+    ap.add_argument("--resume", nargs="?", const="latest", default=None,
+                    help="チェックポイントのパス。値なしなら --out の最新")
+    ap.add_argument("--warn-gap", type=float, default=0.10, help="計っていない時間が実時間のこの割合を超えたら警告")
+    ap.add_argument("--quiet", action="store_true")
+    return ap
+
+
+def ppo_config(a) -> PPOConfig:
+    return PPOConfig(n_steps=a.steps, gamma=a.gamma, lam=a.lam, epochs=a.epochs, minibatch=a.minibatch, clip=a.clip,
+                     ent_coef=a.ent_coef, vf_coef=a.vf_coef, lr=a.lr, max_grad_norm=a.max_grad_norm)
+
+
+def latest_ckpt(out: str):
+    c = sorted(glob.glob(os.path.join(out, "ckpt_*.pt")))
+    return c[-1] if c else None
+
+
+def _sync(dev):
+    if dev.type == "cuda":
+        torch.cuda.synchronize()
+
+
+class Timer:
+    def __init__(self, dev):
+        self.dev, self.t = dev, {}
+
+    def __call__(self, name):
+        tm = self
+
+        class _C:
+            def __enter__(self):
+                _sync(tm.dev)
+                self.s = time.perf_counter()
+
+            def __exit__(self, *e):
+                _sync(tm.dev)
+                tm.t[name] = tm.t.get(name, 0.0) + time.perf_counter() - self.s
+
+        return _C()
+
+
+def save_ckpt(path, it, agent, opt, env, league, args, net_config):
+    ck = {
+        "iter": it,
+        "model": agent.net.state_dict(),
+        "opt": opt.state_dict(),
+        "net_config": net_config,
+        "args": vars(args),
+        "env_state": bytes(env.get_state()),
+        "league": league.state_dict(),
+        "rng_torch": torch.get_rng_state(),
+        "rng_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+        "rng_np": np.random.get_state(),
+        "rng_py": random.getstate(),
+    }
+    tmp = path + ".tmp"
+    torch.save(ck, tmp)
+    os.replace(tmp, path)
+
+
+def prune(out, keep):
+    if keep <= 0:
+        return
+    for p in sorted(glob.glob(os.path.join(out, "ckpt_*.pt")))[:-keep]:
+        os.remove(p)
+
+
+def train(args) -> dict:
+    """学習を回し、最後の反復のログ（dict）を返す。"""
+    if args.torch_threads > 0:
+        torch.set_num_threads(args.torch_threads)
+    dev = torch.device(("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device)
+    os.makedirs(args.out, exist_ok=True)
+
+    ck = None
+    if args.resume:
+        path = latest_ckpt(args.out) if args.resume == "latest" else args.resume
+        if path is None:
+            raise FileNotFoundError(f"{args.out} にチェックポイントが無い")
+        ck = torch.load(path, map_location="cpu", weights_only=False)
+        # 形に関わる設定はチェックポイントのものを使う（反復の上限・出力先・表示などは今の引数）
+        keep_now = {"iters", "out", "resume", "quiet", "eval_every", "ckpt_every", "keep", "warn_gap", "device",
+                    "torch_threads", "threads", "eval_envs"}  # threads は結果に影響しない（局ごとの種で決まる）
+        for k, v in ck["args"].items():
+            if k not in keep_now and hasattr(args, k):
+                setattr(args, k, v)
+
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    random.seed(args.seed)
+
+    obs_dim, cobs_dim, n_actions = dims(args.env)
+    net_config = dict(obs_dim=obs_dim, cobs_dim=cobs_dim, n_actions=n_actions, width=args.width, depth=args.depth,
+                      v_width=args.v_width, v_depth=args.v_depth, obs_scale=args.obs_scale)
+    if ck:
+        net_config = ck["net_config"]
+    net = net_from_config(net_config)
+    agent = Agent(net, dev, amp=args.amp, compile=args.compile)
+    cfg = ppo_config(args)
+    opt = make_optimizer(agent, cfg)
+    env = make_env(args.env, args.envs, args.threads, args.seed)
+    league = League(args.envs, args.league_frac, net_config, dev, args.league_size, args.snapshot_every, args.seed, args.amp)
+    start = 1
+    if ck:
+        agent.net.load_state_dict(ck["model"])
+        opt.load_state_dict(ck["opt"])
+        env.set_state(ck["env_state"])
+        league.load_state_dict(ck["league"])
+        torch.set_rng_state(ck["rng_torch"])
+        if ck["rng_cuda"] is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all(ck["rng_cuda"])
+        np.random.set_state(ck["rng_np"])
+        random.setstate(ck["rng_py"])
+        start = ck["iter"] + 1
+    buf = RolloutBuffer(cfg.n_steps, args.envs, obs_dim, cobs_dim, n_actions, dev)
+    col = Collector(env, agent, buf, league)
+    eval_env = make_env(args.env, args.eval_envs, args.threads, args.seed + 999_983) if args.eval_every > 0 else None
+    log_path = os.path.join(args.out, "log.jsonl")
+    if not ck and os.path.exists(log_path):
+        os.remove(log_path)
+    if ck and os.path.exists(log_path):
+        # 古いチェックポイントから再開したときは、その後の反復のログを捨てる（同じ反復が 2 行にならないように）
+        with open(log_path) as f:
+            lines = [x for x in f if x.strip() and json.loads(x)["iter"] <= ck["iter"]]
+        with open(log_path, "w") as f:
+            f.writelines(lines)
+    logf = open(log_path, "a")
+    if not args.quiet:
+        n_par = sum(p.numel() for p in agent.net.parameters())
+        print(f"device={dev} env={args.env} N={args.envs} T={cfg.n_steps} params={n_par:,} start={start}", file=sys.stderr)
+
+    rec = {}
+    run_t0 = time.perf_counter()
+    sum_walls = 0.0
+    total_steps = 0
+    for it in range(start, args.iters + 1):
+        tm = Timer(dev)
+        w0 = time.perf_counter()
+        with tm("league"):
+            opp = league.pick_opponent()
+        agent.net.eval()
+        with tm("rollout"):
+            cst = col.collect()
+        with tm("value"):
+            col.compute_values()
+        with tm("gae"):
+            adv, ret = compute_advantages(buf, cfg)
+        agent.net.train()
+        with tm("update"):
+            ust = ppo_update(agent, opt, buf, adv, ret, cfg)
+        with tm("league"):
+            league.maybe_snapshot(it, agent.net)
+        ev = None
+        if eval_env is not None and it % args.eval_every == 0:
+            agent.net.eval()
+            with tm("eval"):
+                ev = play_match(eval_env, agent, RANDOM, games_per_env=1, seed=it)
+        wall = time.perf_counter() - w0
+        parts = dict(tm.t)
+        parts["env"] = cst["t_env"]
+        parts["infer"] = cst["t_inf"]
+        parts["rollout_other"] = parts.pop("rollout") - cst["t_env"] - cst["t_inf"]
+        total_steps += cst["steps"]
+        rec = {
+            "iter": it,
+            "time": round(time.time(), 3),
+            "wall": wall,
+            "t_env": parts["env"],
+            "t_infer": parts["infer"],
+            "t_rollout_other": parts["rollout_other"],
+            "t_value": parts.get("value", 0.0),
+            "t_gae": parts.get("gae", 0.0),
+            "t_update": parts.get("update", 0.0),
+            "t_eval": parts.get("eval", 0.0),
+            "t_league": parts.get("league", 0.0),
+            "steps": cst["steps"],
+            "steps_per_s": cst["steps"] / wall,
+            "rollout_steps_per_s": cst["steps"] / max(cst["t_env"] + cst["t_inf"], 1e-9),
+            "update_samples_per_s": ust["samples"] * cfg.epochs / max(parts.get("update", 0.0), 1e-9),
+            "games": cst["games"],
+            "seat0_score": cst["seat0_score"],
+            "opponent_iter": opp,
+            "league_games": cst["league_games"],
+            "league_score": (cst["league_score"] / cst["league_games"]) if cst["league_games"] else None,
+            **ust,
+        }
+        if ev is not None:
+            rec.update(eval_random_score=ev["score"], eval_random_ci95=list(ev["ci95"]), eval_games=ev["games"],
+                       eval_avg_len=ev["avg_len"])
+        # 保存（計る）
+        t_ck = 0.0
+        if args.ckpt_every > 0 and (it % args.ckpt_every == 0 or it == args.iters):
+            c0 = time.perf_counter()
+            save_ckpt(os.path.join(args.out, f"ckpt_{it:06d}.pt"), it, agent, opt, env, league, args, net_config)
+            prune(args.out, args.keep)
+            t_ck = time.perf_counter() - c0
+        rec["t_ckpt"] = t_ck
+        wall_all = time.perf_counter() - w0
+        rec["wall"] = wall_all
+        measured = sum(rec[k] for k in ("t_env", "t_infer", "t_rollout_other", "t_value", "t_gae", "t_update", "t_eval",
+                                          "t_league", "t_ckpt"))
+        rec["t_unaccounted"] = wall_all - measured
+        if rec["t_unaccounted"] > max(args.warn_gap * wall_all, 0.05):
+            warnings.warn(f"反復 {it}: 内訳の合計 {measured:.3f}s と実時間 {wall_all:.3f}s がずれている")
+        sum_walls += wall_all
+        logf.write(json.dumps(rec) + "\n")
+        logf.flush()
+        if not args.quiet:
+            evs = f" vsRandom={ev['score']:.3f}" if ev else ""
+            ls = f" league={rec['league_score']:.3f}" if rec["league_score"] is not None else ""
+            print(f"it {it} {rec['steps_per_s']:,.0f} 手/s (env {rec['t_env']:.2f}s 推論 {rec['t_infer']:.2f}s "
+                  f"更新 {rec['t_update']:.2f}s) ent={ust['entropy']:.3f} kl={ust['kl']:.4f} games={cst['games']}{ls}{evs}",
+                  file=sys.stderr)
+    # 反復ごとの実時間の合計と、全体の実時間の突き合わせ
+    elapsed = time.perf_counter() - run_t0
+    if sum_walls > 0 and abs(elapsed - sum_walls) > max(args.warn_gap * elapsed, 0.5):
+        warnings.warn(f"反復ごとの実時間の合計 {sum_walls:.2f}s と全体の実時間 {elapsed:.2f}s がずれている")
+    logf.close()
+    rec["elapsed"] = elapsed
+    rec["total_steps"] = total_steps
+    return rec
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    return train(args)
+
+
+if __name__ == "__main__":
+    main()

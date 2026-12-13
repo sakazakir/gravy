@@ -1,0 +1,549 @@
+//! 合法手の列挙、行動の適用（ProcessInput に当たる）、自動パス（ProcessMacros に当たる）。
+//! 根拠: CardDictionary.php IsPlayable（1735-1962）、AI/PlayerMacros.php ProcessMacros / HasPlayableCard、
+//! Libraries/NetworkingLibraries.php ProcessInput（31-1420）。
+
+use crate::cards;
+use crate::cards_gen::*;
+use crate::flow::*;
+use crate::game::*;
+use crate::types::*;
+
+impl Game {
+    /// 判断するプレイヤー（0/1）。
+    #[inline]
+    pub fn to_act(&self) -> u8 {
+        self.current
+    }
+
+    /// 終局なら勝者（0/1）。引き分けは 2。
+    pub fn winner(&self) -> Option<u8> {
+        match self.winner {
+            0 => None,
+            1 => Some(0),
+            2 => Some(1),
+            _ => Some(2),
+        }
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.winner != 0
+    }
+
+    /// 今の判断点の合法手。
+    pub fn legal(&self, out: &mut ActionList) {
+        out.clear();
+        if self.winner != 0 {
+            return;
+        }
+        let p = self.current;
+        match self.phase {
+            PH_M | PH_INSTANT | PH_A | PH_D | PH_B | PH_P => {
+                self.gen_moves(p, self.phase, out, true);
+                if self.phase != PH_P {
+                    out.push(Action::PASS);
+                }
+            }
+            PH_ARS => {
+                let pl = p as usize;
+                for &c in self.p[pl].hand.as_slice() {
+                    out.push(Action::new(A_TO_ARS, c));
+                }
+                // ARS でも Ally の攻撃は出せる（TALISHAR_PROTOCOL.md §3.6、CardDictionary.php:1912-1923）
+                for i in 0..self.p[pl].n_allies as usize {
+                    if cards::ally_playable(self, p, i, PH_ARS, false, true) {
+                        out.push(Action::new(A_ALLY, i as u8));
+                    }
+                }
+                out.push(Action::PASS);
+            }
+            PH_PDECK => {
+                let pl = p as usize;
+                for &c in self.p[pl].pitch.as_slice() {
+                    out.push(Action::new(A_PDECK, c));
+                }
+                // PDECK のパス（今の順でまとめて戻す）は数えない（TALISHAR_PROTOCOL.md §5.3）
+            }
+            PH_YESNO => {
+                out.push(Action::new(A_YES, 0));
+                out.push(Action::new(A_NO, 0));
+            }
+            PH_OK => out.push(Action::PASS),
+            PH_CHOOSEMZ | PH_MAYCHOOSEMZ | PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_CHOOSEDECK | PH_MAYCHOOSEDECK => {
+                self.gen_option_moves(out);
+                if self.phase == PH_MAYCHOOSEMZ || self.phase == PH_MAYCHOOSEHAND || self.phase == PH_MAYCHOOSEDECK {
+                    out.push(Action::PASS);
+                }
+            }
+            PH_BUTTON => {
+                for i in 0..self.n_opts as usize {
+                    if self.opts[i].idx == BTN_ATTACK && !cards::button_attack_affordable(self) {
+                        continue;
+                    }
+                    out.push(Action::new(A_BUTTON, self.opts[i].idx));
+                }
+            }
+            PH_ORDERTRIG => out.push(Action::PASS),
+            _ => {}
+        }
+    }
+
+    fn gen_option_moves(&self, out: &mut ActionList) {
+        for i in 0..self.n_opts as usize {
+            let o = self.opts[i];
+            if o.zone == 8 {
+                out.push(Action::new(A_TARGET, 0));
+            } else if self.phase == PH_CHOOSEMZ && self.is_target_prompt() {
+                out.push(Action::new(A_TARGET, 1 + o.idx));
+            } else {
+                let c = self.opt_card(o) & 0x7f;
+                out.push(Action::new(A_CHOOSE, (o.zone << 5) | (c & 31)));
+            }
+        }
+    }
+
+    fn is_target_prompt(&self) -> bool {
+        self.n_opts > 0 && (self.opts[0].zone == 8 || (self.n_dq > 0 && self.dq[0].op == OP_PROCESSTARGET))
+    }
+
+    /// 選択肢が指すカード。
+    pub fn opt_card(&self, o: Opt) -> u8 {
+        let me = self.current as usize;
+        let th = 1 - me;
+        let i = o.idx as usize;
+        match o.zone {
+            Z_MYHAND => self.p[me].hand.c[i],
+            Z_MYDECK => self.p[me].deck.c[i],
+            Z_MYGRAVE => self.p[me].grave.c[i] & 0x7f,
+            Z_THEIRGRAVE => self.p[th].grave.c[i] & 0x7f,
+            Z_MYITEMS => self.p[me].items.c[i],
+            Z_THEIRITEMS => self.p[th].items.c[i],
+            Z_MYALLY => self.p[me].allies[i].card,
+            Z_THEIRALLY => self.p[th].allies[i].card,
+            8 => self.p[th].hero(),
+            _ => 0,
+        }
+    }
+
+    /// 優先権のある判断点（M/INSTANT/A/D/B/P）で、パス以外の手を out に足す。
+    /// strict = true: 合法手（払えない手・解決ステップの近道を除く。TALISHAR_PROTOCOL.md §3.3・§5.2）。
+    /// strict = false: Talishar の HasPlayableCard（IsPlayable だけ。資源を見ない。墓地は見ない）。自動パスの判定用。
+    pub fn gen_moves(&self, p: u8, phase: u8, out: &mut ActionList, strict: bool) {
+        let pl = p as usize;
+        let me = &self.p[pl];
+        match phase {
+            PH_P => {
+                for &c in me.hand.as_slice() {
+                    if ci(c).pitch > 0 {
+                        out.push(Action::new(A_HAND, c));
+                    }
+                }
+            }
+            PH_B => {
+                // 対象が Ally の B は普通は自動パスされるが、自動処理の 10 回の上限（unsettled、TALISHAR_PROTOCOL.md §3.4）で
+                // 止まったときは IsPlayable がブロックを出せるとする（対象を見ない）ので、ここでも対象は見ない。
+                for &c in me.hand.as_slice() {
+                    let info = ci(c);
+                    if info.block >= 0 && info.ty != TY_DR {
+                        out.push(Action::new(A_HAND, c));
+                    }
+                }
+                for i in 0..me.n_chr as usize {
+                    let e = me.chr[i];
+                    if e.status != 0 && !e.on_chain && ci(e.card).block >= 0 && ci(e.card).ty == TY_EQUIP {
+                        out.push(Action::new(A_EQUIP, i as u8));
+                    }
+                }
+            }
+            _ => {
+                let instant_ok = matches!(phase, PH_M | PH_A | PH_D | PH_INSTANT);
+                let main_ok = phase == PH_M && self.ap > 0 && p == self.main && !self.has_pending_attack_layer();
+                // 解決ステップ: アクションカードと Gold は近道なので合法手に入れない（TALISHAR_PROTOCOL.md §3.3。装備の起動は数える）
+                let shortcut = strict && self.is_resolution_step(); // legal.php LegalIsResolutionShortcut（P・B 以外）
+                // 手札
+                for &c in me.hand.as_slice() {
+                    if cards::hand_playable(self, p, c, phase, main_ok, F_HAND, strict) && !(shortcut && cards::is_shortcut_action(c, F_HAND)) {
+                        out.push(Action::new(A_HAND, c));
+                    }
+                }
+                // アーセナル
+                if me.arsenal != 0 && cards::hand_playable(self, p, me.arsenal, phase, main_ok, F_ARS, strict) && !(shortcut && cards::is_shortcut_action(me.arsenal, F_ARS)) {
+                    out.push(Action::new(A_ARS_PLAY, 0));
+                }
+                // 墓地（watery grave）
+                if strict && self.has_effect(E_GRAVY, p) && me.chr[0].status != 0 {
+                    for (gi, &g) in me.grave.as_slice().iter().enumerate() {
+                        if g & FACE_DOWN != 0 || !ci(g).watery_grave {
+                            continue;
+                        }
+                        if cards::hand_playable(self, p, g, phase, main_ok, F_GY, strict) && !(shortcut && cards::is_shortcut_action(g, F_GY)) {
+                            out.push(Action::new(A_GRAVE, g));
+                        }
+                        let _ = gi;
+                    }
+                }
+                if instant_ok {
+                    // ヒーロー・装備
+                    for i in 0..me.n_chr as usize {
+                        if cards::equip_playable(self, p, i, phase, main_ok, strict) {
+                            out.push(Action::new(A_EQUIP, i as u8));
+                        }
+                    }
+                    // アイテム
+                    for &c in me.items.as_slice() {
+                        // HasPlayableCard は ItemActiveStateTracked のアイテム（Goldkiss Rum）を
+                        // ジェム状態が 0（既定、CardDictionary.php:3898）のとき見ない（AI/PlayerMacros.php:540-544）
+                        if !strict && c == crate::cards_gen::GOLDKISS_RUM {
+                            continue;
+                        }
+                        if cards::item_playable(self, p, c, phase, main_ok, strict) && !(shortcut && cards::is_shortcut_action(c, F_PLAY)) {
+                            out.push(Action::new(A_ITEM, c));
+                        }
+                    }
+                    // Ally
+                    for i in 0..me.n_allies as usize {
+                        if cards::ally_playable(self, p, i, phase, main_ok, strict) {
+                            out.push(Action::new(A_ALLY, i as u8));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 層に攻撃が積まれている間はアクションをプレイできない（このエンジンでは M で層があるときは INSTANT になる）。
+    fn has_pending_attack_layer(&self) -> bool {
+        self.layers().iter().any(|l| l.kind != LK_RESOLUTION)
+    }
+
+    /// IsReactionPhase（CardLogic.php:4369）
+    pub fn is_reaction_phase(&self) -> bool {
+        matches!(self.phase, PH_A | PH_D) || matches!(self.dq_saved_phase, PH_A | PH_D)
+    }
+
+    pub fn has_playable(&self, p: u8, phase: u8) -> bool {
+        // HasPlayableCard は戦闘連鎖の今のリンクのカードも IsPlayable("CC") で見る（AI/PlayerMacros.php:556-561）。
+        // 防御リアクションは CanPlayAsInstant が場所を問わず真になるので、連鎖上の Blood in the Water でも
+        // 防御側は「出せるカードがある」扱いになり、自動パスされない（合法手はパスだけ）。
+        if p == self.def() && self.is_hero_attack_target() && cards::dr_window(self, phase) {
+            for c in &self.chain[..self.n_chain as usize] {
+                if c.card != 0 && crate::cards_gen::CARDS[c.card as usize].ty == TY_DR {
+                    return true;
+                }
+            }
+        }
+        // 連鎖上の装備（ブロックに出た Compass / Dead Threads）も IsPlayable("CC") で Instant の能力として数える。
+        // 持ち主を問わない（自分の装備はジェム状態 0 なら飛ばすが、既定は 1 とみなす。推測）。
+        // IsPlayRestricted は連鎖上の添字を MYCHAR の生の添字として見るので、添字 1 以上ではタップを見ない
+        // （SEAShared.php:1244、CharacterPieces=16。推測を含む）。Dead Threads は今の手番側の
+        // NumAllyPutInGraveyard を見る（CardDictionary.php:3184）。lockstep seed 6 で確認。
+        if matches!(phase, PH_INSTANT | PH_M) {
+            for c in &self.chain[..self.n_chain as usize] {
+                if c.from != F_EQUIP {
+                    continue;
+                }
+                match c.card {
+                    crate::cards_gen::COMPASS_OF_SUNKEN_DEPTHS => return true,
+                    crate::cards_gen::DEAD_THREADS if self.p[p as usize].allies_to_grave > 0 => return true,
+                    _ => {}
+                }
+            }
+        }
+        let mut out = ActionList::default();
+        self.gen_moves(p, phase, &mut out, false);
+        !out.is_empty()
+    }
+
+    /// IsHeroAttackTarget
+    pub fn is_hero_attack_target(&self) -> bool {
+        self.n_chain > 0 && self.attack_target_ally == 0
+    }
+
+    // ======================= 行動の適用 =======================
+    /// 1 手進め、次の判断点か終局で止まる。
+    pub fn step(&mut self, a: Action) {
+        self.steps += 1;
+        self.apply(a);
+        self.macros();
+        if self.winner != 0 && self.phase != PH_YESNO {
+            self.phase = PH_OVER;
+            self.current = 0;
+        }
+    }
+
+    /// step の後、合法手が 1 つの間は自動で進める（学習・探索用の薄いラッパー）。
+    pub fn step_auto(&mut self, a: Action) {
+        self.step(a);
+        let mut l = ActionList::default();
+        loop {
+            if self.winner != 0 {
+                return;
+            }
+            self.legal(&mut l);
+            if l.len() != 1 {
+                return;
+            }
+            self.step(l.a[0]);
+        }
+    }
+
+    fn apply(&mut self, a: Action) {
+        let p = self.current;
+        let pl = p as usize;
+        let arg = a.arg();
+        match a.kind() {
+            A_PASS => self.pass_input(),
+            A_HAND => {
+                let Some(i) = self.p[pl].hand.find(arg) else { return };
+                self.p[pl].hand.remove(i);
+                if self.phase == PH_P {
+                    self.pitch_card(arg);
+                } else {
+                    self.play_card(arg, F_HAND, i as u8);
+                }
+            }
+            A_EQUIP => {
+                let i = arg as usize;
+                let c = self.p[pl].chr[i].card;
+                if self.phase == PH_B {
+                    self.p[pl].chr[i].on_chain = true;
+                }
+                self.play_card(c, F_EQUIP, arg);
+            }
+            A_ITEM => {
+                let Some(i) = self.p[pl].items.find(arg) else { return };
+                self.play_card(arg, F_PLAY, i as u8);
+            }
+            A_ALLY => {
+                let i = arg as usize;
+                self.p[pl].allies[i].status = 1;
+                let c = self.p[pl].allies[i].card;
+                self.play_card(c, F_PLAY, arg);
+            }
+            A_GRAVE => {
+                let Some(i) = self.p[pl].grave.find(arg) else { return };
+                self.play_card(arg, F_GY, i as u8);
+            }
+            A_ARS_PLAY => {
+                let c = self.p[pl].arsenal;
+                self.p[pl].arsenal = 0;
+                self.p[pl].arsenal_up = false;
+                self.play_card(c, F_ARS, 0);
+            }
+            A_TO_ARS => {
+                let Some(i) = self.p[pl].hand.find(arg) else { return };
+                self.p[pl].hand.remove(i);
+                self.p[pl].arsenal = arg;
+                self.p[pl].arsenal_up = false;
+                self.pass_turn();
+            }
+            A_PDECK => {
+                let Some(i) = self.p[pl].pitch.find(arg) else { return };
+                self.pitch_deck(p, i);
+                self.pass_turn();
+            }
+            A_YES => self.continue_dq(Lr::Yes),
+            A_NO => self.continue_dq(Lr::No),
+            A_CHOOSE => {
+                let zone = arg >> 5;
+                let card = arg & 31;
+                for i in 0..self.n_opts as usize {
+                    let o = self.opts[i];
+                    if o.zone == zone && (self.opt_card(o) & 31) == card {
+                        self.continue_dq(Lr::Mz(o.zone, o.idx));
+                        return;
+                    }
+                }
+            }
+            A_TARGET => {
+                if arg == 0 {
+                    self.continue_dq(Lr::Mz(8, 0));
+                } else {
+                    self.continue_dq(Lr::Mz(Z_THEIRALLY, arg - 1));
+                }
+            }
+            A_BUTTON => self.continue_dq(Lr::Num(arg as i16)),
+            _ => {}
+        }
+    }
+
+    // ======================= 自動パス =======================
+    /// ProcessMacros（既定のプレイヤー設定）。Talishar が聞かずに進める所をここで進める。
+    pub fn macros(&mut self) {
+        let mut last_phase = self.phase;
+        let mut i = 0;
+        let mut changed = true;
+        while i < 10 && changed {
+            if self.winner != 0 {
+                return;
+            }
+            if last_phase != self.phase {
+                i = 0;
+            }
+            last_phase = self.phase;
+            changed = false;
+            match self.phase {
+                PH_B => {
+                    if !self.is_hero_attack_target() {
+                        changed = true;
+                        self.pass_input();
+                    }
+                }
+                PH_ENDPHASE | PH_STARTTURN => {
+                    changed = true;
+                    self.pass_input();
+                }
+                PH_P => {
+                    if let Some(c) = self.forced_pitch() {
+                        let pl = self.current as usize;
+                        self.p[pl].hand.remove(0);
+                        changed = true;
+                        self.pitch_card(c);
+                    }
+                }
+                PH_INSTANT | PH_M => {
+                    if self.phase == PH_INSTANT || (self.phase == PH_M && (self.ap == 0 || self.current != self.main)) {
+                        let cur = self.current;
+                        if !self.has_playable(cur, self.phase) {
+                            changed = true;
+                            self.pass_input();
+                        } else if self.n_layers > 0 && (self.phase == PH_INSTANT || self.layers[0].kind == LK_RESOLUTION) {
+                            let first = self.layers[0].kind;
+                            if first == LK_DEFENDSTEP || first == LK_ATTACKSTEP {
+                                changed = true;
+                                self.pass_input();
+                            }
+                        }
+                    }
+                }
+                PH_CHOOSEMZ | PH_CHOOSEHAND => {
+                    if self.n_opts == 1 {
+                        changed = true;
+                        let o = self.opts[0];
+                        self.continue_dq(Lr::Mz(o.zone, o.idx));
+                    } else if self.n_opts > 1 && self.interchangeable() {
+                        changed = true;
+                        let o = self.opts[0];
+                        self.continue_dq(Lr::Mz(o.zone, o.idx));
+                    }
+                }
+                PH_BUTTON => {
+                    if self.n_opts == 1 {
+                        changed = true;
+                        let b = self.opts[0].idx;
+                        self.continue_dq(Lr::Num(b as i16));
+                    }
+                }
+                _ => {}
+            }
+            // 解決ステップ中に出そうとしたアクション（StorePendingNAA）をチェインが閉じた後に出す
+            if self.winner == 0 && self.phase == PH_M && self.current == self.main && self.ap > 0 && !self.is_resolution_step() {
+                let m = self.main as usize;
+                let c = self.pending_naa[m];
+                if c != 0 {
+                    self.pending_naa[m] = 0;
+                    if let Some(hi) = self.p[m].hand.find(c) {
+                        if cards::hand_playable(self, self.main, c, PH_M, true, F_HAND, true) {
+                            self.p[m].hand.remove(hi);
+                            self.play_card(c, F_HAND, hi as u8);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+    }
+
+    /// InterchangeableChoices: 同じゾーンで同じ状態のカードだけなら選ぶ意味がない。
+    fn interchangeable(&self) -> bool {
+        let z = self.opts[0].zone;
+        if !matches!(z, Z_MYHAND | Z_MYGRAVE | Z_MYITEMS | Z_MYALLY) {
+            return false;
+        }
+        let first = self.opts[0];
+        for k in 1..self.n_opts as usize {
+            let o = self.opts[k];
+            if o.zone != z {
+                return false;
+            }
+            if z == Z_MYALLY {
+                let me = &self.p[self.current as usize];
+                let a = me.allies[first.idx as usize];
+                let b = me.allies[o.idx as usize];
+                if a.card != b.card || a.life != b.life || a.status != b.status || a.tapped != b.tapped {
+                    return false;
+                }
+            } else if self.opt_card(o) != self.opt_card(first) {
+                return false;
+            } else if z == Z_MYGRAVE {
+                let me = &self.p[self.current as usize];
+                if me.grave.c[o.idx as usize] != me.grave.c[first.idx as usize] {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// ForcedPitchIndex: 手札を全部ピッチしないと払えないなら先頭から自動でピッチする。
+    fn forced_pitch(&self) -> Option<u8> {
+        let me = &self.p[self.current as usize];
+        if me.hand.is_empty() {
+            return None;
+        }
+        let mut total = 0i32;
+        let mut minp = i32::MAX;
+        for &c in me.hand.as_slice() {
+            let pv = ci(c).pitch as i32;
+            if pv <= 0 {
+                return None;
+            }
+            total += pv;
+            minp = minp.min(pv);
+        }
+        let avail = me.res as i32;
+        let req = me.need as i32;
+        if avail + total < req {
+            return None;
+        }
+        if avail + total - minp >= req {
+            return None;
+        }
+        Some(me.hand.c[0])
+    }
+
+    /// 終局までの手数の上限などに使う、ゾーンのカード総数（不変量の確認用）。
+    pub fn card_count(&self, p: usize) -> usize {
+        let me = &self.p[p];
+        let grave = me.grave.as_slice().iter().filter(|&&c| !matches!(ci(c).ty, TY_EQUIP | TY_HERO | TY_TOKEN)).count();
+        let mut n = me.hand.len() + me.deck.len() + grave + me.pitch.len() + me.banish.len() + (me.arsenal != 0) as usize;
+        n += me.allies().len();
+        n += me.auras.as_slice().iter().filter(|&&c| ci(c).ty != TY_TOKEN).count();
+        // チェインの上
+        for i in 0..self.n_chain as usize {
+            let c = self.chain[i];
+            if c.player as usize == p && c.from != F_EQUIP && c.from != F_PLAY {
+                n += 1;
+            }
+        }
+        for i in 0..self.n_past as usize {
+            let c = self.past[i];
+            if c.player as usize == p && c.from != F_EQUIP && c.from != F_PLAY && c.still_on_chain {
+                n += 1;
+            }
+        }
+        for l in self.layers() {
+            if l.kind == LK_CARD && l.player as usize == p && (l.from == F_HAND || l.from == F_GY || l.from == F_ARS) {
+                // 墓地からプレイした層はまだ墓地に残っている（支払い後に取り除く）
+                n += 1;
+            }
+        }
+        // 支払い中（層を作らないブロックは除く）
+        n
+    }
+}
+
+#[allow(dead_code)]
+fn _unused() {
+    let _ = GOLD;
+}

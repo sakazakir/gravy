@@ -1,0 +1,38 @@
+[package]
+name = "gravy_engine"
+version = "0.1.0"
+edition = "2021"
+description = "Gravy Bones ミラー専用の高速ルールエンジン（Talishar と判断点まで一致させる）"
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.test]
+opt-level = 2
+
+[[bin]]
+name = "selfplay"
+path = "src/bin/selfplay.rs"
+
+[[bin]]
+name = "bench"
+path = "src/bin/bench.rs"
+
+[[bin]]
+name = "stepper"
+path = "src/bin/stepper.rs"
+
+[[bin]]
+name = "serve"
+path = "src/bin/serve.rs"
+
+[[bin]]
+name = "replay"
+path = "src/bin/replay.rs"

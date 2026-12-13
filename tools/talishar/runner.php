@@ -35,6 +35,7 @@ include_once "MenuFiles/StartHelper.php";
 // Talishar removed its puzzle code after 2026-11-03: then this tool's own copy of the step helpers is used.
 if (file_exists("Libraries/PuzzleVerify.php")) include_once "Libraries/PuzzleVerify.php";
 else include_once __DIR__ . "/puzzle_compat.php";
+include_once __DIR__ . "/legal.php";   // record.py の {"legal":true} / {"probe":[...]}
 
 // --- Start a game the way Start.php does, from deck files -------------------------------------------------
 $gameName = (string)random_int(900000000, 999999999);
@@ -149,12 +150,43 @@ function Snapshot()
     for ($i = 0; $i + CharacterPieces() <= count($ch); $i += CharacterPieces())
       $out["p$p"]["char"][] = [$ch[$i], intval($ch[$i + 1]), intval($ch[$i + 4]), intval($ch[$i + 14] ?? 0)];
   }
+  // record.py（担当 A）: エンジンと比べるための追加の項目（docs/TALISHAR_PROTOCOL.md「Snapshot の x」）。既存の項目は変えない。
+  $out["x"] = SnapshotExtra();
   // Blinding of the Old Ones renames every card of a blinded player "<id>~BLIND" for their turn (BlindPlayer,
   // MPGShared.php:131): the snapshot lists the plain ids, only the hero keeps the mark (the engine's sage.blind_now).
   $heroes = [$out["p1"]["hero"], $out["p2"]["hero"]];
   $out = StripBlind($out);
   [$out["p1"]["hero"], $out["p2"]["hero"]] = $heroes;
   return $out;
+}
+
+// Snapshot の "x": 今ターンの効果、各ゾーンの全要素（piece ごと）、class state と combat chain state の既定値でないもの、
+// 資源、ターンの情報。Talishar の配列をそのまま切り分けるだけ（意味は Constants.php のコメント）。
+function SnapshotExtra()
+{
+  global $currentTurnEffects, $nextTurnEffects, $combatChainState, $layers, $turn, $chainLinks, $chainLinkSummary, $classStateDefaults;
+  global $actionPoints, $mainPlayer, $defPlayer, $currentPlayer, $decisionQueue, $dqVars, $EffectContext, $firstPlayer, $currentTurn;
+  $chunk = fn($a, $n) => $n > 0 ? array_chunk(array_values($a), $n) : [];
+  $x = ["turn" => array_values($turn ?? []), "first" => intval($firstPlayer), "effects" => $chunk($currentTurnEffects ?? [], CurrentTurnEffectsPieces()),
+    "next_effects" => $chunk($nextTurnEffects ?? [], NextTurnEffectsPieces()), "layers" => $chunk($layers ?? [], LayerPieces()),
+    "chain_links" => array_map(fn($l) => $chunk($l, ChainLinksPieces()), $chainLinks ?? []),
+    "link_summary" => $chunk($chainLinkSummary ?? [], ChainLinkSummaryPieces()),
+    "dq" => array_values($decisionQueue ?? []), "context" => strval($EffectContext ?? "")];
+  $ccs = [];
+  foreach ($GLOBALS as $k => $v) if (is_string($k) && str_starts_with($k, "CCS_") && is_int($v)) $ccs[substr($k, 4)] = $combatChainState[$v] ?? null;
+  $x["ccs"] = $ccs;
+  foreach ([1, 2] as $p) {
+    $cs = [];
+    $st = GetPlayerClassState($p);
+    foreach ($classStateDefaults as $name => $def) if (isset($st[$name]) && strval($st[$name]) !== strval($def)) $cs[$name] = $st[$name];
+    $x["p$p"] = ["class_state" => $cs, "resources" => array_values(GetResources($p)),
+      "char" => $chunk(GetPlayerCharacter($p), CharacterPieces()), "grave" => $chunk(GetDiscard($p), DiscardPieces()),
+      "arsenal" => $chunk(GetArsenal($p), ArsenalPieces()), "items" => $chunk(GetItems($p), ItemPieces()),
+      "auras" => $chunk(GetAuras($p), AuraPieces()), "allies" => $chunk(GetAllies($p), AllyPieces()),
+      "pitch" => $chunk(GetPitch($p), PitchPieces()), "banish" => $chunk(GetBanish($p), BanishPieces()),
+      "char_effects" => array_values(GetCharacterEffects($p) ?? [])];
+  }
+  return $x;
 }
 
 // A blinded player's card id without its "~BLIND" (fuzz.py names the engine's card)
@@ -301,6 +333,19 @@ function BeginStep($p, $st)
 function RunStep($st)
 {
   global $turn, $layers, $mainPlayer, $currentPlayer, $currentTurn, $lastWrittenGamestate;
+  // record.py（担当 A）: 今の判断点の合法な入力の一覧（legal.php）。状態は変えない。
+  if (isset($st["legal"])) {
+    PuzzleBeginStep(1);
+    return ["legal" => LegalInputs(), "state" => Snapshot(), "unsettled" => LegalUnsettled()] + (empty($st["candidates"]) ? [] : ["candidates" => LegalCandidates()]);
+  }
+  // 正規化入力（docs/TALISHAR_PROTOCOL.md §4）で 1 手進める。生の入力に直してから既存の処理に渡す。
+  if (isset($st["n"])) {
+    $raw = LegalToRaw($st["n"]);
+    if ($raw === null) return ["step" => $st, "error" => "no such input here", "state" => Snapshot()];
+    return RunStep($raw) + ["raw" => $raw];
+  }
+  // record.py: 生の入力を 1 つずつ試し、受け付けられたかを返す（試すたびに今の状態へ戻す）。
+  if (isset($st["probe"])) { $GLOBALS["LEGAL_DEBUG"] = !empty($st["debug"]); return ["probe" => LegalProbe($st["probe"])]; }
   if (isset($st["sync"])) {
     // fuzz.py: pass priority, whoever holds it, until one of `phases` is reached with `current` to act
     // (and no layers waiting when `empty`, except ones named in `allow`), a prompt, or the game moves past `turn`.
@@ -461,6 +506,8 @@ if ($serve) {
   while (($line = fgets(STDIN)) !== false && trim($line) !== "") {
     $GLOBALS["replayLogLines"] = "";
     try { $t = RunStep(json_decode($line, true)); } catch (Throwable $e) { $t = ["error" => $e->getMessage()]; }
+    // record.py: この入力の間に Talishar が乱数を使った（GetRandom が種を入れた。CoreLibraries.php:50-56,65-94）
+    if (!empty($GLOBALS["randomSeeded"]) && !isset($t["legal"]) && !isset($t["probe"])) $t["rand"] = true;
     // Talishar's game log of this input, as plain text
     $t["log"] = array_values(array_filter(array_map(fn($l) => trim(html_entity_decode(strip_tags($l))),
       explode("\r\n", $GLOBALS["replayLogLines"] ?? ""))));

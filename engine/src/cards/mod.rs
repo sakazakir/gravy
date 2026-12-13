@@ -1,0 +1,1394 @@
+//! カード固有の処理（プールの 30 枚）。flow.rs / legal.rs から呼ばれるフック関数をここに集める。
+//! 効果は match で直接書く（テーブルや仮想関数を使わない）。選択を伴う効果は決定キューの操作（OP_C_*）を積む。
+//!
+//! 根拠（Talishar、/tmp/Talishar のコミット b34ad12b）:
+//! - CardDictionaries/HighSeas/SEAShared.php（SEAPlayAbility 320-1070 付近、Tap/UndestroyHook 1223/1309）
+//! - CardDictionaries/ArmoryDecks/AGBShared.php（Anka・Sawbones 7-65）
+//! - Classes/CardObjects/SEACards.php:1220（Gold-Baited Hook）、PENCards.php:4988（Carrion Crown）、
+//!   MSTCards.php:1791（Prismatic Leyline）、OBKCards.php:871-917（Back Alley Breakline）
+//! - CardDictionaries/Rosetta/ROSShared.php:378（Call to the Grave）
+//! - CardLogic.php ProcessTrigger（3741 Riches、3764 Sunken Treasure、3847 Loan Shark、3884 Blood in the Water、3949 Anka）、
+//!   AddEffectHitTrigger 1549（Avast Ye!）、ProcessAbility 1904（Fearless Confrontation）
+//! - CardDictionary.php IsPlayable 1735-1962、GetAbilityNames 1486-1552、CoreLogic.php ResolveGoAgain 3262-3330、
+//!   DoesAttackHaveGoAgain 2533-2560、Libraries/NetworkingLibraries.php AddPrePitchDecisionQueue 3481-3592、
+//!   PayAbilityAdditionalCosts 3950、DecisionQueue/DecisionQueueEffects.php:1039（CHARTTHEHIGHSEAS）・1117（SUNKENTREASURE）
+
+use crate::cards_gen::*;
+use crate::flow::*;
+use crate::game::*;
+use crate::types::*;
+
+// ---- カード固有の決定キュー操作（100 以上）----
+pub const OP_C_CHOOSEHAND: u8 = 100; // FINDINDICES HAND → CHOOSEHAND（空なら PASS）
+pub const OP_C_DISCARD_HAND: u8 = 101; // 選んだ手札を捨てる（MULTIREMOVEHAND + DISCARDCARD）→ Card
+pub const OP_C_IF_YELLOW: u8 = 102; // ALLCARDCOLORORPASS 2
+pub const OP_C_GOLD: u8 = 103; // PLAYITEM gold（p = 枚数）
+pub const OP_C_DRAW: u8 = 104; // DRAW
+pub const OP_C_TIPPLE_OPTS: u8 = 105; // MYHAND の黄 → MAYCHOOSEMULTIZONE
+pub const OP_C_MZ_DISCARD: u8 = 106; // MZREMOVE（手札）+ DISCARDCARD → Card
+pub const OP_C_JITTERY_OPTS: u8 = 107; // MYHAND + MYDECK-0 → MAYCHOOSEMULTIZONE（p = カード）
+/// 誘発の層の ability に入れる印: watery grave の「墓地で裏向きにする」誘発（WATERYGRAVE）
+pub const TRIG_WATERY_GRAVE: u8 = 254;
+pub const OP_C_JITTERY_DO: u8 = 108; // MZADDZONE MYDISCARD + MZREMOVE + watery grave なら効果（p = カード）
+pub const OP_C_OK: u8 = 109; // OK
+pub const OP_C_YESNO: u8 = 110; // YESNO
+pub const OP_C_NOPASS: u8 = 111; // NOPASS
+pub const OP_C_ELSE: u8 = 112; // ELSE
+pub const OP_C_CHART_OPTS: u8 = 113; // 上 2 枚の青 → CHOOSEMULTIZONE
+pub const OP_C_CHART_DO: u8 = 114; // SPECIFICCARD CHARTTHEHIGHSEAS
+pub const OP_C_TIP_OPTS: u8 = 115; // MYITEMS の Gold → CHOOSEMULTIZONE
+pub const OP_C_TIP_GIVE: u8 = 116; // MZOP GAINCONTROL（相手が得る）
+pub const OP_C_TIP_GOES: u8 = 117; // GOESWHERE（PASS なら墓地、それ以外はデッキの下）
+pub const OP_C_SCOOBA_OPTS: u8 = 118; // 両方の墓地の黄 → MAYCHOOSEMULTIZONE
+pub const OP_C_SCOOBA_DO: u8 = 119; // MZBOTTOM + Gold
+pub const OP_C_SUNKEN_OPTS: u8 = 120; // 両方の墓地 → MAYCHOOSEMULTIZONE
+pub const OP_C_SUNKEN_DO: u8 = 121; // TURNDISCARDFACEDOWN + 黄なら Gold
+pub const OP_C_LOAN_OPTS: u8 = 122; // MYHAND → MAYCHOOSEMULTIZONE
+pub const OP_C_LOAN_DISCARD: u8 = 123; // MZREMOVE + ADDDISCARD
+pub const OP_C_LOAN_NOTEQ: u8 = 124; // NOTEQUALPASS PASS
+pub const OP_C_LOSE2: u8 = 125; // PLAYERLOSEHEALTH 2
+pub const OP_C_HOOK_OPTS: u8 = 126; // THEIRITEMS の Gold → CHOOSEMULTIZONE（なければ PASS）
+pub const OP_C_HOOK_STEAL: u8 = 127; // MZOP GAINCONTROL
+pub const OP_C_WG_OPTS: u8 = 128; // FINDINDICES HANDWATERYGRAVE → CHOOSEHAND
+pub const OP_C_CALL_OPTS: u8 = 130; // FINDINDICES DECK → MAYCHOOSEDECK
+pub const OP_C_CALL_DO: u8 = 131; // ADDDISCARD DECK + SHUFFLEDECK
+pub const OP_C_CARRION_OPTS: u8 = 132; // FINDINDICES HANDSUBTYPE Ally → CHOOSEHAND
+pub const OP_C_FEARLESS_NOTEQ: u8 = 133; // NOTEQUALPASS Ability
+pub const OP_C_FEARLESS_DISCARD: u8 = 134; // DISCARDCARD + CONVERTLAYERTOABILITY
+
+// ---- 誘発の種類（Layer.ability）----
+pub const TR_DEFAULT: u8 = 0;
+pub const TR_HIT: u8 = 1; // ヒット時（Avast、Hook、Conqueror）
+
+#[inline]
+fn is_ally_card(c: u8) -> bool {
+    ci(c).sub == SUB_ALLY
+}
+
+#[inline]
+/// 防御リアクションを出せる窓。D ステップ（CardDictionary.php:1950 付近の switch）か、
+/// CanPlayInstant の段階で IsReactionPhase（CardLogic.php:4369。dqState[1] は閉じても消えない）のとき
+/// CanPlayAsInstant が真になる（CoreLogic.php:2149）。
+pub fn dr_window(g: &Game, phase: u8) -> bool {
+    phase == PH_D || (instant_phase(phase) && g.is_reaction_phase())
+}
+
+fn instant_phase(phase: u8) -> bool {
+    matches!(phase, PH_M | PH_A | PH_D | PH_INSTANT)
+}
+
+/// 払える資源の最大（浮いている資源 + 手札のピッチ値の合計。手札からプレイするカード自身は除く）。
+/// Talishar の IsPlayable は資源を見ない。このエンジンは払えない手を合法手から外す（TODO.md「意図した違い」）。
+fn affordable(g: &Game, p: u8, cost: i8, exclude_hand_card: u8) -> bool {
+    if cost <= 0 {
+        return true;
+    }
+    let me = &g.p[p as usize];
+    let mut total = me.res as i32;
+    let mut skipped = exclude_hand_card == 0;
+    for &c in me.hand.as_slice() {
+        if !skipped && c == exclude_hand_card {
+            skipped = true;
+            continue;
+        }
+        let pv = ci(c).pitch;
+        if pv > 0 {
+            total += pv as i32;
+        }
+        if total >= cost as i32 {
+            return true;
+        }
+    }
+    total >= cost as i32
+}
+
+fn hand_has_wg(g: &Game, p: u8) -> bool {
+    g.p[p as usize].hand.as_slice().iter().any(|&c| ci(c).watery_grave)
+}
+
+fn hand_has_ally(g: &Game, p: u8) -> bool {
+    g.p[p as usize].hand.as_slice().iter().any(|&c| is_ally_card(c))
+}
+
+/// IsLayerStep: 攻撃ステップ・防御ステップの層がある。
+/// IsLayerStep / IsAttackLayer（CombatChain.php:1983-2005）: 今のリンクがなく、一番下の層
+/// （一番下が RESOLUTIONSTEP ならその 1 つ上）がターンプレイヤーの戦闘連鎖に乗るカードのとき。
+fn is_layer_step(g: &Game) -> bool {
+    if g.n_chain > 0 {
+        return false;
+    }
+    let ls = g.layers();
+    let n = ls.len();
+    if n == 0 {
+        return false;
+    }
+    let mut b = n - 1;
+    if ls[b].kind == LK_RESOLUTION && b > 0 {
+        b -= 1;
+    }
+    let l = ls[b];
+    if l.kind != LK_CARD || l.player != g.main {
+        return false;
+    }
+    // GoesOnCombatChain は能力を選ぶカードを GetResolvedAbilityType で見るが、それは「今の手番側」の
+    // CS_AbilityIndex を読む（CardDictionary.php:1710-1716、3359-3366）。層の持ち主の選択ではない。
+    if is_modal(l.card) {
+        return g.ab_idx[g.current as usize] == BTN_ATTACK;
+    }
+    goes_on_chain(g, l.card, l.from, l.ability, false)
+}
+
+/// Fearless Confrontation を能力（Instant）として使えるか（CoreLogic.php:2162、CardDictionary.php:1539-1545）。
+fn fearless_ability_ok(g: &Game) -> bool {
+    if !(g.n_chain > 0 || is_layer_step(g) || g.is_resolution_step()) {
+        return false;
+    }
+    // 「一番下の層が自分自身なら Ability にしない」（CardDictionary.php:1543）。M で層が空のときに出すと
+    // 自分の層で IsLayerStep が真になるので、この判定で Attack だけになる（lockstep seed 5 で確認）。
+    // ただし防御中の D で層が自分だけのときは Ability が選ばれた（runner で確認）。
+    // 推測: D では HasCurrentLink で通るので、ターンプレイヤーの層のときだけ判定する。
+    if g.n_chain == 0 {
+        if let Some(b) = g.layers().last() {
+            if b.kind == LK_CARD && b.card == FEARLESS_CONFRONTATION_BLUE && b.player == g.main {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// CanAttack（CardDictionary.php:1598）: Ally の攻撃。
+fn ally_can_attack(g: &Game, p: u8) -> bool {
+    if p != g.main || g.n_chain > 0 || g.ap <= 0 {
+        return false;
+    }
+    let mut n = g.n_layers as usize;
+    if g.is_resolution_step() {
+        n -= 1;
+    }
+    n <= 1
+}
+
+fn ally_attack_cost(c: u8) -> i8 {
+    match c {
+        ANKA_DRAG_UNDER_YELLOW | RIGGERMORTIS_YELLOW | SAWBONES_DOCK_HAND_YELLOW => 1,
+        SCOOBA_SALTY_SEA_DOG_YELLOW => 3,
+        _ => 0,
+    }
+}
+
+/// Ally の能力の名前（GetAbilityNames）: bit0 Instant、bit1 Attack。
+/// afford = true のときは払えない Attack を外す（合法手の判定用。ボタンの選択肢そのものは Talishar どおり外さない）。
+fn ally_ability_names(g: &Game, p: u8, c: u8, afford: bool) -> u16 {
+    let mut b = 0;
+    match c {
+        CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW => {
+            if hand_has_wg(g, p) {
+                b |= 1;
+            }
+        }
+        SAWBONES_DOCK_HAND_YELLOW => b |= 1,
+        _ => {}
+    }
+    if ally_can_attack(g, p) && (!afford || affordable(g, p, ally_attack_cost(c), 0)) {
+        b |= 2;
+    }
+    b
+}
+
+// ======================= 合法手（IsPlayable）=======================
+/// 手札・アーセナル・墓地のカードをプレイできるか。
+pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
+    let info = ci(c);
+    let excl = if from == F_HAND { c } else { 0 };
+    let affordable = |g: &Game, p: u8, cost: i8, e: u8| !strict || affordable(g, p, cost, e);
+    match info.ty {
+        TY_ACTION => main_ok && affordable(g, p, info.cost, excl),
+        TY_ATTACK => {
+            if c == FEARLESS_CONFRONTATION_BLUE && from == F_HAND && instant_phase(phase) && fearless_ability_ok(g) {
+                return true;
+            }
+            main_ok && affordable(g, p, info.cost, excl)
+        }
+        // 防御リアクション: D ステップ、または反応フェイズ中の INSTANT（CanPlayAsInstant の DR 分岐、CoreLogic.php:2149）
+        TY_DR => p == g.def() && g.is_hero_attack_target() && dr_window(g, phase) && affordable(g, p, info.cost, excl),
+        _ => false,
+    }
+}
+
+pub fn equip_playable(g: &Game, p: u8, i: usize, phase: u8, main_ok: bool, strict: bool) -> bool {
+    let affordable = |g: &Game, p: u8, cost: i8, e: u8| !strict || affordable(g, p, cost, e);
+    let me = &g.p[p as usize];
+    let e = me.chr[i];
+    if e.status != 2 {
+        return false;
+    }
+    match e.card {
+        GRAVY_BONES_SHIPWRECKED_LOOTER => instant_phase(phase) && !e.tapped && me.count_gold() > 0,
+        COMPASS_OF_SUNKEN_DEPTHS => instant_phase(phase) && !e.tapped,
+        DEAD_THREADS => instant_phase(phase) && !e.tapped && me.allies_to_grave > 0,
+        GOLD_BAITED_HOOK => main_ok && !e.tapped,
+        // 解決ステップでは種類 A の起動は払わずにパス扱い（NetworkingLibraries.php:2741-2758）なので、払えなくても行き止まりにならない
+        MAGE_MASTER_BOOTS => main_ok && (g.is_resolution_step() || affordable(g, p, 1, 0)),
+        CARRION_CROWN => main_ok && hand_has_ally(g, p),
+        _ => false,
+    }
+}
+
+pub fn item_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, strict: bool) -> bool {
+    let affordable = |g: &Game, p: u8, cost: i8, e: u8| !strict || affordable(g, p, cost, e);
+    match c {
+        GOLD => main_ok && affordable(g, p, 2, 0),
+        GOLDKISS_RUM => instant_phase(phase) && !g.p[p as usize].chr[0].tapped,
+        _ => false,
+    }
+}
+
+pub fn ally_playable(g: &Game, p: u8, i: usize, phase: u8, _main_ok: bool, strict: bool) -> bool {
+    let a = g.p[p as usize].allies[i];
+    if a.status != 2 || a.tapped {
+        return false;
+    }
+    if !strict {
+        // IsPlayable（CardDictionary.php:1912-1923 の Ally の特例と、最後の switch）。資源は見ない。
+        return match a.card {
+            CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW => {
+                (p == g.main && g.ap > 0 && ally_can_attack(g, p)) || (instant_phase(phase) && hand_has_wg(g, p))
+            }
+            SAWBONES_DOCK_HAND_YELLOW => (p == g.main && g.ap > 0 && ally_can_attack(g, p)) || instant_phase(phase),
+            RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW => phase == PH_M && g.ap > 0,
+            _ => false,
+        };
+    }
+    match a.card {
+        CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW => {
+            // 選べる能力が 1 つ以上あること（行き止まりの除外、TALISHAR_PROTOCOL.md §5.2）
+            if !(instant_phase(phase) || (p == g.main && g.ap > 0)) {
+                return false;
+            }
+            let mut names = ally_ability_names(g, p, a.card, true);
+            if !instant_phase(phase) {
+                names &= 2;
+            }
+            // ボタンは Ally 自身の層を積んだ後に出る（runner で確認: 層 [anka, RESUMETURN]）。CanAttack は層が
+            // 2 つ以上だと偽（CardDictionary.php:1606-1610）なので、今すでに層があれば Attack は残らない。
+            let mut n = g.n_layers as usize;
+            if g.is_resolution_step() {
+                n -= 1;
+            }
+            if n >= 1 {
+                names &= 1;
+            }
+            names != 0
+        }
+        // 攻撃だけの Ally（能力の種類 AA。IsPlayable の最後の switch で phase == M）
+        RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW => {
+            phase == PH_M && p == g.main && g.ap > 0 && affordable(g, p, ally_attack_cost(a.card), 0)
+        }
+        _ => false,
+    }
+}
+
+/// BUTTONINPUT の Attack を選んだ後に払えるか（払えない Attack は行き止まりなので合法手から外す。§5.2）。
+pub fn button_attack_affordable(g: &Game) -> bool {
+    let p = g.current;
+    let cost = if g.pend_from == F_PLAY { ally_attack_cost(g.pend_card) } else { ci(g.pend_card).cost };
+    affordable(g, p, cost, 0)
+}
+
+/// 解決ステップの近道に当たるアクション（インスタントとして出せないアクションカードと、種類 A の起動）。
+pub fn is_shortcut_action(card: u8, from: u8) -> bool {
+    match from {
+        F_EQUIP => false,
+        F_PLAY => card == GOLD,
+        _ => ci(card).ty == TY_ACTION,
+    }
+}
+
+// ======================= プレイの種類 =======================
+/// CanPlayAsInstant（プレイを始める前）。
+pub fn can_play_as_instant(g: &Game, card: u8, from: u8, _idx: u8) -> bool {
+    match from {
+        F_EQUIP => matches!(card, GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS),
+        F_PLAY => match card {
+            GOLDKISS_RUM => true,
+            SAWBONES_DOCK_HAND_YELLOW => true,
+            CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW => hand_has_wg(g, g.current),
+            _ => false,
+        },
+        F_HAND => card == FEARLESS_CONFRONTATION_BLUE && fearless_ability_ok(g),
+        _ => false,
+    }
+}
+
+/// 支払い後の CanPlayAsInstant（アクションポイントを使うかの判定）。
+pub fn can_play_as_instant_paid(g: &Game, card: u8, from: u8, idx: u8) -> bool {
+    resolved_ability_type(g, card, from, idx) == AT_I
+}
+
+/// GetResolvedAbilityType（手札のカードはカードの種類から A / AA）。
+pub fn resolved_ability_type(g: &Game, card: u8, from: u8, _idx: u8) -> u8 {
+    let pend = g.pend_card == card && g.pend_from == from;
+    match from {
+        F_EQUIP => match card {
+            GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS => AT_I,
+            _ => AT_A,
+        },
+        F_PLAY => match card {
+            GOLD => AT_A,
+            GOLDKISS_RUM => AT_I,
+            RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW => AT_AA,
+            _ => {
+                if pend && g.pend_ability == BTN_INSTANT {
+                    AT_I
+                } else if pend && g.pend_ability == BTN_ATTACK {
+                    AT_AA
+                } else if can_play_as_instant(g, card, from, 0) {
+                    AT_I
+                } else {
+                    AT_AA
+                }
+            }
+        },
+        _ => {
+            if card == FEARLESS_CONFRONTATION_BLUE && pend && g.pend_ability == BTN_INSTANT {
+                return AT_I;
+            }
+            match ci(card).ty {
+                TY_ACTION => AT_A,
+                TY_ATTACK => AT_AA,
+                _ => AT_NONE,
+            }
+        }
+    }
+}
+
+pub fn default_ability(card: u8, from: u8) -> u8 {
+    if from == F_PLAY && matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) {
+        BTN_ATTACK
+    } else {
+        AB_NONE
+    }
+}
+
+/// このプレイは攻撃か（ability が AB_NONE なら選択前）。
+pub fn is_attack_play(g: &Game, card: u8, from: u8, ability: u8) -> bool {
+    match from {
+        F_PLAY => {
+            if !is_ally_card(card) {
+                return false;
+            }
+            match ability {
+                BTN_ATTACK => true,
+                BTN_INSTANT => false,
+                _ => matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) || !can_play_as_instant(g, card, from, 0),
+            }
+        }
+        F_EQUIP => false,
+        _ => {
+            if ci(card).ty != TY_ATTACK {
+                return false;
+            }
+            if card == FEARLESS_CONFRONTATION_BLUE {
+                // Ability になれるのは手札からだけ（CardDictionary.php:1542）。アーセナルからは攻撃だけ
+                if from != F_HAND {
+                    return true;
+                }
+                return match ability {
+                    BTN_INSTANT => false,
+                    BTN_ATTACK => true,
+                    // 選択前: 能力を選ぶカードは 1 回目の PlayCard では解決ステップを終えない（NetworkingLibraries.php:2772-2775）
+                    _ => false,
+                };
+            }
+            true
+        }
+    }
+}
+
+pub fn goes_on_chain(g: &Game, card: u8, from: u8, ability: u8, is_block: bool) -> bool {
+    if is_block || ci(card).ty == TY_DR {
+        return true;
+    }
+    match from {
+        F_EQUIP => false,
+        F_PLAY => is_ally_card(card) && (ability == BTN_ATTACK || matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW)),
+        _ => {
+            let _ = g;
+            ci(card).ty == TY_ATTACK && !(card == FEARLESS_CONFRONTATION_BLUE && ability == BTN_INSTANT)
+        }
+    }
+}
+
+/// 支払う資源（CardCost / AbilityCost）。
+pub fn play_cost(_g: &Game, card: u8, from: u8, ability: u8) -> i8 {
+    match from {
+        F_EQUIP => {
+            if card == MAGE_MASTER_BOOTS {
+                1
+            } else {
+                0
+            }
+        }
+        F_PLAY => match card {
+            GOLD => 2,
+            GOLDKISS_RUM => 0,
+            _ => {
+                if ability == BTN_ATTACK || matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) {
+                    ally_attack_cost(card)
+                } else {
+                    0
+                }
+            }
+        },
+        _ => {
+            if card == FEARLESS_CONFRONTATION_BLUE && ability == BTN_INSTANT {
+                return 0;
+            }
+            ci(card).cost.max(0)
+        }
+    }
+}
+
+// ======================= 支払いの前の決定キュー =======================
+/// AddPrePitchDecisionQueue: 能力の選択（BUTTONINPUT）。
+pub fn add_prepitch_dq(g: &mut Game, card: u8, from: u8, _idx: u8) {
+    let p = g.current;
+    match from {
+        F_PLAY if matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW) => {
+            let names = ally_ability_names(g, p, card, false);
+            if names != 0 {
+                g.add_dq(OP_ABILITYCHOICE, p, names, false);
+                g.add_dq(OP_SETABILITY, p, 0, false);
+            }
+        }
+        F_HAND if card == FEARLESS_CONFRONTATION_BLUE => {
+            // GetAbilityNames: Ability（チェインに攻撃がある等）、Attack（自分のターンでチェインが空、層がこれだけ、AP あり）
+            let mut names = 0u16;
+            if fearless_ability_ok(g) {
+                names |= 1;
+            }
+            if p == g.main && g.n_chain == 0 && g.n_layers <= 1 && g.ap > 0 {
+                names |= 2;
+            }
+            if names != 0 {
+                g.add_dq(OP_ABILITYCHOICE, p, names, false);
+                g.add_dq(OP_SETABILITY, p, 0, false);
+            }
+            g.add_dq(OP_C_FEARLESS_NOTEQ, p, 0, false);
+            g.add_dq(OP_C_FEARLESS_DISCARD, p, 0, true);
+        }
+        _ => {}
+    }
+}
+
+// ======================= 支払い =======================
+/// EquipPayAdditionalCosts / ItemPayAdditionalCosts / AllyPayAdditionalCosts（タップ・破壊）。
+pub fn pay_zone_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
+    let p = g.current;
+    let pl = p as usize;
+    match from {
+        F_EQUIP => {
+            let i = idx as usize;
+            match card {
+                GRAVY_BONES_SHIPWRECKED_LOOTER => {
+                    g.p[pl].chr[i].tapped = true;
+                    // QueueDestroyGold（Gold はどれも同じなので自動で選ばれる）
+                    if let Some(k) = g.p[pl].items.find(GOLD) {
+                        g.p[pl].items.remove(k);
+                    }
+                }
+                COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS | GOLD_BAITED_HOOK => g.p[pl].chr[i].tapped = true,
+                MAGE_MASTER_BOOTS => g.destroy_character(p, i),
+                CARRION_CROWN => {
+                    g.destroy_character(p, i);
+                    g.add_dq(OP_C_CARRION_OPTS, p, 0, false);
+                    g.add_dq(OP_C_DISCARD_HAND, p, 0, true);
+                }
+                _ => {}
+            }
+        }
+        F_PLAY => {
+            if is_ally_card(card) {
+                let i = idx as usize;
+                if i < g.p[pl].n_allies as usize {
+                    g.p[pl].allies[i].tapped = true;
+                    g.p[pl].allies[i].status = 2;
+                }
+            } else if card == GOLD || card == GOLDKISS_RUM {
+                if card == GOLDKISS_RUM {
+                    g.p[pl].chr[0].tapped = true;
+                }
+                if let Some(k) = g.p[pl].items.find(card) {
+                    g.p[pl].items.remove(k);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// PayAbilityAdditionalCosts: Chum・Anka の Instant は watery grave のカードを捨てる。
+pub fn pay_ability_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
+    if from == F_PLAY && matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW) && resolved_ability_type(g, card, from, idx) == AT_I {
+        let p = g.current;
+        g.add_dq(OP_C_WG_OPTS, p, 0, false);
+        g.add_dq(OP_C_DISCARD_HAND, p, 0, true);
+    }
+}
+
+pub fn pay_additional_costs(_g: &mut Game, _card: u8, _from: u8, _idx: u8) {}
+
+pub fn card_play_triggers(_g: &mut Game, _card: u8, _from: u8) {}
+
+// ======================= 解決 =======================
+/// 攻撃が始まったとき（チェインの最初のカード）に「次の攻撃」系の効果を当てる。
+pub fn on_attack(g: &mut Game, card: u8, from: u8, _idx: u8) {
+    let m = g.main;
+    let pirate = ci(card).pirate;
+    let ally_attack = from == F_PLAY && is_ally_card(card);
+    let col = color(card);
+    let mut k = 0;
+    while k < g.n_eff as usize {
+        let e = g.eff[k];
+        let mut used = false;
+        if e.player == m {
+            match e.id {
+                E_HOOK if pirate => {
+                    g.cc_hook = true;
+                    used = true;
+                }
+                E_AVAST if pirate && ally_attack => {
+                    g.cc_hit_gold += 1;
+                    g.cc_ga = true;
+                    used = true;
+                }
+                E_LEYLINE if col == 1 => {
+                    g.cc_leyline += 1;
+                    used = true;
+                }
+                E_LEY_Y if col == 2 => {
+                    g.cc_leyline += 2;
+                    used = true;
+                }
+                E_LEY_B if col == 3 => {
+                    g.cc_leyline += 3;
+                    used = true;
+                }
+                E_GOLDKISS => {
+                    g.cc_ga = true;
+                    used = true;
+                }
+                _ => {}
+            }
+        }
+        if used {
+            g.remove_effect_at(k);
+        } else {
+            k += 1;
+        }
+    }
+}
+
+pub fn on_defense_reaction_resolve(_g: &mut Game, _card: u8, _player: u8) {}
+
+/// 場に出るカード（Ally、オーラ）。
+pub fn resolve_permanent(g: &mut Game, card: u8, from: u8, player: u8) {
+    if from == F_PLAY || from == F_EQUIP {
+        return;
+    }
+    let info = ci(card);
+    let pl = player as usize;
+    if info.sub == SUB_ALLY {
+        let uid = g.new_uid();
+        g.p[pl].add_ally(Ally { card, status: 2, life: info.ally_health, tapped: false, uid });
+    } else if info.sub == SUB_AURA {
+        g.p[pl].auras.push(card);
+    }
+}
+
+pub fn ally_attack_abilities(_g: &mut Game, _card: u8, _idx: u8) {}
+
+/// PlayAbility（カード・能力の効果）。
+pub fn play_ability(g: &mut Game, l: Layer) {
+    let p = l.player;
+    let pl = p as usize;
+    let o = 1 - p;
+    match l.from {
+        F_EQUIP => match l.card {
+            GRAVY_BONES_SHIPWRECKED_LOOTER => {
+                g.draw(p, true);
+                g.add_dq(OP_C_CHOOSEHAND, p, 0, false);
+                g.add_dq(OP_C_DISCARD_HAND, p, 0, true);
+            }
+            DEAD_THREADS => g.p[pl].res += 1,
+            GOLD_BAITED_HOOK => g.add_effect(E_HOOK, p, 0),
+            MAGE_MASTER_BOOTS => {
+                g.p[pl].next_naa_ga = true;
+                g.add_effect(E_BOOTS, p, 0);
+            }
+            CARRION_CROWN => {
+                g.draw(p, true);
+            }
+            _ => {}
+        },
+        F_PLAY => match l.card {
+            GOLD => {
+                g.draw(p, true);
+            }
+            GOLDKISS_RUM => g.add_effect(E_GOLDKISS, p, 0),
+            CHUM_FRIENDLY_FIRST_MATE_YELLOW if l.ability == BTN_INSTANT => {
+                let i = l.idx as usize;
+                let uid = if i < g.p[pl].n_allies as usize { g.p[pl].allies[i].uid } else { 0 };
+                g.add_effect(E_CHUM, o, uid);
+            }
+            ANKA_DRAG_UNDER_YELLOW if l.ability == BTN_INSTANT => g.add_effect(E_ANKA, o, 0),
+            SAWBONES_DOCK_HAND_YELLOW if l.ability == BTN_INSTANT => g.add_effect(E_SAWBONES, p, 0),
+            SCOOBA_SALTY_SEA_DOG_YELLOW => {
+                g.add_dq(OP_C_SCOOBA_OPTS, p, 0, true);
+                g.add_dq(OP_C_SCOOBA_DO, p, 0, true);
+            }
+            _ => {}
+        },
+        _ => match l.card {
+            AVAST_YE_BLUE => g.add_effect(E_AVAST, p, 0),
+            CALL_TO_THE_GRAVE_BLUE => {
+                g.add_dq(OP_C_CALL_OPTS, p, 0, false);
+                g.add_dq(OP_C_CALL_DO, p, 0, true);
+            }
+            CHART_THE_HIGH_SEAS_BLUE => {
+                let d = &g.p[pl].deck;
+                let n = d.len().min(2);
+                let blue = (0..n).any(|i| color(d.c[i]) == 3);
+                g.add_dq(OP_C_OK, p, 0, true);
+                if blue {
+                    g.add_dq(OP_C_YESNO, p, 0, false);
+                    g.add_dq(OP_C_NOPASS, p, 0, true);
+                    g.add_dq(OP_C_CHART_OPTS, p, 0, true);
+                    g.add_dq(OP_C_CHART_DO, p, 0, true);
+                    g.add_dq(OP_C_ELSE, p, 0, false);
+                    g.add_dq(OP_C_CHART_DO, p, 0, true);
+                } else {
+                    g.add_dq(OP_C_CHART_DO, p, 0, false);
+                }
+            }
+            GOLDEN_TIPPLE_BLUE => {
+                g.add_dq(OP_C_TIPPLE_OPTS, p, 0, false);
+                g.add_dq(OP_C_MZ_DISCARD, p, 0, true);
+                g.add_dq(OP_C_IF_YELLOW, p, 0, true);
+                g.add_dq(OP_C_DRAW, p, 0, true);
+                g.add_dq(OP_C_GOLD, p, 1, true);
+            }
+            JITTERY_BONES_BLUE => {
+                let pl_ = &g.p[pl];
+                if !(pl_.hand.is_empty() && pl_.deck.is_empty()) {
+                    g.add_dq(OP_C_JITTERY_OPTS, p, JITTERY_BONES_BLUE as u16, true);
+                    g.add_dq(OP_C_JITTERY_DO, p, JITTERY_BONES_BLUE as u16, true);
+                }
+            }
+            MURDEROUS_RABBLE_BLUE => {
+                if !g.p[pl].deck.is_empty() {
+                    let top = g.p[pl].deck.c[0];
+                    let pv = ci(top).pitch.max(0);
+                    if g.n_chain > 0 {
+                        g.chain[0].pow_mod += pv;
+                    }
+                }
+            }
+            PORTSIDE_EXCHANGE_BLUE => {
+                // SEAShared.php:334-342: 捨てる → 黄なら Gold → 引く（DRAW は subsequent なしで必ず）
+                g.add_dq(OP_C_CHOOSEHAND, p, 0, false);
+                g.add_dq(OP_C_DISCARD_HAND, p, 0, true);
+                g.add_dq(OP_C_IF_YELLOW, p, 0, true);
+                g.add_dq(OP_C_GOLD, p, 1, true);
+                g.add_dq(OP_C_DRAW, p, 0, false);
+            }
+            PRISMATIC_LEYLINE_YELLOW => {
+                g.add_effect(E_LEYLINE, p, 0);
+                g.add_effect(E_LEY_Y, p, 0);
+                g.add_effect(E_LEY_B, p, 0);
+            }
+            SALTWATER_SWELL_BLUE => {
+                if !g.p[pl].deck.is_empty() && color(g.p[pl].deck.c[0]) == 3 {
+                    g.pitch_from_deck(p, 0);
+                }
+            }
+            TIP_THE_BARKEEP_BLUE => {
+                g.put_item(GOLDKISS_RUM, p, 1);
+                if g.p[pl].count_gold() > 0 {
+                    g.add_dq(OP_C_YESNO, p, 0, false);
+                    g.add_dq(OP_C_NOPASS, p, 0, true);
+                    g.add_dq(OP_C_TIP_OPTS, p, 0, true);
+                    g.add_dq(OP_C_TIP_GIVE, p, 0, true);
+                    g.add_dq(OP_C_TIP_GOES, p, 1, false);
+                } else {
+                    g.add_dq(OP_C_TIP_GOES, p, 0, false);
+                }
+            }
+            LOAN_SHARK_YELLOW => g.put_item(GOLD, p, 2),
+            BLOOD_IN_THE_WATER_RED => {
+                g.add_layer(Layer { kind: LK_TRIGGER, player: p, card: BLOOD_IN_THE_WATER_RED, ..Default::default() });
+            }
+            _ => {}
+        },
+    }
+}
+
+/// CONVERTLAYERTOABILITY 後の層の解決（ProcessAbility）。
+pub fn process_ability(g: &mut Game, l: Layer) {
+    if l.card == FEARLESS_CONFRONTATION_BLUE && !g.is_resolution_step() {
+        // CardLogic.php:1904: 攻撃側に -1 の効果（解決ステップ中は前の攻撃が対象なので何もしない）
+        g.add_effect(E_FEARLESS, g.main, 0);
+        g.cc_fearless += 1;
+    }
+}
+
+/// 非アタックアクションを解決したとき・使ったときに go again を得るか（ResolveGoAgain）。
+fn take_goldkiss(g: &mut Game, p: u8) -> bool {
+    g.remove_effect(E_GOLDKISS, p)
+}
+
+pub fn resolve_go_again(g: &mut Game, l: Layer) {
+    let p = l.player;
+    let pl = p as usize;
+    let mut ga = false;
+    if l.from == F_EQUIP || l.from == F_PLAY {
+        let at = resolved_ability_type_layer(l);
+        if at == AT_A {
+            ga = matches!(l.card, GOLD | GOLD_BAITED_HOOK | MAGE_MASTER_BOOTS | CARRION_CROWN);
+            ga = take_goldkiss(g, p) || ga;
+        }
+    } else {
+        let info = ci(l.card);
+        if info.ty == TY_ACTION || info.ty == TY_ATTACK {
+            ga = info.go_again;
+            if info.ty == TY_ACTION && g.p[pl].next_naa_ga {
+                ga = true;
+                g.p[pl].next_naa_ga = false;
+                g.remove_effect(E_BOOTS, p);
+            }
+            if let Some(ci_) = g.p[pl].chr_slot(COMPASS_OF_SUNKEN_DEPTHS) {
+                if g.p[pl].chr[ci_].status == 2 && g.p[pl].wg_played == 1 && info.watery_grave && l.from == F_GY {
+                    ga = true;
+                }
+            }
+            if info.ty == TY_ACTION {
+                ga = take_goldkiss(g, p) || ga;
+            }
+        }
+    }
+    if ga && p == g.main {
+        g.ap += 1;
+    }
+}
+
+fn resolved_ability_type_layer(l: Layer) -> u8 {
+    match l.from {
+        F_EQUIP => match l.card {
+            GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS => AT_I,
+            _ => AT_A,
+        },
+        F_PLAY => match l.card {
+            GOLD => AT_A,
+            GOLDKISS_RUM => AT_I,
+            _ => {
+                if l.ability == BTN_INSTANT {
+                    AT_I
+                } else {
+                    AT_AA
+                }
+            }
+        },
+        _ => AT_NONE,
+    }
+}
+
+/// ResolveCard の行き先（チェインに乗らないカード）。
+pub fn resolve_card_destination(g: &mut Game, l: Layer) {
+    if l.from == F_EQUIP || l.from == F_PLAY {
+        return;
+    }
+    let info = ci(l.card);
+    if info.sub == SUB_ALLY || info.sub == SUB_AURA {
+        return;
+    }
+    if l.card == TIP_THE_BARKEEP_BLUE {
+        return; // GoesWhereAfterResolving "-"（GOESWHERE が置く）
+    }
+    g.add_graveyard(l.card, l.player, false);
+}
+
+/// 防御が確定したとき（OnBlockResolveEffects）。
+pub fn on_block_resolve(g: &mut Game, card: u8, player: u8, _i: usize) {
+    if card == SUNKEN_TREASURE_BLUE {
+        g.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
+    }
+}
+
+// ======================= コンバットの値 =======================
+fn high_tide(g: &Game, p: u8) -> bool {
+    g.p[p as usize].pitch.as_slice().iter().filter(|&&c| color(c) == 3).count() >= 2
+}
+
+pub fn attack_power(g: &Game) -> i16 {
+    if g.n_chain == 0 {
+        return 0;
+    }
+    let a = g.chain[0];
+    let mut pow = ci(a.card).power as i16 + a.pow_mod as i16 + g.cc_pow as i16 + g.cc_leyline as i16 - g.cc_fearless as i16;
+    if a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED && high_tide(g, a.player) {
+        pow += 1;
+    }
+    pow
+}
+
+pub fn block_value(g: &Game, c: ChainCard) -> i16 {
+    let base = ci(c.card).block.max(0) as i16 + c.def_mod as i16;
+    if c.from == F_EQUIP {
+        base + g.p[c.player as usize].chr_slot(c.card).map_or(0, |k| g.p[c.player as usize].chr[k].def_counters as i16)
+    } else {
+        base
+    }
+}
+
+pub fn ally_damage_prevention(g: &mut Game, player: u8, i: usize, dmg: i16) -> i16 {
+    // Ally へのダメージ: Sawbones の効果を後ろから順に、防いだ量がダメージに届くまで 1 つずつ使う
+    // （AllyAbilities.php:289-297。ヒーローと違い選ばせない）
+    let mut d = dmg;
+    if ci(g.p[player as usize].allies[i].card).pirate {
+        while d > 0 && g.remove_effect(E_SAWBONES, player) {
+            d -= 1;
+        }
+    }
+    d
+}
+
+pub fn hero_damage_prevention(g: &mut Game, player: u8, dmg: i16) -> i16 {
+    if dmg > 0 && g.remove_effect(E_SAWBONES, player) {
+        return dmg - 1;
+    }
+    dmg
+}
+
+pub fn attack_has_go_again(g: &Game) -> bool {
+    if g.n_chain == 0 {
+        return false;
+    }
+    let a = g.chain[0];
+    if g.cc_ga || g.cc_go_again {
+        return true;
+    }
+    if a.from != F_PLAY && ci(a.card).go_again {
+        return true;
+    }
+    a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED && high_tide(g, a.player)
+}
+
+/// ヒット時の誘発（hero = ヒーローに当たった）。
+pub fn hit_effects(g: &mut Game, hero: bool) {
+    if !hero || g.n_chain == 0 {
+        return;
+    }
+    let m = g.main;
+    let a = g.chain[0];
+    if a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED {
+        g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: a.card, ability: TR_HIT, ..Default::default() });
+    }
+    for _ in 0..g.cc_hit_gold {
+        g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: AVAST_YE_BLUE, ability: TR_HIT, ..Default::default() });
+    }
+    if g.cc_hook {
+        g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: GOLD_BAITED_HOOK, ability: TR_HIT, ..Default::default() });
+    }
+}
+
+pub fn resolution_step_triggers(_g: &mut Game) {}
+pub fn chain_link_resolved(_g: &mut Game) {}
+
+/// チェインが閉じて装備がチェインから離れるとき: Blade Break は破壊、Battleworn は -1 カウンター。
+pub fn equip_leaves_chain(g: &mut Game, c: ChainCard) {
+    let info = ci(c.card);
+    let Some(k) = g.p[c.player as usize].chr_slot(c.card) else { return };
+    if info.blade_break {
+        g.destroy_character(c.player, k);
+    } else if info.battleworn {
+        g.p[c.player as usize].chr[k].def_counters -= 1;
+    }
+}
+
+pub fn combat_chain_closed(_g: &mut Game) {}
+
+/// 終了フェイズの始まりの誘発（AuraAbilities.php:1052 Loan Shark）。
+pub fn begin_end_phase_triggers(g: &mut Game) {
+    let m = g.main;
+    let ml = m as usize;
+    if g.p[ml].gold_created == 0 {
+        let n = g.p[ml].auras.count(LOAN_SHARK_YELLOW);
+        for _ in 0..n {
+            g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: LOAN_SHARK_YELLOW, ..Default::default() });
+        }
+    }
+}
+
+pub fn begin_end_phase_abilities(_g: &mut Game) {}
+pub fn end_turn_abilities(_g: &mut Game) {}
+
+// ======================= 誘発の解決 =======================
+pub fn process_trigger(g: &mut Game, l: Layer) {
+    let p = l.player;
+    let pl = p as usize;
+    if l.ability == TRIG_WATERY_GRAVE {
+        let gi = l.idx as usize;
+        let gr = &mut g.p[pl].grave;
+        if gi < gr.len() && gr.c[gi] & 0x7f == l.card {
+            gr.c[gi] |= FACE_DOWN;
+        }
+        return;
+    }
+    match l.card {
+        RICHES_OF_TROPAL_DHANI_YELLOW => g.put_item(GOLD, p, 1),
+        BACK_ALLEY_BREAKLINE_BLUE => {
+            if p == g.main {
+                g.ap += 1;
+            }
+        }
+        ANKA_DRAG_UNDER_YELLOW => {
+            g.add_dq(OP_C_CHOOSEHAND, p, 0, false);
+            g.add_dq(OP_C_DISCARD_HAND, p, 0, true);
+        }
+        BLOOD_IN_THE_WATER_RED => {
+            g.add_dq(OP_C_JITTERY_OPTS, p, BLOOD_IN_THE_WATER_RED as u16, true);
+            g.add_dq(OP_C_JITTERY_DO, p, BLOOD_IN_THE_WATER_RED as u16, true);
+        }
+        SUNKEN_TREASURE_BLUE => {
+            g.add_dq(OP_C_SUNKEN_OPTS, p, 0, false);
+            g.add_dq(OP_C_SUNKEN_DO, p, 0, true);
+        }
+        LOAN_SHARK_YELLOW => {
+            if let Some(k) = g.p[pl].auras.find(LOAN_SHARK_YELLOW) {
+                g.p[pl].auras.remove(k);
+                g.add_graveyard(LOAN_SHARK_YELLOW, p, false);
+            }
+            g.add_dq(OP_C_LOAN_OPTS, p, 0, false);
+            g.add_dq(OP_C_LOAN_DISCARD, p, 0, true);
+            g.add_dq(OP_C_LOAN_NOTEQ, p, 0, false);
+            g.add_dq(OP_C_LOSE2, g.main, 0, true);
+        }
+        AVAST_YE_BLUE => g.put_item(GOLD, g.main, 1),
+        GOLD_BAITED_HOOK => {
+            g.add_dq(OP_C_HOOK_OPTS, p, 0, false);
+            g.add_dq(OP_C_HOOK_STEAL, p, 0, true);
+            g.add_dq(OP_C_ELSE, p, 0, false);
+            g.add_dq(OP_C_GOLD, p, 1, true);
+        }
+        CONQUEROR_OF_THE_HIGH_SEAS_RED => {
+            let d = g.def();
+            let dl = d as usize;
+            let mut n = 0;
+            if g.p[dl].arsenal != 0 {
+                let c = g.p[dl].arsenal;
+                g.p[dl].arsenal = 0;
+                g.p[dl].arsenal_up = false;
+                g.add_graveyard(c, d, false);
+                n = 1;
+            }
+            if n > 0 {
+                g.put_item(GOLD, g.main, n);
+            }
+        }
+        _ => {}
+    }
+}
+
+// ======================= 決定キューの操作 =======================
+fn set_opts(g: &mut Game, it: impl Iterator<Item = Opt>) {
+    g.n_opts = 0;
+    for o in it {
+        if (g.n_opts as usize) < MAX_OPTS {
+            g.opts[g.n_opts as usize] = o;
+            g.n_opts += 1;
+        }
+    }
+}
+
+#[inline]
+fn push_opt(g: &mut Game, zone: u8, idx: usize) {
+    if (g.n_opts as usize) < MAX_OPTS {
+        g.opts[g.n_opts as usize] = Opt { zone, idx: idx as u8 };
+        g.n_opts += 1;
+    }
+}
+
+fn prompt(g: &mut Game, phase: u8, card: u8) -> Ret {
+    g.phase = phase;
+    g.prompt_card = card;
+    Ret::Prompt
+}
+
+/// 選んだ MZ の手札を取り除いて捨てる。
+fn discard_from_hand(g: &mut Game, p: u8, i: usize) -> u8 {
+    let pl = p as usize;
+    if i >= g.p[pl].hand.len() {
+        return 0;
+    }
+    let c = g.p[pl].hand.remove(i);
+    g.add_graveyard(c, p, false);
+    c
+}
+
+pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
+    let p = f.player;
+    let pl = p as usize;
+    let o = 1 - p;
+    match f.op {
+        OP_C_CHOOSEHAND => {
+            let n = g.p[pl].hand.len();
+            if n == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            set_opts(g, (0..n).map(|i| Opt { zone: Z_MYHAND, idx: i as u8 }));
+            prompt(g, PH_CHOOSEHAND, 0)
+        }
+        OP_C_WG_OPTS | OP_C_CARRION_OPTS => {
+            let wg = f.op == OP_C_WG_OPTS;
+            let h = g.p[pl].hand;
+            g.n_opts = 0;
+            for i in 0..h.len() {
+                if if wg { ci(h.c[i]).watery_grave } else { is_ally_card(h.c[i]) } {
+                    push_opt(g, Z_MYHAND, i);
+                }
+            }
+            if g.n_opts == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            prompt(g, PH_CHOOSEHAND, 0)
+        }
+        OP_C_DISCARD_HAND | OP_C_MZ_DISCARD | OP_C_LOAN_DISCARD => match last {
+            Lr::Mz(Z_MYHAND, i) => {
+                let c = discard_from_hand(g, p, i as usize);
+                Ret::Static(Lr::Card(c))
+            }
+            _ => Ret::Static(Lr::Pass),
+        },
+        OP_C_IF_YELLOW => match last {
+            Lr::Card(c) if color(c) == 2 => Ret::Static(last),
+            _ => Ret::Static(Lr::Pass),
+        },
+        OP_C_GOLD => {
+            g.put_item(GOLD, p, f.p.max(1) as u8);
+            Ret::Static(last)
+        }
+        OP_C_DRAW => {
+            g.draw(p, true);
+            Ret::Static(last)
+        }
+        OP_C_TIPPLE_OPTS => {
+            let h = g.p[pl].hand;
+            g.n_opts = 0;
+            for i in 0..h.len() {
+                if color(h.c[i]) == 2 {
+                    push_opt(g, Z_MYHAND, i);
+                }
+            }
+            if g.n_opts == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            prompt(g, PH_MAYCHOOSEMZ, GOLDEN_TIPPLE_BLUE)
+        }
+        OP_C_JITTERY_OPTS => {
+            // 手札の全部と MYDECK-0。デッキが空でも MYDECK-0 は出る（SEAShared.php:414-430、CardLogic.php:3884-3895）。
+            // Jittery Bones は手札もデッキも空なら何もしない（play_ability 側で判定）。
+            let nh = g.p[pl].hand.len();
+            set_opts(g, (0..nh).map(|i| Opt { zone: Z_MYHAND, idx: i as u8 }).chain(Some(Opt { zone: Z_MYDECK, idx: 0 })));
+            prompt(g, PH_MAYCHOOSEMZ, f.p as u8)
+        }
+        OP_C_JITTERY_DO => {
+            let c = match last {
+                Lr::Mz(Z_MYHAND, i) => discard_from_hand(g, p, i as usize),
+                Lr::Mz(Z_MYDECK, i) => {
+                    if (i as usize) < g.p[pl].deck.len() {
+                        let c = g.p[pl].deck.remove(i as usize);
+                        g.add_graveyard(c, p, true);
+                        c
+                    } else {
+                        0
+                    }
+                }
+                _ => return Ret::Static(Lr::Pass),
+            };
+            if c != 0 && ci(c).watery_grave {
+                if f.p as u8 == JITTERY_BONES_BLUE {
+                    g.add_effect(E_JITTERY, p, 0);
+                    g.cc_ga = true;
+                } else if f.p as u8 == BLOOD_IN_THE_WATER_RED {
+                    for k in 0..g.n_chain as usize {
+                        if g.chain[k].card == BLOOD_IN_THE_WATER_RED && g.chain[k].player == p {
+                            g.chain[k].def_mod += 2;
+                            break;
+                        }
+                    }
+                }
+            }
+            Ret::Static(Lr::Card(c))
+        }
+        OP_C_OK => {
+            g.n_opts = 0;
+            prompt(g, PH_OK, CHART_THE_HIGH_SEAS_BLUE)
+        }
+        OP_C_YESNO => {
+            g.n_opts = 0;
+            prompt(g, PH_YESNO, 0)
+        }
+        OP_C_NOPASS => {
+            if last == Lr::No {
+                Ret::Static(Lr::Pass)
+            } else {
+                Ret::Static(Lr::Num(1))
+            }
+        }
+        OP_C_ELSE => match last {
+            Lr::Pass => Ret::Static(Lr::Num(0)),
+            Lr::No => Ret::Static(Lr::No),
+            _ => Ret::Static(Lr::Pass),
+        },
+        OP_C_CHART_OPTS => {
+            let d = g.p[pl].deck;
+            let n = d.len().min(2);
+            g.n_opts = 0;
+            for i in 0..n {
+                if color(d.c[i]) == 3 {
+                    push_opt(g, Z_MYDECK, i);
+                }
+            }
+            if g.n_opts == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            prompt(g, PH_CHOOSEMZ, CHART_THE_HIGH_SEAS_BLUE)
+        }
+        OP_C_CHART_DO => {
+            let mut rem = 2;
+            if let Lr::Mz(Z_MYDECK, i) = last {
+                if (i as usize) < g.p[pl].deck.len() {
+                    g.pitch_from_deck(p, i as usize);
+                }
+                rem = 1;
+            }
+            let rem = rem.min(g.p[pl].deck.len());
+            for _ in 0..rem {
+                let c = g.p[pl].deck.remove(0);
+                g.add_graveyard(c, p, true);
+                if color(c) == 2 {
+                    g.put_item(GOLD, p, 1);
+                }
+            }
+            Ret::Static(last)
+        }
+        OP_C_TIP_OPTS => {
+            let it = g.p[pl].items;
+            g.n_opts = 0;
+            for i in 0..it.len() {
+                if it.c[i] == GOLD {
+                    push_opt(g, Z_MYITEMS, i);
+                }
+            }
+            if g.n_opts == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            prompt(g, PH_CHOOSEMZ, TIP_THE_BARKEEP_BLUE)
+        }
+        OP_C_TIP_GIVE => {
+            if let Lr::Mz(Z_MYITEMS, i) = last {
+                if (i as usize) < g.p[pl].items.len() {
+                    let c = g.p[pl].items.remove(i as usize);
+                    g.p[o as usize].items.push(c);
+                }
+            }
+            Ret::Static(Lr::Num(1))
+        }
+        OP_C_TIP_GOES => {
+            if last == Lr::Pass || f.p == 0 {
+                g.add_graveyard(TIP_THE_BARKEEP_BLUE, p, false);
+            } else {
+                g.p[pl].deck.push(TIP_THE_BARKEEP_BLUE);
+            }
+            Ret::Static(last)
+        }
+        OP_C_SCOOBA_OPTS => {
+            let tg = g.p[o as usize].grave;
+            let mg = g.p[pl].grave;
+            g.n_opts = 0;
+            for i in 0..tg.len() {
+                if tg.c[i] & FACE_DOWN == 0 && color(tg.c[i]) == 2 {
+                    push_opt(g, Z_THEIRGRAVE, i);
+                }
+            }
+            for i in 0..mg.len() {
+                if mg.c[i] & FACE_DOWN == 0 && color(mg.c[i]) == 2 {
+                    push_opt(g, Z_MYGRAVE, i);
+                }
+            }
+            if g.n_opts == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            prompt(g, PH_MAYCHOOSEMZ, SCOOBA_SALTY_SEA_DOG_YELLOW)
+        }
+        OP_C_SCOOBA_DO => {
+            let (owner, i) = match last {
+                Lr::Mz(Z_THEIRGRAVE, i) => (o, i as usize),
+                Lr::Mz(Z_MYGRAVE, i) => (p, i as usize),
+                _ => return Ret::Static(Lr::Pass),
+            };
+            let ol = owner as usize;
+            if i < g.p[ol].grave.len() {
+                let c = g.p[ol].grave.remove(i) & 0x7f;
+                g.p[ol].deck.push(c);
+            }
+            g.put_item(GOLD, p, 1);
+            Ret::Static(last)
+        }
+        OP_C_SUNKEN_OPTS => {
+            let tg = g.p[o as usize].grave;
+            let mg = g.p[pl].grave;
+            g.n_opts = 0;
+            for i in 0..tg.len() {
+                if tg.c[i] & FACE_DOWN == 0 {
+                    push_opt(g, Z_THEIRGRAVE, i);
+                }
+            }
+            for i in 0..mg.len() {
+                if mg.c[i] & FACE_DOWN == 0 {
+                    push_opt(g, Z_MYGRAVE, i);
+                }
+            }
+            if g.n_opts == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            prompt(g, PH_MAYCHOOSEMZ, SUNKEN_TREASURE_BLUE)
+        }
+        OP_C_SUNKEN_DO => {
+            let (owner, i) = match last {
+                Lr::Mz(Z_THEIRGRAVE, i) => (o, i as usize),
+                Lr::Mz(Z_MYGRAVE, i) => (p, i as usize),
+                _ => return Ret::Static(Lr::Pass),
+            };
+            let ol = owner as usize;
+            if i < g.p[ol].grave.len() {
+                let c = g.p[ol].grave.c[i];
+                g.p[ol].grave.c[i] = c | FACE_DOWN;
+                if color(c) == 2 {
+                    g.put_item(GOLD, p, 1);
+                }
+            }
+            Ret::Static(last)
+        }
+        OP_C_LOAN_OPTS => {
+            let n = g.p[pl].hand.len();
+            if n == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            set_opts(g, (0..n).map(|i| Opt { zone: Z_MYHAND, idx: i as u8 }));
+            prompt(g, PH_MAYCHOOSEMZ, LOAN_SHARK_YELLOW)
+        }
+        OP_C_LOAN_NOTEQ => {
+            if last != Lr::Pass {
+                Ret::Static(Lr::Pass)
+            } else {
+                Ret::Static(Lr::Num(1))
+            }
+        }
+        OP_C_LOSE2 => {
+            g.p[pl].life -= 2;
+            Ret::Static(last)
+        }
+        OP_C_HOOK_OPTS => {
+            let it = g.p[o as usize].items;
+            g.n_opts = 0;
+            for i in 0..it.len() {
+                if it.c[i] == GOLD {
+                    push_opt(g, Z_THEIRITEMS, i);
+                }
+            }
+            if g.n_opts == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            prompt(g, PH_CHOOSEMZ, GOLD_BAITED_HOOK)
+        }
+        OP_C_HOOK_STEAL => {
+            if let Lr::Mz(Z_THEIRITEMS, i) = last {
+                let ol = o as usize;
+                if (i as usize) < g.p[ol].items.len() {
+                    let c = g.p[ol].items.remove(i as usize);
+                    g.p[pl].items.push(c);
+                }
+            }
+            Ret::Static(Lr::Num(1))
+        }
+        OP_C_CALL_OPTS => {
+            let n = g.p[pl].deck.len();
+            if n == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            set_opts(g, (0..n).map(|i| Opt { zone: Z_MYDECK, idx: i as u8 }));
+            prompt(g, PH_MAYCHOOSEDECK, CALL_TO_THE_GRAVE_BLUE)
+        }
+        OP_C_CALL_DO => {
+            if let Lr::Mz(Z_MYDECK, i) = last {
+                if (i as usize) < g.p[pl].deck.len() {
+                    let c = g.p[pl].deck.remove(i as usize);
+                    g.add_graveyard(c, p, true);
+                }
+                g.shuffle_deck(p);
+            }
+            Ret::Static(last)
+        }
+        OP_C_FEARLESS_NOTEQ => {
+            if last != Lr::Num(BTN_INSTANT as i16) {
+                Ret::Static(Lr::Pass)
+            } else {
+                Ret::Static(Lr::Num(1))
+            }
+        }
+        OP_C_FEARLESS_DISCARD => {
+            g.add_graveyard(FEARLESS_CONFRONTATION_BLUE, p, false);
+            for k in (0..g.n_layers as usize).rev() {
+                if g.layers[k].kind == LK_CARD && g.layers[k].card == FEARLESS_CONFRONTATION_BLUE {
+                    g.layers[k].kind = LK_ABILITY;
+                    // 最後に見つかったもの（一番上）を書き換える（GameLogic.php:4154-4165）
+                    if k == 0 || !g.layers[..k].iter().any(|l| l.kind == LK_CARD && l.card == FEARLESS_CONFRONTATION_BLUE) {
+                        break;
+                    } else {
+                        g.layers[k].kind = LK_CARD;
+                    }
+                }
+            }
+            Ret::Static(last)
+        }
+        _ => {
+            debug_assert!(false, "unknown op {}", f.op);
+            Ret::Static(last)
+        }
+    }
+}
+
+/// 不変量の確認用: どのゾーンにも無い途中のカードの枚数（Tip the Barkeep の GOESWHERE 待ち）と、
+/// 墓地と層の両方に数えるカード（墓地からプレイして支払い中）の差し引き。
+pub fn in_transit(g: &Game, p: u8) -> (usize, usize) {
+    // 解決したカードの行き先は決定キューの後ろ（OP_GOESWHERE・Tip の OP_C_TIP_GOES）で決まるので、その間はどこにも無い
+    let tip = g.dq[..g.n_dq as usize]
+        .iter()
+        .filter(|f| {
+            f.player == p
+                && (f.op == OP_C_TIP_GOES
+                    || (f.op == crate::flow::OP_GOESWHERE
+                        && matches!(((f.p >> 8) & 0xf) as u8, F_HAND | F_ARS | F_GY)
+                        && (f.p & 0xff) as u8 != TIP_THE_BARKEEP_BLUE))
+        })
+        .count();
+    let gy = (g.pend_from == F_GY && g.current == p) as usize;
+    (tip, gy)
+}
+
+/// 能力の種類を選ぶカード（GetAbilityTypes が空でない）。
+pub fn is_modal(card: u8) -> bool {
+    matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW | FEARLESS_CONFRONTATION_BLUE)
+}

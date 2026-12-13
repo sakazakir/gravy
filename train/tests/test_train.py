@@ -1,0 +1,140 @@
+"""学習の端から端まで: 保存→再開で同じ結果、リーグ、評価、おもちゃのゲームを学習して無作為に勝つ。"""
+import json
+import os
+
+import numpy as np
+import pytest
+import torch
+
+from train import run
+from train.envs import make_env
+from train.evaluate import RANDOM, play_match
+from train.league import League
+from train.model import Agent, PolicyValue
+from train.ppo import Collector, RolloutBuffer
+
+SMALL = ["--envs", "256", "--steps", "16", "--width", "32", "--depth", "2", "--minibatch", "1024", "--epochs", "2",
+         "--threads", "2", "--league-frac", "0.5", "--snapshot-every", "1", "--eval-every", "2", "--eval-envs", "64",
+         "--quiet"]
+
+
+def params(path):
+    ck = torch.load(path, map_location="cpu", weights_only=False)
+    return ck["model"], ck["opt"]
+
+
+def test_resume_gives_identical_result(tmp_path):
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    run.main(SMALL + ["--out", a, "--iters", "4", "--ckpt-every", "2"])
+    run.main(SMALL + ["--out", b, "--iters", "2", "--ckpt-every", "2"])
+    run.main(["--out", b, "--iters", "4", "--resume", "--quiet"])
+    ma, _ = params(os.path.join(a, "ckpt_000004.pt"))
+    mb, _ = params(os.path.join(b, "ckpt_000004.pt"))
+    for k in ma:
+        assert torch.equal(ma[k], mb[k]), k
+    la = [json.loads(x) for x in open(os.path.join(a, "log.jsonl"))]
+    lb = [json.loads(x) for x in open(os.path.join(b, "log.jsonl"))]
+    assert [r["iter"] for r in lb] == [1, 2, 3, 4]
+    # 古いチェックポイントからやり直すと、その後のログは捨てて書き直す（スレッド数を変えても同じ結果）
+    run.main(["--out", b, "--iters", "4", "--resume", os.path.join(b, "ckpt_000002.pt"), "--threads", "1", "--quiet"])
+    lc = [json.loads(x) for x in open(os.path.join(b, "log.jsonl"))]
+    assert [r["iter"] for r in lc] == [1, 2, 3, 4]
+    mc, _ = params(os.path.join(b, "ckpt_000004.pt"))
+    for k in ma:
+        assert torch.equal(ma[k], mc[k]), k
+    for x, y in zip(la, lb):
+        for k in ("loss_pg", "loss_v", "entropy", "games", "league_games", "opponent_iter"):
+            assert x[k] == y[k], (k, x["iter"])
+
+
+def test_checkpoint_keep_limit(tmp_path):
+    out = str(tmp_path / "k")
+    run.main(SMALL + ["--out", out, "--iters", "5", "--ckpt-every", "1", "--keep", "2", "--eval-every", "0"])
+    assert sorted(os.listdir(out)) == ["ckpt_000004.pt", "ckpt_000005.pt", "log.jsonl"]
+    rec = [json.loads(x) for x in open(os.path.join(out, "log.jsonl"))]
+    for r in rec:  # 内訳の合計と実時間
+        assert abs(r["t_unaccounted"]) < max(0.1 * r["wall"], 0.05)
+
+
+def test_league_learn_mask():
+    torch.manual_seed(0)
+    n = 64
+    env = make_env("toy", n, 1, 0)
+    net = PolicyValue(env.OBS_DIM, env.COBS_DIM, env.N_ACTIONS, width=16, depth=1)
+    ag = Agent(net)
+    lg = League(n, 0.5, net.config, "cpu", snapshot_every=1)
+    lg.maybe_snapshot(1, net)
+    assert lg.pick_opponent() == 1 and lg.active
+    buf = RolloutBuffer(40, n, env.OBS_DIM, env.COBS_DIM, env.N_ACTIONS, "cpu")
+    st = Collector(env, ag, buf, lg).collect()
+    L = lg.n_league
+    assert L == 32
+    opp = (buf.seat[:, :L] == lg.opp_seat[None])
+    assert torch.equal(buf.learn[:, :L], ~opp)
+    assert bool(buf.learn[:, L:].all())
+    assert st["league_games"] == int(buf.done[:, :L].sum())
+
+
+def test_league_opponent_actions_come_from_opponent_net():
+    """相手のネットを「常に PASS」にすると、league の局の相手の席の手は全部 PASS になる。"""
+    torch.manual_seed(0)
+    n = 64
+    env = make_env("toy", n, 1, 0)
+    A = env.N_ACTIONS
+    net = PolicyValue(env.OBS_DIM, env.COBS_DIM, A, width=16, depth=1)
+    lg = League(n, 0.5, net.config, "cpu", snapshot_every=1)
+    passer = PolicyValue(env.OBS_DIM, env.COBS_DIM, A, width=16, depth=1)
+    with torch.no_grad():
+        passer.pi[-1].weight.zero_()
+        passer.pi[-1].bias.zero_()
+        passer.pi[-1].bias[A - 1] = 100.0  # PASS（行動 2K = 最後）
+    lg.maybe_snapshot(1, passer)
+    lg.pick_opponent()
+    buf = RolloutBuffer(30, n, env.OBS_DIM, env.COBS_DIM, A, "cpu")
+    Collector(env, Agent(net), buf, lg).collect()
+    L = lg.n_league
+    opp = buf.seat[:, :L] == lg.opp_seat[None]
+    assert bool((buf.act[:, :L][opp] == A - 1).all())
+    assert bool((buf.act[:, L:] != A - 1).any())
+
+
+def test_evaluate_random_vs_random():
+    env = make_env("toy", 512, 2, 1)
+    r = play_match(env, RANDOM, RANDOM, games_per_env=2, seed=3)
+    assert r["games"] == 1024
+    lo, hi = r["ci95"]
+    assert lo < 0.5 < hi or abs(r["score"] - 0.5) < 0.05
+
+
+def test_learns_to_beat_random(tmp_path):
+    """おもちゃのゲームを学習して無作為の方策に明確に勝つ（CPU 2 スレッドで約 5 秒）。"""
+    out = str(tmp_path / "learn")
+    env = make_env("toy", 1024, 2, 77)
+    torch.manual_seed(0)
+    net0 = PolicyValue(env.OBS_DIM, env.COBS_DIM, env.N_ACTIONS, width=64, depth=2)
+    before = play_match(env, Agent(net0), RANDOM, games_per_env=1, seed=1)
+    assert 0.35 < before["score"] < 0.65  # 学習前はおよそ互角
+    rec = run.main(["--envs", "2048", "--steps", "32", "--width", "64", "--depth", "2", "--minibatch", "16384",
+                    "--threads", "2", "--iters", "12", "--eval-every", "12", "--eval-envs", "1024", "--ckpt-every", "12",
+                    "--out", out, "--quiet"])
+    assert rec["eval_random_score"] > 0.9, rec
+    assert rec["eval_random_ci95"][0] > 0.85
+    from train.evaluate import load_agent
+
+    after = play_match(env, load_agent(os.path.join(out, "ckpt_000012.pt")), RANDOM, games_per_env=1, seed=2)
+    assert after["score"] > 0.9
+
+
+def test_amp_runs(tmp_path):
+    rec = run.main(SMALL + ["--out", str(tmp_path / "amp"), "--iters", "2", "--amp", "--ckpt-every", "0"])
+    assert all(np.isfinite(rec[k]) for k in ("loss_pg", "loss_v", "entropy", "kl"))
+
+
+@pytest.mark.slow
+def test_compile_matches_eager(tmp_path):
+    """torch.compile の有無で同じ損失（CPU でコンパイルに約 30 秒）。"""
+    a = run.main(SMALL + ["--out", str(tmp_path / "e"), "--iters", "2", "--ckpt-every", "0", "--eval-every", "0"])
+    b = run.main(SMALL + ["--out", str(tmp_path / "c"), "--iters", "2", "--ckpt-every", "0", "--eval-every", "0",
+                          "--compile"])
+    for k in ("loss_pg", "loss_v", "entropy"):
+        assert abs(a[k] - b[k]) < 1e-4 * max(1.0, abs(a[k])), k

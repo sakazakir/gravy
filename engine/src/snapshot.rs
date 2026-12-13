@@ -1,0 +1,238 @@
+//! runner.php の Snapshot() と同じキー・並び・文字列 ID の JSON（照合用。対局の経路では使わない）。
+//! runner.php の癖もそのまま写す: layer_cards / layer_players は一番下の層を含まない（Stride(array_slice(.., 2)) のため）。
+
+use crate::game::*;
+use crate::types::*;
+use serde_json::{json, Value};
+
+fn id(c: u8) -> &'static str {
+    ci(c).id
+}
+
+fn layer_name(l: &Layer) -> &'static str {
+    match l.kind {
+        LK_CARD => id(l.card),
+        LK_TRIGGER => "TRIGGER",
+        LK_PRETRIGGER => "PRETRIGGER",
+        LK_ENDTURN => "ENDTURN",
+        LK_RESUMETURN => "RESUMETURN",
+        LK_FINALIZE => "FINALIZECHAINLINK",
+        LK_RESOLUTION => "RESOLUTIONSTEP",
+        LK_ATTACKSTEP => "ATTACKSTEP",
+        LK_DEFENDSTEP => "DEFENDSTEP",
+        LK_STARTTURN => "STARTTURN",
+        LK_ENDPHASE => "ENDPHASE",
+        LK_ABILITY => "ABILITY",
+        _ => "?",
+    }
+}
+
+fn zone_prefix(z: u8) -> &'static str {
+    match z {
+        Z_MYHAND => "MYHAND",
+        Z_MYDECK => "MYDECK",
+        Z_MYGRAVE => "MYDISCARD",
+        Z_THEIRGRAVE => "THEIRDISCARD",
+        Z_MYITEMS => "MYITEMS",
+        Z_THEIRITEMS => "THEIRITEMS",
+        Z_MYALLY => "MYALLY",
+        Z_THEIRALLY => "THEIRALLY",
+        _ => "THEIRCHAR",
+    }
+}
+
+impl Game {
+    /// プロンプトの選択肢の文字列（$turn[2]）。優先権の判断点では照合しない値なので "-"。
+    pub fn options_string(&self) -> String {
+        let opts = &self.opts[..self.n_opts as usize];
+        match self.phase {
+            PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_CHOOSEDECK => {
+                opts.iter().map(|o| o.idx.to_string()).collect::<Vec<_>>().join(",")
+            }
+            PH_CHOOSEMZ | PH_MAYCHOOSEMZ => opts
+                .iter()
+                .map(|o| {
+                    // MZ の添字は配列の要素数をかけた位置（DiscardPieces 3、ItemPieces 14、AllyPieces 15）
+                    let k = match o.zone {
+                        Z_MYGRAVE | Z_THEIRGRAVE => 3,
+                        Z_MYITEMS | Z_THEIRITEMS => 14,
+                        Z_MYALLY | Z_THEIRALLY => 15,
+                        _ => 1,
+                    };
+                    format!("{}-{}", zone_prefix(o.zone), o.idx as usize * k)
+                })
+                .collect::<Vec<_>>()
+                .join(","),
+            PH_BUTTON => {
+                let ability = if self.pend_from == F_HAND { "Ability" } else { "Instant" };
+                opts.iter().map(|o| if o.idx == BTN_INSTANT { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
+            }
+            _ => "-".to_string(),
+        }
+    }
+
+    pub fn snapshot(&self) -> Value {
+        let layers = self.layers();
+        let n = layers.len();
+        let lname: Vec<&str> = layers.iter().map(layer_name).collect();
+        let lcards: Vec<&str> = layers.iter().take(n.saturating_sub(1)).map(|l| id(l.card)).collect();
+        let lplayers: Vec<u8> = layers.iter().take(n.saturating_sub(1)).map(|l| l.player + 1).collect();
+        let chain: Vec<&str> = self.chain[..self.n_chain as usize].iter().map(|c| id(c.card)).collect();
+        // runner.php の Stride(array_slice($combatChain, 1)) も最後の 1 枚を含まない
+        let chain_owner: Vec<u8> = self.chain[..(self.n_chain as usize).saturating_sub(1)].iter().map(|c| c.player + 1).collect();
+        let mut past_links = Vec::new();
+        let mut past_link_cards: Vec<Vec<&str>> = Vec::new();
+        for c in &self.past[..self.n_past as usize] {
+            let l = c.link as usize;
+            while past_link_cards.len() <= l {
+                past_link_cards.push(Vec::new());
+            }
+            let first = past_link_cards[l].is_empty();
+            past_link_cards[l].push(id(c.card));
+            let ally_proxy = first && c.from == F_PLAY && ci(c.card).ty != TY_ATTACK;
+            if c.still_on_chain && !ally_proxy {
+                past_links.push(json!([id(c.card), c.player + 1]));
+            }
+        }
+        let winner = match self.winner {
+            1 | 2 => self.winner,
+            _ => 0,
+        };
+        let mut out = json!({
+            "dq_card": "",
+            "dq_context": "-",
+            "phase": phase_name(self.phase),
+            "current": self.current + 1,
+            "main": self.main + 1,
+            "winner": winner,
+            "ap": self.ap,
+            "layers": lname,
+            "layer_cards": lcards,
+            "layer_players": lplayers,
+            "chain": chain,
+            "links": self.links,
+            "options": self.options_string(),
+            "turn": self.turn_no,
+            "chain_owner": chain_owner,
+            "past_links": past_links,
+            "past_link_cards": past_link_cards,
+            "discard_pieces": 3,
+            "option_cards": self.opts[..self.n_opts as usize].iter().map(|&o| id(self.opt_card(o))).collect::<Vec<_>>(),
+        });
+        for k in 0..2 {
+            let p = &self.p[k];
+            let ids = |s: &[u8]| s.iter().map(|&c| id(c)).collect::<Vec<_>>();
+            let allies = p.allies();
+            out[format!("p{}", k + 1)] = json!({
+                "life": p.life,
+                "hero": id(p.hero()),
+                "hand": ids(p.hand.as_slice()),
+                "deck": ids(p.deck.as_slice()),
+                "grave": ids(p.grave.as_slice()),
+                "banish": ids(p.banish.as_slice()),
+                "pitch": ids(p.pitch.as_slice()),
+                "arsenal": if p.arsenal != 0 { vec![id(p.arsenal)] } else { vec![] },
+                "auras": ids(p.auras.as_slice()),
+                "items": ids(p.items.as_slice()),
+                "permanents": Vec::<&str>::new(),
+                "allies": allies.iter().map(|a| id(a.card)).collect::<Vec<_>>(),
+                "resources": p.res,
+                "tapped": allies.iter().filter(|a| a.tapped).map(|a| id(a.card)).collect::<Vec<_>>(),
+                "marked": 0,
+                "ally_state": allies.iter().map(|a| json!([id(a.card), a.status, a.life, a.tapped as u8])).collect::<Vec<_>>(),
+                "char": p.chr[..p.n_chr as usize].iter().map(|e| json!([id(e.card), e.status, e.def_counters, e.tapped as u8])).collect::<Vec<_>>(),
+            });
+        }
+        out
+    }
+}
+
+// ======================= 正規化入力 =======================
+fn zone_name(z: u8) -> &'static str {
+    match z {
+        Z_MYHAND => "myhand",
+        Z_MYDECK => "mydeck",
+        Z_MYGRAVE => "mygrave",
+        Z_THEIRGRAVE => "theirgrave",
+        Z_MYITEMS => "myitems",
+        Z_THEIRITEMS => "theiritems",
+        Z_MYALLY => "myally",
+        Z_THEIRALLY => "theirally",
+        _ => "theirchar",
+    }
+}
+
+impl Game {
+/// 行動を docs/TALISHAR_PROTOCOL.md §4 の正規化入力にする（照合用。対局の経路では使わない）。
+pub fn normalize(&self, a: Action) -> Value {
+    let g = self;
+    let p = g.current as usize;
+    let arg = a.arg();
+    let id = |c: u8| ci(c).id;
+    match a.kind() {
+        A_PASS => {
+            if g.phase == PH_OK {
+                json!({"t": "ok"})
+            } else {
+                json!({"t": "pass"})
+            }
+        }
+        A_HAND => match g.phase {
+            PH_P => json!({"t": "pitch", "card": id(arg)}),
+            PH_B => json!({"t": "block", "from": "hand", "card": id(arg)}),
+            _ => json!({"t": "play", "from": "hand", "card": id(arg)}),
+        },
+        A_EQUIP => {
+            let c = g.p[p].chr[arg as usize].card;
+            if g.phase == PH_B {
+                json!({"t": "block", "from": "char", "card": id(c)})
+            } else {
+                json!({"t": "ability", "zone": "char", "card": id(c)})
+            }
+        }
+        A_ITEM => json!({"t": "item", "card": id(arg)}),
+        A_ALLY => json!({"t": "ally", "slot": arg, "card": id(g.p[p].allies[arg as usize].card)}),
+        A_GRAVE => json!({"t": "play", "from": "grave", "card": id(arg)}),
+        A_ARS_PLAY => json!({"t": "play", "from": "arsenal", "card": id(g.p[p].arsenal)}),
+        A_TO_ARS => json!({"t": "arsenal", "card": id(arg)}),
+        A_PDECK => json!({"t": "bottom", "card": id(arg)}),
+        A_YES => json!({"t": "yes"}),
+        A_NO => json!({"t": "no"}),
+        A_CHOOSE => {
+            let z = arg >> 5;
+            let c = arg & 31;
+            let mut v = json!({"t": "choose", "zone": zone_name(z), "card": id(c)});
+            if z == Z_MYALLY || z == Z_THEIRALLY {
+                // 選択肢の添字を slot に
+                for o in &g.opts[..g.n_opts as usize] {
+                    if o.zone == z && (g.opt_card(*o) & 31) == c {
+                        v["slot"] = json!(o.idx);
+                        break;
+                    }
+                }
+            }
+            v
+        }
+        A_TARGET => {
+            let o = 1 - p;
+            if arg == 0 {
+                json!({"t": "choose", "zone": "theirchar", "card": id(g.p[o].hero())})
+            } else {
+                let i = (arg - 1) as usize;
+                json!({"t": "choose", "zone": "theirally", "card": id(g.p[o].allies[i].card), "slot": i})
+            }
+        }
+        A_BUTTON => {
+            let label = if arg == BTN_ATTACK {
+                "Attack"
+            } else if g.pend_from == F_HAND {
+                "Ability"
+            } else {
+                "Instant"
+            };
+            json!({"t": "button", "label": label})
+        }
+        _ => json!({"t": "unknown"}),
+    }
+}
+}

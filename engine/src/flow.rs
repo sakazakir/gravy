@@ -1,0 +1,1249 @@
+//! 対局の流れ: 決定キュー（継続スタック）、層と優先権、カードのプレイと支払い、コンバット、ターンの終わり。
+//! Talishar の関数をほぼそのままの構造で書き写した（名前は Talishar の関数名をコメントに残す）。
+//! 根拠: Libraries/NetworkingLibraries.php（PlayCard 2662-3170、PassInput 1683、Pass 1809、ResolveChainLink 1899、
+//! ResolveCombatDamage 1974、FinalizeChainLink 2126、BeginTurnPass 2328、EndStep 2340、FinishTurnPass 2419、PassTurn 2441、
+//! FinalizeTurn 2488、PlayCardEffect 4761）、CardLogic.php（AddDecisionQueue 372、ProcessDecisionQueue 419、
+//! ContinueDecisionQueue 511、FinalizeAction 4332）、AI/PlayerMacros.php（ProcessMacros）。
+
+use crate::cards;
+use crate::cards_gen::*;
+use crate::game::*;
+use crate::types::*;
+
+// ---- 決定キューの操作（Frame.op）----
+// ゲームの段階（IsGamePhase）
+pub const OP_RESUMEPAYING: u8 = 1;
+pub const OP_RESUMEPLAY: u8 = 2;
+pub const OP_RESOLVECHAINLINK: u8 = 3;
+pub const OP_RESOLVECOMBATDAMAGE: u8 = 4;
+pub const OP_PASSTURN: u8 = 5;
+// プロンプト
+pub const OP_INSTANT: u8 = 10;
+// 汎用の静的操作
+pub const OP_GETTARGET: u8 = 20; // GETTARGETOFATTACK
+pub const OP_CHOOSETARGET: u8 = 21; // CHOOSEMULTIZONE（攻撃対象）
+pub const OP_PROCESSTARGET: u8 = 22; // PROCESSATTACKTARGET
+pub const OP_ABILITYCHOICE: u8 = 23; // BUTTONINPUT（Instant/Attack）
+pub const OP_SETABILITY: u8 = 24; // SETABILITYTYPE
+pub const OP_DEALDAMAGE: u8 = 25; // DEALDAMAGE（ヒーローへの戦闘ダメージ）
+pub const OP_TRIGGERORDER: u8 = 26; // TRIGGERORDERING（誘発を層に積む）
+pub const OP_ORDERTRIGGERS: u8 = 27; // ORDERTRIGGERS プロンプト
+pub const OP_CHECKALLYDEATH: u8 = 28;
+pub const OP_GOAGAIN: u8 = 29; // Await ResolveGoAgain（p = カード | from<<8 | Instant<<12）
+pub const OP_GOESWHERE: u8 = 30; // Await ResolveGoesWhere（同上）
+// カード固有の操作は 100 以上（cards::exec_op）
+
+pub enum Ret {
+    Static(Lr),
+    Prompt,
+}
+
+#[inline]
+fn is_game_phase(op: u8) -> bool {
+    (OP_RESUMEPAYING..=OP_PASSTURN).contains(&op)
+}
+
+impl Game {
+    // ======================= 決定キュー =======================
+    /// AddDecisionQueue: 末尾がゲームの段階なら、その前に入れる。
+    pub fn add_dq(&mut self, op: u8, player: u8, p: u16, sub: bool) {
+        let n = self.n_dq as usize;
+        if n >= MAX_DQ {
+            debug_assert!(false, "dq overflow");
+            return;
+        }
+        let f = Frame { op, player, p, sub };
+        if n > 0 && is_game_phase(self.dq[n - 1].op) {
+            self.dq[n] = self.dq[n - 1];
+            self.dq[n - 1] = f;
+        } else {
+            self.dq[n] = f;
+        }
+        self.n_dq += 1;
+    }
+    /// PrependDecisionQueue
+    pub fn prepend_dq(&mut self, op: u8, player: u8, p: u16, sub: bool) {
+        let n = self.n_dq as usize;
+        if n >= MAX_DQ {
+            debug_assert!(false, "dq overflow");
+            return;
+        }
+        self.dq.copy_within(0..n, 1);
+        self.dq[0] = Frame { op, player, p, sub };
+        self.n_dq += 1;
+    }
+    fn pop_dq(&mut self) -> Frame {
+        let f = self.dq[0];
+        let n = self.n_dq as usize;
+        self.dq.copy_within(1..n, 0);
+        self.n_dq -= 1;
+        f
+    }
+
+    /// ProcessDecisionQueue
+    pub fn process_dq(&mut self) {
+        if !self.dq_active {
+            self.dq_active = true;
+            self.dq_saved_phase = self.phase;
+            self.dq_saved_turn2 = self.turn2;
+        }
+        self.continue_dq(Lr::Empty);
+    }
+
+    /// CloseDecisionQueue
+    pub fn close_dq(&mut self) {
+        self.dq_active = false;
+        self.phase = self.dq_saved_phase;
+        self.turn2 = self.dq_saved_turn2;
+        self.n_dq = 0;
+        self.n_opts = 0;
+        if (self.phase == PH_D || self.phase == PH_A) && self.n_chain == 0 {
+            self.current = self.main;
+            self.phase = PH_M;
+        }
+    }
+
+    fn check_winner(&mut self) -> bool {
+        if self.winner != 0 {
+            return true;
+        }
+        let a = self.p[0].life <= 0;
+        let b = self.p[1].life <= 0;
+        if a || b {
+            // PlayerWon: 両方 0 以下は引き分け（このエンジンでは 3 で表す）
+            self.winner = if a && b { 3 } else if a { 2 } else { 1 };
+            self.phase = PH_OVER;
+            return true;
+        }
+        false
+    }
+
+    /// ShouldHoldPriorityNow（既定の設定: HoldPrioritySetting 0）
+    fn should_hold_now(&self, p: u8) -> bool {
+        if !self.layer_prio[p as usize] {
+            return false;
+        }
+        let bottom = self.layers[self.n_layers as usize - 1].kind;
+        if bottom == LK_ENDPHASE || bottom == LK_STARTTURN {
+            return false;
+        }
+        true
+    }
+
+    fn count_played_layers(&self) -> usize {
+        self.layers().iter().filter(|l| l.kind == LK_CARD || l.kind == LK_PRETRIGGER).count()
+    }
+
+    /// ContinueDecisionQueue
+    pub fn continue_dq(&mut self, last: Lr) {
+        let mut last = last;
+        loop {
+            if self.winner != 0 {
+                return;
+            }
+            let n = self.n_dq as usize;
+            if n == 0 || is_game_phase(self.dq[0].op) {
+                if self.check_winner() {
+                    return;
+                }
+                if n == 0 && self.layers().iter().any(|l| l.kind == LK_PRETRIGGER) {
+                    self.add_triggers_to_stack();
+                    self.process_dq();
+                    return;
+                }
+                if n == 0 && self.n_layers > 0 {
+                    let prio = if self.layer_resolved {
+                        self.layer_resolved = false;
+                        self.main
+                    } else if self.count_played_layers() > 0 {
+                        self.current
+                    } else {
+                        self.main
+                    };
+                    let mut held = false;
+                    for p in [prio, 1 - prio] {
+                        if self.should_hold_now(p) {
+                            self.add_dq(OP_INSTANT, p, 0, false);
+                            held = true;
+                            self.layer_prio[p as usize] = false;
+                        }
+                    }
+                    if held {
+                        last = Lr::Empty;
+                        continue;
+                    }
+                    self.close_dq();
+                    let l = self.pop_layer();
+                    if self.current != l.player {
+                        self.current = l.player;
+                    }
+                    self.layer_prio = [true, true];
+                    self.resolve_layer(l);
+                    if self.n_layers == 1 && self.layers[0].kind == LK_RESOLUTION {
+                        self.layer_prio[self.main as usize] = true;
+                    }
+                    return;
+                }
+                if n > 0 {
+                    let f = self.dq[0];
+                    match f.op {
+                        OP_RESUMEPLAY => {
+                            if self.current != f.player {
+                                self.current = f.player;
+                            }
+                            self.close_dq();
+                            if self.phase == PH_B && self.n_layers == 0 {
+                                // ブロック: 層を作らずに解決
+                                let l = Layer {
+                                    kind: LK_CARD,
+                                    player: self.current,
+                                    card: self.pend_card,
+                                    from: self.pend_from,
+                                    idx: self.pend_idx,
+                                    ..Default::default()
+                                };
+                                self.play_card_effect(l);
+                            } else {
+                                self.process_dq();
+                            }
+                            return;
+                        }
+                        OP_RESUMEPAYING => {
+                            let player = f.player;
+                            self.close_dq();
+                            if self.current != player {
+                                self.current = player;
+                            }
+                            self.play_card_second();
+                            return;
+                        }
+                        OP_RESOLVECHAINLINK => {
+                            self.close_dq();
+                            self.resolve_chain_link();
+                            return;
+                        }
+                        OP_RESOLVECOMBATDAMAGE => {
+                            let dmg = if f.p == 0xffff { self.dqvar_damage() } else { f.p as i16 };
+                            let to_ally = f.sub;
+                            self.close_dq();
+                            if self.winner == 0 {
+                                self.resolve_combat_damage(dmg, to_ally);
+                            }
+                            return;
+                        }
+                        OP_PASSTURN => {
+                            self.close_dq();
+                            self.pass_turn();
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+                self.close_dq();
+                self.finalize_action();
+                return;
+            }
+            let mut f = self.pop_dq();
+            if f.op == OP_INSTANT && self.n_layers > 0 && self.layers[0].kind == LK_RESOLUTION && f.player == self.main {
+                // 解決ステップ中の攻撃側の優先権は M として聞く
+                f.op = OP_INSTANT;
+                self.current = f.player;
+                self.phase = PH_M;
+                self.n_opts = 0;
+                return;
+            }
+            self.current = f.player;
+            let ret = if f.sub && last == Lr::Pass { Ret::Static(Lr::Pass) } else { self.exec_op(f, last) };
+            match ret {
+                Ret::Static(r) => {
+                    last = r;
+                }
+                Ret::Prompt => return,
+            }
+        }
+    }
+
+    fn dqvar_damage(&self) -> i16 {
+        match self.dqvar[1] {
+            Lr::Num(x) => x,
+            _ => 0,
+        }
+    }
+
+    /// DecisionQueueStaticEffect の汎用部分。
+    fn exec_op(&mut self, f: Frame, last: Lr) -> Ret {
+        match f.op {
+            OP_INSTANT => {
+                self.phase = PH_INSTANT;
+                self.n_opts = 0;
+                Ret::Prompt
+            }
+            OP_GETTARGET => {
+                self.get_target_of_attack(f.player);
+                Ret::Static(last)
+            }
+            OP_CHOOSETARGET => {
+                // 選択肢は opts に入っている（get_target_of_attack が作る）
+                self.phase = PH_CHOOSEMZ;
+                if self.n_opts == 1 {
+                    // AutopassPhaseWithOneOption は ProcessMacros が行う
+                }
+                Ret::Prompt
+            }
+            OP_PROCESSTARGET => {
+                // last = 選んだ対象
+                match last {
+                    Lr::Mz(Z_THEIRALLY, i) => {
+                        let d = (1 - f.player) as usize;
+                        self.pend_target = 1;
+                        self.pend_target_uid = self.p[d].allies[i as usize].uid;
+                    }
+                    _ => {
+                        self.pend_target = 0;
+                        self.pend_target_uid = 0;
+                    }
+                }
+                // 支払い中のカードの層に対象を書き込む（後から別のカードを使っても対象が混ざらない）
+                let tgt = if self.pend_target == 1 { self.pend_target_uid } else { 0 };
+                for li in 0..self.n_layers as usize {
+                    let l = &mut self.layers[li];
+                    if l.kind == LK_CARD && l.card == self.pend_card && l.from == self.pend_from && l.player == f.player {
+                        l.target = tgt;
+                        break;
+                    }
+                }
+                Ret::Static(last)
+            }
+            OP_ABILITYCHOICE => {
+                // f.p: bit0 = Instant/Ability、bit1 = Attack
+                self.n_opts = 0;
+                for (b, bit) in [(BTN_INSTANT, 1u16), (BTN_ATTACK, 2u16)] {
+                    if f.p & bit != 0 {
+                        self.opts[self.n_opts as usize] = Opt { zone: 0, idx: b };
+                        self.n_opts += 1;
+                    }
+                }
+                self.phase = PH_BUTTON;
+                Ret::Prompt
+            }
+            OP_SETABILITY => {
+                if let Lr::Num(b) = last {
+                    self.pend_ability = b as u8;
+                    self.ab_idx[f.player as usize] = b as u8; // SETABILITY（GameLogic.php:2706）
+                    if self.n_layers > 0 {
+                        // 層の能力の種類を更新
+                        for l in self.layers[..self.n_layers as usize].iter_mut() {
+                            if l.kind == LK_CARD && l.card == self.pend_card && l.from == self.pend_from && (l.from != F_PLAY || l.idx == self.pend_idx) {
+                                l.ability = b as u8;
+                                break;
+                            }
+                        }
+                    }
+                }
+                Ret::Static(last)
+            }
+            OP_DEALDAMAGE => {
+                // DEALDAMAGE（ヒーローへの戦闘ダメージ）。f.p = ダメージ
+                let dmg = self.deal_damage(f.player, f.p as i16);
+                self.dqvar[1] = Lr::Num(dmg);
+                Ret::Static(Lr::Num(dmg))
+            }
+            OP_GOAGAIN | OP_GOESWHERE => {
+                let l = Layer {
+                    kind: LK_CARD,
+                    player: f.player,
+                    card: f.p as u8,
+                    from: ((f.p >> 8) & 7) as u8,
+                    ability: if f.p & (1 << 12) != 0 { BTN_INSTANT } else { AB_NONE },
+                    ..Default::default()
+                };
+                if f.op == OP_GOAGAIN {
+                    cards::resolve_go_again(self, l);
+                } else {
+                    cards::resolve_card_destination(self, l);
+                }
+                // final の Await は ELSE で直前の結果を反転する（AwaitEffects.php:24-28）
+                Ret::Static(if last == Lr::Pass { Lr::Num(0) } else { Lr::Pass })
+            }
+            OP_CHECKALLYDEATH => {
+                self.check_ally_death();
+                Ret::Static(last)
+            }
+            OP_TRIGGERORDER => {
+                self.trigger_ordering(last);
+                Ret::Static(last)
+            }
+            OP_ORDERTRIGGERS => {
+                self.phase = PH_ORDERTRIG;
+                Ret::Prompt
+            }
+            _ => cards::exec_op(self, f, last),
+        }
+    }
+
+    // ======================= 誘発 =======================
+    /// AddTriggersToStack
+    fn add_triggers_to_stack(&mut self) {
+        let mut mainn = 0;
+        let mut defn = 0;
+        for l in self.layers() {
+            if l.kind == LK_PRETRIGGER {
+                if l.player == self.main {
+                    mainn += 1
+                } else {
+                    defn += 1
+                }
+            }
+        }
+        if mainn > 0 && defn > 0 {
+            // CHOOSETRIGGERS（どちらの誘発を先に）: TODO 未実装。推測: Theirs（自分のが下）と同じに扱う
+            self.add_dq(OP_TRIGGERORDER, self.main, 1, false);
+        } else {
+            self.add_dq(OP_TRIGGERORDER, self.main, 1, false);
+        }
+    }
+
+    /// TRIGGERORDERING: PRETRIGGER を TRIGGER にして層の上に並べる。
+    /// 1 人の誘発が 2 種類以上なら ORDERTRIGGERS で順番を聞く（TODO: プロンプトは未実装。既定順と同じ = パスと同じ）。
+    fn trigger_ordering(&mut self, _last: Lr) {
+        for l in self.layers[..self.n_layers as usize].iter_mut() {
+            if l.kind == LK_PRETRIGGER {
+                l.kind = LK_TRIGGER;
+            }
+        }
+    }
+
+    // ======================= 優先権のパス =======================
+    /// ProcessInput mode 99 → PassInput
+    pub fn pass_input(&mut self) {
+        match self.phase {
+            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK | PH_STARTTURN | PH_ENDPHASE => {
+                self.continue_dq(Lr::Pass);
+            }
+            PH_YESNO => self.continue_dq(Lr::No),
+            PH_ORDERTRIG => {
+                self.continue_dq(Lr::Empty);
+            }
+            PH_PDECK => {
+                let pl = self.current as usize;
+                while !self.p[pl].pitch.is_empty() {
+                    self.pitch_deck(self.current, 0);
+                }
+                self.pass_turn();
+            }
+            _ => {
+                if self.pass_step() {
+                    if self.phase == PH_M {
+                        self.begin_turn_pass();
+                    } else {
+                        self.pass_turn();
+                    }
+                }
+                // 解決ステップの攻撃側は 2 回パスする（PassInput の末尾）
+                if self.n_layers == 1 && self.layers[0].kind == LK_RESOLUTION && self.current == self.main && self.winner == 0 {
+                    self.pass_input_retry();
+                }
+            }
+        }
+    }
+
+    fn pass_input_retry(&mut self) {
+        match self.phase {
+            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK => self.continue_dq(Lr::Pass),
+            PH_YESNO => self.continue_dq(Lr::No),
+            _ => {
+                if self.pass_step() {
+                    if self.phase == PH_M {
+                        self.begin_turn_pass();
+                    } else {
+                        self.pass_turn();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Pass(): 真を返したらターンを進める
+    fn pass_step(&mut self) -> bool {
+        match self.phase {
+            PH_M | PH_ARS => true,
+            PH_B => {
+                self.add_layer(Layer { kind: LK_DEFENDSTEP, player: self.main, ..Default::default() });
+                self.on_block_resolve_effects();
+                self.process_dq();
+                false
+            }
+            PH_A => {
+                if self.turn2 == PH_D {
+                    self.begin_chain_link_resolution();
+                } else {
+                    self.current = self.def();
+                    self.phase = PH_D;
+                    self.turn2 = PH_A;
+                }
+                false
+            }
+            PH_D => {
+                if self.turn2 == PH_A {
+                    self.begin_chain_link_resolution();
+                } else {
+                    self.current = self.main;
+                    self.phase = PH_A;
+                    self.turn2 = PH_D;
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn begin_chain_link_resolution(&mut self) {
+        self.phase = PH_M;
+        self.add_dq(OP_RESOLVECHAINLINK, self.main, 0, false);
+        self.process_dq();
+    }
+
+    /// FinalizeAction
+    fn finalize_action(&mut self) {
+        match self.phase {
+            PH_M => {
+                if self.n_chain > 0 {
+                    self.phase = PH_B;
+                    self.current = self.def();
+                    self.turn2 = 0;
+                } else {
+                    // ShouldHoldPriority(main) は既定の設定で常に真
+                    self.phase = PH_M;
+                    self.current = self.main;
+                    self.turn2 = 0;
+                }
+            }
+            PH_A => {
+                self.current = self.main;
+                self.turn2 = 0;
+            }
+            PH_D => {
+                self.phase = PH_A;
+                self.current = self.main;
+                self.turn2 = 0;
+            }
+            _ => {}
+        }
+    }
+
+    // ======================= 層の解決 =======================
+    fn resolve_layer(&mut self, l: Layer) {
+        match l.kind {
+            LK_CARD => {
+                // 層の解決で CS_AbilityIndex を層の値にする（CardLogic.php:623）
+                self.ab_idx[l.player as usize] = if cards::is_modal(l.card) { l.ability } else { AB_NONE };
+                self.layer_resolved = true;
+                self.play_card_effect(l);
+            }
+            LK_ENDTURN => self.end_step(),
+            LK_ENDPHASE => self.finish_turn_pass(),
+            LK_RESUMETURN => {
+                self.phase = PH_M;
+            }
+            LK_FINALIZE => self.finalize_chain_link(l.ability == 1),
+            LK_RESOLUTION => {
+                self.reset_combat_chain_state();
+                self.process_dq();
+            }
+            LK_ATTACKSTEP => {
+                self.phase = PH_B;
+                self.current = self.def();
+            }
+            LK_DEFENDSTEP => {
+                self.phase = PH_A;
+                self.current = self.main;
+                self.process_dq();
+            }
+            LK_TRIGGER | LK_PRETRIGGER => {
+                cards::process_trigger(self, l);
+                self.process_dq();
+            }
+            LK_STARTTURN => {
+                self.process_dq();
+            }
+            LK_ABILITY => {
+                self.layer_resolved = true;
+                cards::process_ability(self, l);
+                self.process_dq();
+            }
+            _ => self.process_dq(),
+        }
+    }
+
+    // ======================= カードのプレイ =======================
+    /// 行動の入力からプレイを始める（ProcessInput の各 mode → PlayCard の 1 回目）。
+    pub fn play_card(&mut self, card: u8, from: u8, idx: u8) {
+        self.layer_prio = [true, true];
+        let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
+        let cur = self.current;
+        if playing && self.is_resolution_step() && !cards::can_play_as_instant(self, card, from, idx) {
+            // 解決ステップ中のアクション（チェインを閉じてから）
+            let is_naa = from != F_PLAY && from != F_EQUIP && ci(card).ty == TY_ACTION;
+            let ab_a = cards::resolved_ability_type(self, card, from, idx) == AT_A;
+            if is_naa || ab_a {
+                if from == F_HAND {
+                    let pl = cur as usize;
+                    let i = (idx as usize).min(self.p[pl].hand.len());
+                    self.p[pl].hand.insert(i, card);
+                    self.pending_naa[pl] = card;
+                }
+                if from == F_ARS {
+                    self.p[cur as usize].arsenal = card;
+                }
+                if from == F_PLAY && ab_a {
+                    if ci(card).sub == SUB_ALLY {
+                        self.p[cur as usize].allies[idx as usize].status = 2;
+                    }
+                }
+                self.layer_prio[cur as usize] = false;
+                self.pass_input_mode99();
+                return;
+            }
+        }
+        // 1 回目: 層を作る
+        self.pend_card = card;
+        self.pend_from = from;
+        self.pend_idx = idx;
+        self.pend_ability = cards::default_ability(card, from);
+        self.pend_target = 0;
+        self.pend_target_uid = 0;
+        if playing {
+            // 1 回目の EndResolutionStep は GetAbilityTypes が "" のときだけ（NetworkingLibraries.php:2772-2775）。
+            // 能力を選ぶカード（Chum・Anka・Sawbones・Fearless）は支払いの中で終える（play_card_paid）。
+            if !cards::is_modal(card) && cards::is_attack_play(self, card, from, AT_UNSET) {
+                self.end_resolution_step();
+            }
+            let had = self.n_layers as usize;
+            self.add_layer(Layer { kind: LK_CARD, player: cur, card, from, idx, ability: self.pend_ability, uid: 0, target: 0 });
+            if had > 0 {
+                let last = self.n_layers as usize - 1;
+                if self.layers[last].kind == LK_ENDTURN {
+                    self.layers[last].kind = LK_RESUMETURN;
+                }
+            }
+        }
+        // 支払いの前の決定キュー（今の DQ を後ろへ回す）
+        let saved_n = self.n_dq as usize;
+        let saved = self.dq;
+        self.n_dq = 0;
+        self.p[cur as usize].need = 0;
+        if playing {
+            cards::add_prepitch_dq(self, card, from, idx);
+        }
+        if self.phase != PH_B && cur == self.main {
+            self.add_dq(OP_GETTARGET, cur, 0, false);
+        }
+        self.add_dq(OP_RESUMEPAYING, cur, 0, false);
+        for i in 0..saved_n {
+            let n = self.n_dq as usize;
+            if n < MAX_DQ {
+                self.dq[n] = saved[i];
+                self.n_dq += 1;
+            }
+        }
+        self.process_dq();
+    }
+
+    fn pass_input_mode99(&mut self) {
+        if self.n_layers == 1 && self.layers[0].kind == LK_RESOLUTION {
+            self.pass_input();
+        } else {
+            self.pass_input();
+        }
+    }
+
+    /// EndResolutionStep: 解決ステップの層を消す。
+    fn end_resolution_step(&mut self) {
+        if let Some(i) = self.search_layer(LK_RESOLUTION) {
+            let n = self.n_layers as usize;
+            self.layers.copy_within(i + 1..n, i);
+            self.n_layers -= 1;
+        }
+    }
+
+    /// PlayCard の 2 回目（RESUMEPAYING の後）: コストを決めて支払いへ。
+    fn play_card_second(&mut self) {
+        let cur = self.current as usize;
+        let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
+        if playing {
+            let cost = cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability);
+            self.p[cur].need += cost;
+            if self.p[cur].need < 0 {
+                self.p[cur].need = 0;
+            }
+        }
+        self.pend_paid = self.p[cur].need;
+        self.after_pitch_check();
+    }
+
+    /// 資源が足りなければ P へ、足りれば支払ってプレイを続ける（PlayCard の「Pay Asset-Costs」以降）。
+    fn after_pitch_check(&mut self) {
+        let cur = self.current as usize;
+        if self.p[cur].res < self.p[cur].need {
+            if self.phase != PH_P {
+                self.turn2 = self.phase;
+            }
+            self.phase = PH_P;
+            return;
+        }
+        self.p[cur].res -= self.p[cur].need;
+        self.p[cur].need = 0;
+        if self.phase == PH_P {
+            self.phase = self.turn2;
+        }
+        self.play_card_paid();
+    }
+
+    /// Pitch（CoreLogic.php:4768-4777）: デッキのカードをピッチゾーンへ。PitchAbility の中で、デッキからのピッチは
+    /// Back Alley Breakline の誘発になる（CoreLogic.php:4044）。Saltwater Swell と Chart the High Seas が使う。
+    pub fn pitch_from_deck(&mut self, player: u8, i: usize) {
+        let pl = player as usize;
+        let c = self.p[pl].deck.remove(i);
+        self.p[pl].pitch.push(c);
+        if c == BACK_ALLEY_BREAKLINE_BLUE {
+            // 誘発の持ち主は PitchAbility の $currentPlayer（推測: ここでは常にピッチした本人）
+            self.add_layer(Layer { kind: LK_TRIGGER, player, card: c, ..Default::default() });
+        }
+        self.p[pl].res += ci(c).pitch;
+    }
+
+    /// P フェイズのピッチ（ProcessInput mode 27 → PlayCard（P））。手札からは呼び出し側で取り除く。
+    pub fn pitch_card(&mut self, card: u8) {
+        let cur = self.current;
+        let pl = cur as usize;
+        self.p[pl].res += ci(card).pitch;
+        self.p[pl].pitch.push(card);
+        // PitchAbility: Riches of Tropal-Dhani（CoreLogic.php:4053）
+        if card == RICHES_OF_TROPAL_DHANI_YELLOW {
+            self.add_layer(Layer { kind: LK_TRIGGER, player: cur, card, ..Default::default() });
+        }
+        self.after_pitch_check();
+    }
+
+    /// 支払い後（PlayCard の後半）: 追加コスト、アクションポイント、RESUMEPLAY。
+    fn play_card_paid(&mut self) {
+        let cur = self.current;
+        let pl = cur as usize;
+        let card = self.pend_card;
+        let from = self.pend_from;
+        let idx = self.pend_idx;
+        let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
+        if playing {
+            // EquipPayAdditionalCosts / AllyPayAdditionalCosts
+            cards::pay_zone_costs(self, card, from, idx);
+            let can_instant = cards::can_play_as_instant_paid(self, card, from, idx);
+            self.p[pl].cards_played += 1;
+            if from == F_GY && ci(card).watery_grave {
+                self.p[pl].wg_played += 1;
+            }
+            let at = cards::resolved_ability_type(self, card, from, idx);
+            let activated = from == F_PLAY || from == F_EQUIP;
+            if activated {
+                cards::pay_ability_costs(self, card, from, idx);
+            }
+            // アクションポイント
+            let play_is_action = at == AT_A || at == AT_AA;
+            if play_is_action {
+                if self.ap > 0 {
+                    if !can_instant || at == AT_AA {
+                        self.ap -= 1;
+                    }
+                }
+                if at != AT_I {
+                    self.p[pl].actions_played += 1;
+                }
+            }
+            // 選んで攻撃になったもの（Ally の Attack、Fearless の Attack）は解決ステップを終える（NetworkingLibraries.php:2997-3030）
+            if at == AT_AA && cards::is_modal(card) {
+                self.end_resolution_step();
+            }
+            cards::pay_additional_costs(self, card, from, idx);
+            // 墓地からプレイしたら取り除く
+            if from == F_GY {
+                if let Some(i) = self.p[pl].grave.find(card) {
+                    self.p[pl].grave.remove(i);
+                }
+            }
+            if self.phase != PH_B || self.n_layers > 0 {
+                cards::card_play_triggers(self, card, from);
+            }
+        }
+        self.add_dq(OP_RESUMEPLAY, cur, 0, false);
+        self.process_dq();
+    }
+
+    // ======================= 解決 =======================
+    /// PlayCardEffect
+    pub fn play_card_effect(&mut self, l: Layer) {
+        let card = l.card;
+        let from = l.from;
+        let player = l.player;
+        self.current = player;
+        let is_block = self.phase == PH_B && self.n_layers == 0;
+        let goes_on_chain = cards::goes_on_chain(self, card, from, l.ability, is_block);
+        let mut opened_chain = false;
+        if goes_on_chain {
+            let info = ci(card);
+            let resolving_now = (self.n_layers == 0 && (self.is_resolution_step() || self.n_chain == 0)) || is_block || info.ty == TY_DR;
+            if !resolving_now {
+                // 攻撃の待ち行列（AttackQueue）: このプールでは起きない想定（TODO）
+            }
+            if !is_block && info.ty != TY_DR {
+                // ApplyAttackTargets
+                self.attack_target_ally = l.target;
+                if l.from == F_PLAY && self.pend_card != card {
+                    // 保険: 層ごとの対象を持たないので、直前の対象を使う
+                }
+            }
+            if from == F_PLAY && self.n_chain == 0 && info.sub == SUB_ALLY {
+                // 場に残っていなければ解決しない
+                if (l.idx as usize) >= self.p[player as usize].n_allies as usize || self.p[player as usize].allies[l.idx as usize].card != card {
+                    self.process_dq();
+                    return;
+                }
+            }
+            let index = self.add_combat_chain(card, player, from, l.idx);
+            if index == 0 {
+                opened_chain = true;
+                self.cc_attack_from = from;
+                self.add_layer(Layer { kind: LK_ATTACKSTEP, player: self.main, ..Default::default() });
+                cards::on_attack(self, card, from, l.idx);
+            } else if info.ty == TY_DR {
+                cards::on_defense_reaction_resolve(self, card, player);
+            }
+        } else if !is_block {
+            cards::resolve_permanent(self, card, from, player);
+        }
+        if !is_block {
+            if from == F_PLAY && ci(card).sub == SUB_ALLY && opened_chain {
+                cards::ally_attack_abilities(self, card, l.idx);
+            }
+            cards::play_ability(self, l);
+            // ResolveGoAgain と ResolveCard の行き先は決定キューに積まれ、PlayAbility の選択の後に起きる
+            // （NetworkingLibraries.php:5053、CoreLogic.php:4688-4703 の Await）
+            let enc = l.card as u16 | (l.from as u16) << 8 | ((l.ability == BTN_INSTANT) as u16) << 12;
+            if !opened_chain {
+                self.add_dq(OP_GOAGAIN, player, enc, false);
+            }
+            if !goes_on_chain {
+                self.add_dq(OP_GOESWHERE, player, enc, false);
+            }
+        }
+        self.process_dq();
+    }
+
+    /// AddCombatChain
+    fn add_combat_chain(&mut self, card: u8, player: u8, from: u8, idx: u8) -> usize {
+        let i = self.n_chain as usize;
+        if i < MAX_CHAIN {
+            self.chain[i] = ChainCard { card, player, from, idx, pow_mod: 0, def_mod: 0, still_on_chain: true, link: self.links };
+            self.n_chain += 1;
+        }
+        if self.phase == PH_B || ci(card).ty == TY_DR {
+            // OnBlockEffects
+            if from == F_EQUIP {
+                self.p[player as usize].chr[idx as usize].on_chain = true;
+            }
+        }
+        i
+    }
+
+    // ======================= コンバット =======================
+    /// GetTargetOfAttack: 攻撃なら対象を決める（相手の Ally がいれば選択）。
+    fn get_target_of_attack(&mut self, player: u8) {
+        let card = self.pend_card;
+        if !cards::is_attack_play(self, card, self.pend_from, self.pend_ability) {
+            return;
+        }
+        let d = (1 - player) as usize;
+        let na = self.p[d].n_allies as usize;
+        // Chum の効果が付いた Ally はすべて「必ず対象にする」候補（NetworkingLibraries.php:3887-3903）
+        let num = 1 + na;
+        self.n_opts = 0;
+        for i in 0..na {
+            let a = self.p[d].allies[i];
+            if a.card == CHUM_FRIENDLY_FIRST_MATE_YELLOW
+                && self.eff[..self.n_eff as usize].iter().any(|e| e.id == E_CHUM && e.player == player && e.uid == a.uid)
+            {
+                self.opts[self.n_opts as usize] = Opt { zone: Z_THEIRALLY, idx: i as u8 };
+                self.n_opts += 1;
+            }
+        }
+        if self.n_opts == 0 {
+            self.opts[0] = Opt { zone: 8, idx: 0 }; // THEIRCHAR-0
+            for i in 0..na {
+                self.opts[1 + i] = Opt { zone: Z_THEIRALLY, idx: i as u8 };
+            }
+            self.n_opts = num as u8;
+        }
+        if num > 1 {
+            self.prepend_dq(OP_PROCESSTARGET, player, 0, false);
+            self.prepend_dq(OP_CHOOSETARGET, player, 0, false);
+        } else {
+            self.pend_target = 0;
+            self.pend_target_uid = 0;
+        }
+    }
+
+    /// OnBlockResolveEffects（B のパスでブロックが確定したとき）: 防御時の誘発。
+    fn on_block_resolve_effects(&mut self) {
+        for i in 1..self.n_chain as usize {
+            let c = self.chain[i];
+            if c.player == self.def() {
+                cards::on_block_resolve(self, c.card, c.player, i);
+            }
+        }
+    }
+
+    /// 攻撃のパワーと、防御の合計（EvaluateCombatChain）。
+    pub fn evaluate_combat(&self) -> (i16, i16) {
+        if self.n_chain == 0 {
+            return (0, 0);
+        }
+        let a = self.chain[0];
+        let mut pow = cards::attack_power(self) as i16;
+        if pow < 0 {
+            pow = 0;
+        }
+        let mut def = 0i16;
+        for i in 1..self.n_chain as usize {
+            let c = self.chain[i];
+            if c.player != a.player {
+                def += cards::block_value(self, c) as i16;
+            }
+        }
+        if def < 0 {
+            def = 0;
+        }
+        (pow, def)
+    }
+
+    /// ResolveChainLink
+    fn resolve_chain_link(&mut self) {
+        let (pow, def) = self.evaluate_combat();
+        self.add_dq(OP_CHECKALLYDEATH, self.main, 0, true);
+        if self.attack_target_ally != 0 {
+            let d = self.def() as usize;
+            if let Some(i) = self.p[d].ally_index_uid(self.attack_target_ally) {
+                let mut dmg = (pow - def).max(0);
+                dmg = cards::ally_damage_prevention(self, self.def(), i, dmg);
+                let a = &mut self.p[d].allies[i];
+                a.life -= dmg as i8;
+                self.add_dq(OP_RESOLVECOMBATDAMAGE, self.main, dmg as u16, true);
+            } else {
+                self.add_dq(OP_RESOLVECOMBATDAMAGE, self.main, 0, true);
+            }
+        } else {
+            let dmg = (pow - def).max(0);
+            self.prepend_dq(OP_DEALDAMAGE, self.def(), dmg as u16, false);
+            self.add_dq(OP_RESOLVECOMBATDAMAGE, self.main, 0xffff, false);
+        }
+        self.process_dq();
+    }
+
+    /// DEALDAMAGE → DealDamageAsync: 軽減してからライフを減らす。戻り値は与えたダメージ。
+    pub fn deal_damage(&mut self, player: u8, dmg: i16) -> i16 {
+        let d = cards::hero_damage_prevention(self, player, dmg);
+        if d > 0 {
+            self.p[player as usize].life -= d;
+        }
+        d.max(0)
+    }
+
+    /// CHECKALLYDEATH: ライフ 0 以下の Ally を墓地へ。
+    fn check_ally_death(&mut self) {
+        for pl in 0..2u8 {
+            let mut i = 0;
+            while i < self.p[pl as usize].n_allies as usize {
+                if self.p[pl as usize].allies[i].life <= 0 {
+                    self.destroy_ally(pl, i);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+
+    /// DestroyAlly: 墓地へ（Chum の効果も消す）。
+    pub fn destroy_ally(&mut self, player: u8, i: usize) {
+        let a = self.p[player as usize].remove_ally(i);
+        // RemoveAllyEffects: Chum の「攻撃対象にしなければならない」
+        let other = 1 - player;
+        if let Some(k) = self.eff[..self.n_eff as usize].iter().position(|e| e.id == E_CHUM && e.player == other && e.uid == a.uid) {
+            self.remove_effect_at(k);
+        }
+        self.add_graveyard(a.card, player, false);
+        // AddGraveyard: watery grave のカードが場から墓地に置かれたら「裏向きにする」誘発（CardSetters.php:876-878、
+        // 解決は CardLogic.php:3952-3957）。Talishar は固有 ID で探すが、こちらは墓地の添字とカードで探す（TODO.md）。
+        if ci(a.card).watery_grave {
+            let gi = self.p[player as usize].grave.len().saturating_sub(1) as u8;
+            self.add_layer(Layer { kind: LK_TRIGGER, player, card: a.card, idx: gi, ability: cards::TRIG_WATERY_GRAVE, ..Default::default() });
+        }
+    }
+
+    /// ResolveCombatDamage
+    fn resolve_combat_damage(&mut self, dmg: i16, _to_ally: bool) {
+        let was_hit = dmg > 0;
+        if self.search_layer(LK_FINALIZE).is_none() {
+            self.prepend_layer(Layer { kind: LK_FINALIZE, player: self.main, ..Default::default() });
+        }
+        if cards::attack_has_go_again(self) {
+            self.cc_go_again = true;
+        }
+        if was_hit {
+            self.cc_damage += dmg;
+            cards::hit_effects(self, self.attack_target_ally == 0);
+        }
+        self.current = self.main;
+        self.process_dq();
+    }
+
+    /// FinalizeChainLink
+    fn finalize_chain_link(&mut self, chain_closed: bool) {
+        if cards::attack_has_go_again(self) && !chain_closed {
+            self.ap += 1;
+        }
+        if !chain_closed {
+            cards::resolution_step_triggers(self);
+        }
+        // チェインのカードを解決済みのリンクへ
+        for i in 0..self.n_chain as usize {
+            let mut c = self.chain[i];
+            let ty = ci(c.card).ty;
+            if ty == TY_EQUIP || ty == TY_HERO {
+                c.still_on_chain = true;
+            } else if c.from == F_PLAY {
+                c.still_on_chain = true;
+            } else {
+                c.still_on_chain = true; // 行き先 GY = チェインに残る（閉じると墓地）
+            }
+            c.link = self.links;
+            let n = self.n_past as usize;
+            if n < MAX_PAST {
+                self.past[n] = c;
+                self.n_past += 1;
+            }
+        }
+        cards::chain_link_resolved(self);
+        self.links += 1;
+        self.n_chain = 0;
+        self.cc_go_again = false;
+        self.cc_damage = 0;
+        self.cc_pow = 0;
+        self.cc_hit_gold = 0;
+        self.cc_ga = false;
+        self.cc_hook = false;
+        self.cc_leyline = 0;
+        self.cc_fearless = 0;
+        if chain_closed {
+            self.reset_combat_chain_state();
+            self.phase = PH_M;
+            self.finalize_action();
+        }
+        self.process_dq();
+        if !chain_closed && self.search_layer(LK_ENDTURN).is_none() {
+            self.prepend_layer(Layer { kind: LK_RESOLUTION, player: self.main, ..Default::default() });
+        }
+    }
+
+    /// ResetCombatChainState: チェインを閉じる（残っているカードを墓地へ、装備をチェインから外す）。
+    pub fn reset_combat_chain_state(&mut self) {
+        // 攻撃中のリンクが残っていれば先に解決済みへ
+        // 先に装備（Blade Break の破壊・Battleworn）、その後でカードを墓地へ（照合で確認した順）
+        for i in 0..self.n_past as usize {
+            let c = self.past[i];
+            if c.still_on_chain && c.from == F_EQUIP {
+                if let Some(k) = self.p[c.player as usize].chr_slot(c.card) {
+                    self.p[c.player as usize].chr[k].on_chain = false;
+                    cards::equip_leaves_chain(self, c);
+                }
+            }
+        }
+        for i in 0..self.n_past as usize {
+            let c = self.past[i];
+            if c.still_on_chain && c.from != F_EQUIP && c.from != F_PLAY {
+                self.add_graveyard(c.card, c.player, false);
+            }
+        }
+        self.n_past = 0;
+        self.links = 0;
+        self.n_chain = 0;
+        self.attack_target_ally = 0;
+        cards::combat_chain_closed(self);
+    }
+
+    // ======================= ターンの終わり =======================
+    /// BeginTurnPass
+    fn begin_turn_pass(&mut self) {
+        if self.n_layers == 0 {
+            self.add_layer(Layer { kind: LK_ENDTURN, player: self.main, ..Default::default() });
+        }
+        self.process_dq();
+    }
+
+    /// EndStep: 終了フェイズの始まり（誘発を積む）。
+    fn end_step(&mut self) {
+        self.phase = PH_ENDPHASE;
+        self.add_layer(Layer { kind: LK_ENDPHASE, player: self.main, ..Default::default() });
+        cards::begin_end_phase_triggers(self);
+    }
+
+    /// FinishTurnPass
+    fn finish_turn_pass(&mut self) {
+        if self.phase == PH_OVER {
+            return;
+        }
+        self.reset_combat_chain_state();
+        cards::begin_end_phase_abilities(self);
+        self.add_dq(OP_PASSTURN, self.main, 0, false);
+        self.process_dq();
+    }
+
+    /// PassTurn
+    pub fn pass_turn(&mut self) {
+        let m = self.main as usize;
+        if self.phase != PH_ARS && self.phase != PH_PDECK {
+            // Ally のライフを戻す
+            for pl in 0..2 {
+                for i in 0..self.p[pl].n_allies as usize {
+                    let c = self.p[pl].allies[i].card;
+                    self.p[pl].allies[i].life = ci(c).ally_health;
+                }
+            }
+            if !self.p[m].hand.is_empty() && self.p[m].arsenal == 0 {
+                self.current = self.main;
+                self.phase = PH_ARS;
+                self.turn2 = 0;
+                return;
+            }
+        }
+        if self.end_turn_pitch(self.main) && self.end_turn_pitch(self.def()) {
+            self.finalize_turn();
+        }
+    }
+
+    /// EndTurnPitchHandling
+    fn end_turn_pitch(&mut self, player: u8) -> bool {
+        let pl = player as usize;
+        let n = self.p[pl].pitch.len();
+        if n == 0 {
+            return true;
+        }
+        if n == 1 {
+            self.pitch_deck(player, 0);
+            return true;
+        }
+        let first = self.p[pl].pitch.c[0];
+        if self.p[pl].pitch.as_slice().iter().all(|&c| c == first) {
+            while !self.p[pl].pitch.is_empty() {
+                self.pitch_deck(player, 0);
+            }
+            return true;
+        }
+        self.current = player;
+        self.phase = PH_PDECK;
+        false
+    }
+
+    pub fn pitch_deck(&mut self, player: u8, i: usize) {
+        let pl = player as usize;
+        let c = self.p[pl].pitch.remove(i);
+        self.p[pl].deck.push(c);
+    }
+
+    /// FinalizeTurn
+    fn finalize_turn(&mut self) {
+        let m = self.main as usize;
+        let d = 1 - m;
+        cards::end_turn_abilities(self);
+        // 装備を戻す
+        for pl in [m, d] {
+            for i in 0..self.p[pl].n_chr as usize {
+                let e = &mut self.p[pl].chr[i];
+                if e.status != 0 {
+                    e.status = 2;
+                    e.uses = 1;
+                }
+            }
+        }
+        // EndTurnUntap（ターンプレイヤーだけ）
+        let mut i = 0;
+        while i < self.p[m].n_chr as usize {
+            if self.p[m].chr[i].card == GOLD_BAITED_HOOK && self.p[m].gold_created == 0 && self.p[m].chr[i].tapped && self.p[m].chr[i].status != 0 {
+                // Hook: Gold を作っていなければ破壊（SEAShared.php:1223 Tap() の endStepUntap）
+                self.destroy_character(self.main, i);
+            } else {
+                self.p[m].chr[i].tapped = false;
+                i += 1;
+            }
+        }
+        for i in 0..self.p[m].n_allies as usize {
+            self.p[m].allies[i].tapped = false;
+        }
+        self.p[m].res = 0;
+        self.p[m].need = 0;
+        self.p[d].res = 0;
+        self.p[d].need = 0;
+        if self.main == self.first && self.turn_no == 0 {
+            let nd = 4usize.saturating_sub(self.p[d].hand.len());
+            for _ in 0..nd {
+                self.draw(d as u8, false);
+            }
+        }
+        let nm = 4usize.saturating_sub(self.p[m].hand.len());
+        for _ in 0..nm {
+            self.draw(m as u8, false);
+        }
+        if self.main == self.first {
+            self.turn_no += 1;
+        }
+        self.phase = PH_M;
+        self.turn2 = 0;
+        self.ap = 1;
+        self.n_chain = 0;
+        self.n_eff = 0;
+        for pl in 0..2 {
+            let p = &mut self.p[pl];
+            p.gold_created = 0;
+            p.allies_to_grave = 0;
+            p.wg_played = 0;
+            p.next_naa_ga = false;
+            p.actions_played = 0;
+            p.cards_played = 0;
+            for i in 0..p.n_allies as usize {
+                p.allies[i].status = 2;
+            }
+        }
+        self.pending_naa = [0, 0];
+        self.ab_idx = [AB_NONE, AB_NONE]; // ResetMainClassState を両者に（NetworkingLibraries.php:2556,2594）
+        self.main = 1 - self.main;
+        self.current = self.main;
+        self.add_layer(Layer { kind: LK_STARTTURN, player: self.main, ..Default::default() });
+        self.layer_prio = [true, true];
+        self.process_dq();
+    }
+
+    /// DestroyCharacter
+    /// 壊した装備は墓地へ置き、キャラクターの配列から取り除く（CoreLogic.php:2867-2900 DestroyCharacter → RemoveCharacter）。
+    pub fn destroy_character(&mut self, player: u8, i: usize) {
+        let pl = &mut self.p[player as usize];
+        let c = pl.chr[i].card;
+        let n = pl.n_chr as usize;
+        pl.chr.copy_within(i + 1..n, i);
+        pl.chr[n - 1] = Equip::default();
+        pl.n_chr -= 1;
+        self.add_graveyard(c, player, false);
+    }
+}
+
+// 能力の種類（GetResolvedAbilityType）
+pub const AT_UNSET: u8 = 255;
+pub const AT_NONE: u8 = 0; // カードとしてのプレイ
+pub const AT_A: u8 = 1;
+pub const AT_AA: u8 = 2;
+pub const AT_I: u8 = 3;
