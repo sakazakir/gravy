@@ -39,6 +39,8 @@ fn zone_prefix(z: u8) -> &'static str {
         Z_MYALLY => "MYALLY",
         Z_THEIRALLY => "THEIRALLY",
         Z_EFFECT => "CURRENTTURNEFFECTS",
+        crate::cards::v11_k1::Z_THEIRARS => "THEIRARS", // v1.1 K1
+        Z_MYARS => "MYARS",
         _ => "THEIRCHAR",
     }
 }
@@ -121,7 +123,10 @@ impl Game {
             "past_link_cards": past_link_cards,
             "discard_pieces": 3,
             "context": crate::cards::ctx_name(self.ctx),
-            "option_cards": self.opts[..self.n_opts as usize].iter().map(|&o| id(self.opt_card(o))).collect::<Vec<_>>(),
+            // ORDERTRIGGERS の opts は Opt.idx が並べ替えの鍵（カード ID か v11_k3::ORDER_KEY_*）、BUTTONINPUT・CHOOSETRIGGERS の opts は
+            // ゾーンの添字ではないので opt_card を通さない（v1.1: カード ID 24 以上を手札の添字として読んで範囲外になった。g42115 #73）。
+            // 照合には使わない表示用
+            "option_cards": if matches!(self.phase, PH_BUTTON | crate::cards::v11_k1::PH_CHOOSETRIG) { Vec::new() } else { self.opts[..self.n_opts as usize].iter().map(|&o| if self.phase == PH_ORDERTRIG { crate::cards::v11_k3::order_key_name(o.idx) } else { id(self.opt_card(o)) }).collect::<Vec<_>>() },
         });
         for k in 0..2 {
             let p = &self.p[k];
@@ -169,7 +174,7 @@ impl Game {
     /// 何を比べ何を比べないかは engine/README.md の「厳しい照合」。
     pub fn snapshot_x(&self) -> Value {
         let mut eff: Vec<String> =
-            self.eff[..self.n_eff as usize].iter().map(|e| format!("{}/{}", crate::cards::effect_name(e.id), e.player + 1)).collect();
+            self.eff[..self.n_eff as usize].iter().map(|e| crate::cards::v11_k4::effect_key(crate::cards::effect_name(e.id), e.player + 1, e.id, e.uid)).collect();
         eff.sort();
         let target = if self.n_chain == 0 && !self.chain_target_set {
             "NA".to_string()
@@ -192,7 +197,7 @@ impl Game {
                 "resources": [p.res.to_string(), p.need.to_string()],
                 "grave_down": p.grave.as_slice().iter().map(|&c| c & FACE_DOWN != 0).collect::<Vec<_>>(),
                 "arsenal_face": if p.arsenal != 0 { vec![if p.arsenal_up { "UP" } else { "DOWN" }] } else { vec![] },
-                "allies": p.allies().iter().map(|a| json!([id(a.card), a.status.to_string(), a.life.to_string(), (a.tapped as u8).to_string()])).collect::<Vec<_>>(),
+                "allies": p.allies().iter().map(|a| json!([id(a.card), a.status.to_string(), a.life.to_string(), (a.tapped as u8).to_string(), a.power.to_string()])).collect::<Vec<_>>(),
                 "char": p.chr[..p.n_chr as usize].iter().map(|e| json!([id(e.card), e.status.to_string(), e.def_counters.to_string(),
                     (e.on_chain as u8).to_string(), (e.tapped as u8).to_string()])).collect::<Vec<_>>(),
                 "class_state": {
@@ -202,6 +207,7 @@ impl Game {
                     "NextNAACardGoAgain": (p.next_naa_ga as u8).to_string(),
                     "NumActionsPlayed": p.actions_played.to_string(),
                     "NumCardsPlayed": p.cards_played.to_string(),
+                    "NumCardsDrawn": p.drawn.to_string(), // v1.1 K4
                 },
             });
         }
@@ -214,7 +220,7 @@ pub fn talishar_x(t: &Value) -> Value {
     let x = &t["x"];
     let mut eff: Vec<String> = x["effects"]
         .as_array()
-        .map(|a| a.iter().map(|e| format!("{}/{}", e[0].as_str().unwrap_or(""), e[1].as_str().unwrap_or(""))).collect())
+        .map(|a| a.iter().map(|e| crate::cards::v11_k4::talishar_effect_key(e)).collect())
         .unwrap_or_default();
     eff.sort();
     let s = |v: &Value| match v {
@@ -240,7 +246,7 @@ pub fn talishar_x(t: &Value) -> Value {
             "resources": arr("resources").iter().map(s).collect::<Vec<_>>(),
             "grave_down": arr("grave").iter().map(|g| g[2].as_str() == Some("DOWN")).collect::<Vec<_>>(),
             "arsenal_face": arr("arsenal").iter().map(|a| s(&a[1])).collect::<Vec<_>>(),
-            "allies": arr("allies").iter().map(|a| json!([s(&a[0]), s(&a[1]), s(&a[2]), s(&a[11])])).collect::<Vec<_>>(),
+            "allies": arr("allies").iter().map(|a| json!([s(&a[0]), s(&a[1]), s(&a[2]), s(&a[11]), s(&a[9])])).collect::<Vec<_>>(),
             "char": arr("char").iter().map(|c| json!([s(&c[0]), s(&c[1]), s(&c[4]), s(&c[6]), s(&c[14])])).collect::<Vec<_>>(),
             "class_state": {
                 "NumGoldCreated": csv("NumGoldCreated"),
@@ -249,6 +255,7 @@ pub fn talishar_x(t: &Value) -> Value {
                 "NextNAACardGoAgain": csv("NextNAACardGoAgain"),
                 "NumActionsPlayed": csv("NumActionsPlayed"),
                 "NumCardsPlayed": csv("NumCardsPlayed"),
+                "NumCardsDrawn": csv("NumCardsDrawn"), // v1.1 K4
             },
         });
     }
@@ -266,6 +273,8 @@ fn zone_name(z: u8) -> &'static str {
         Z_THEIRITEMS => "theiritems",
         Z_MYALLY => "myally",
         Z_THEIRALLY => "theirally",
+        crate::cards::v11_k1::Z_THEIRARS => "theirarsenal", // v1.1 K1（推測: 自動で選ばれるので記録には出ない見込み）
+        Z_MYARS => "myarsenal",
         _ => "theirchar",
     }
 }
@@ -275,7 +284,7 @@ impl Game {
 pub fn normalize(&self, a: Action) -> Value {
     let g = self;
     let p = g.current as usize;
-    let arg = a.arg();
+    let arg = a.arg() as u8;
     let id = |c: u8| ci(c).id;
     match a.kind() {
         A_PASS => {
@@ -299,6 +308,7 @@ pub fn normalize(&self, a: Action) -> Value {
             }
         }
         A_ITEM => json!({"t": "item", "card": id(arg)}),
+        A_ALLY if crate::cards::v11_k3::is_ally_slot_prompt(g) => json!({"t": "choose", "zone": "myally", "card": id(g.p[p].allies[arg as usize].card), "slot": arg}), // v1.1 K3
         A_ALLY => json!({"t": "ally", "slot": arg, "card": id(g.p[p].allies[arg as usize].card)}),
         A_GRAVE => json!({"t": "play", "from": "grave", "card": id(arg)}),
         A_ARS_PLAY => json!({"t": "play", "from": "arsenal", "card": id(g.p[p].arsenal)}),
@@ -307,13 +317,19 @@ pub fn normalize(&self, a: Action) -> Value {
         A_YES => json!({"t": "yes"}),
         A_NO => json!({"t": "no"}),
         A_CHOOSE => {
-            let z = arg >> 5;
-            let c = arg & 31;
+            let (z, mut c) = (a.zone(), a.card());
+            // 裏向きで出る「デッキの上」は行動番号にカードを持たない（legal.rs opt_action_card）。Talishar の入力との照合には
+            // 選択肢が指すカードの名前を使う（記録の正規化入力は MYDECK-0 のカード名）
+            if let Some(o) = g.opts[..g.n_opts as usize].iter().find(|o| o.zone == z && g.is_hidden_deck_top(**o)) {
+                if c == 0 {
+                    c = g.opt_card(*o) & 0x7f;
+                }
+            }
             let mut v = json!({"t": "choose", "zone": zone_name(z), "card": id(c)});
             if z == Z_MYALLY || z == Z_THEIRALLY {
                 // 選択肢の添字を slot に
                 for o in &g.opts[..g.n_opts as usize] {
-                    if o.zone == z && (g.opt_card(*o) & 31) == c {
+                    if o.zone == z && (g.opt_card(*o) & 0x7f) == c {
                         v["slot"] = json!(o.idx);
                         break;
                     }
@@ -337,12 +353,17 @@ pub fn normalize(&self, a: Action) -> Value {
                 cards[i] = o.idx;
             }
             let perm = crate::flow::order_permutation(&cards[..n], arg as usize).unwrap_or([0; 8]);
-            json!({"t": "order", "cards": perm[..n].iter().map(|&c| id(c)).collect::<Vec<_>>()})
+            json!({"t": "order", "cards": perm[..n].iter().map(|&c| crate::cards::v11_k3::order_key_name(c)).collect::<Vec<_>>()})
         }
         A_EFFECT => json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(arg))}),
+        A_OPT => crate::cards::v11_k2::normalize_opt(g, arg), // v1.1 K2
         A_BUTTON => {
             let label = if arg == BTN_ATTACK {
                 "Attack"
+            } else if arg == crate::cards::v11_k1::BTN_MINE {
+                "Mine" // v1.1 K1: CHOOSETRIGGERS
+            } else if arg == crate::cards::v11_k1::BTN_THEIRS {
+                "Theirs"
             } else if g.pend_from == F_HAND {
                 "Ability"
             } else {

@@ -5,10 +5,8 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 
 ## 未実装
 
-- **CHOOSETRIGGERS**（両者に同時の誘発があるとき、手番に Mine/Theirs を聞く。GameLogic.php の TRIGGERORDERING まわり）。
-  traces では出ていない。いまは既定の「Theirs」（手番の誘発を先に積む = 後で解決）として扱う（`flow.rs` add_triggers_to_stack）。推測。
-  2026-12-13（担当 F）: `add_triggers_to_stack` で両者に PRETRIGGER がある回数を数える一時的な計測で、selfplay 3000 局（約 310 万手）で 0 回。
-  このプールでは起きない見込み（推測。PR #1 レビューの未確認の疑い 1）。
+- （CHOOSETRIGGERS は v1.1 K1 で実装した: 両者に同時の誘発があるとき手番に Mine/Theirs を聞く。`cards/v11_k1.rs` PH_CHOOSETRIG。
+  K1 の記録 96 局に 19 回出て一致。）
 - **攻撃の待ち行列（AttackQueue）**: このプールでは起きない想定で入口だけ（`flow.rs` play_card_effect）。
 - **CloseCombatChain の反応の層の打ち消し**（7.7.3、CoreLogic.php:2845-2850）: このプールで反応の層が積まれたまま閉じる場面が
   見つかっていないので省略。
@@ -18,7 +16,18 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - **CacheCombatResult のタイミング**: CCS_CurrentAttackGainedGoAgain（「この攻撃は go again を得た」の固定）は Talishar では
   キャッシュの評価のたびに立つ。エンジンはダメージの解決で立てるだけ。go again を与える効果がリンクの終わりまで残るこのプールでは
   規則に効かないので照合から外している（README）。
-- **公開情報の追跡**（見たデッキの上など）: `config.rs` の切り混ぜは入口だけ。
+- **既知情報の追跡の残り**（know.rs）: 「リスト公開」の観測の切り替えは無い（既定の非公開だけ）。下の区間の順を公開とみなしたのは推測
+  （PDECK の入力を相手が見られるか未確認）。デッキの上に置く・手札に戻す v1.1 のカードは `kn_put_top`・`kn_hand_add` を呼ぶこと。
+  determinize は相手の判断点（相手が自分のデッキから選んでいる途中など）では選択肢と食い違いうる。
+
+- **v1.1 の残り（2026-12-13 統合）**:
+  - 連鎖上の Balance of Justice の「出せる」判定（`v11_k4::chain_equip_playable`。ブロックに出た BoJ が持ち主でない側の自動パスを
+    止めうる）はコードの読みだけで、その形を狙った照合はしていない（推測。記録 767 局では不一致なし）。
+  - 層の対象（Moray le Fay の誘発が狙う Ally）は観測に入れていない（層のカードと種類だけ）。
+  - `cc_hit_seq`・`cc_hit_n` は on_attack が書くが読まれなくなった（ヒット時の効果は今ターンの効果を後ろから見て積む）。外してよい。
+  - `put_hand_card_on_bottom` が `v11_k1.rs` と `v11_k4.rs` に 1 つずつある（既知情報の崩し方の書き方が違う。1 つにまとめる）。
+  - 記録の入れ替えデッキ（`tools/talishar/decks.py` swap_deck）は Ally を 24 枚までに抑える。Ally 25 枚以上のデッキは設定が拒否する
+    （K3 の記録の 3 局 g43234・g43240・g43304 は再生できない）。
 
 ## 簡略化（意図した違い）
 
@@ -61,15 +70,12 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
   ヒーローと重なる。このブランチでは `N_ACTIONS` を変えずに、Ally のカードが 15 枚を超えるデッキ・場の Ally が 15 体を超えるシナリオを
   設定の時点でエラーにし、溢れ（17 体目）は `Game::overflowed` で、番号の重なりは selfplay・lockstep の不変量で止める。
   シナリオの山札・墓地から Ally が出て 16 体になるのは止めない（lockstep の many では `engine_limit` で止まる。seed 725）。
-  統合ブランチ（`claude/v11`）は `A_TARGET` の区間を 32 にし、`MAX_ALLY` の拡張は担当 K3。
-- **観測・マスクの漏れ（軽微5、Talishar と違う）**: Jittery Bones・Blood in the Water の「デッキの上を破壊」は `choose mydeck <カード>` で、
-  カード ID が行動番号に入るので、マスクから自分のデッキの上が分かる。Talishar の画面はこの選択肢を**カードの裏**で出す
-  （BuildPlayerInputPopup.php:690-693 の hideTopDeckCard: MAYCHOOSEMULTIZONE・MYDECK が 1 つ・文脈に「destroy from the top of your deck」、
-  :1048-1050 で $MyCardBack に置き換え。BuildGameState.php:911 もこの "MYDECK-0" ではデッキの中身を出さない）。
-  直し方の案（行動番号を変えるので統合ブランチで）: デッキの上の選択をカードによらない行動（例: `A_CHOOSE` のゾーン mydeck・カード 0 の
-  1 つだけ）にし、適用は MYDECK-0 を選ぶ。正規化入力（`{"t":"choose","zone":"mydeck","card":…}`）は照合のためカード名を残してよいが、
-  方策のマスク・行動番号からは消す。`tests/obs.rs` の `policy_obs_does_not_leak_hidden_info` はこの判断点だけ数を分けて飛ばしている
-  （`has_deck_top_choice`）ので、直したら飛ばすのをやめる。
+  **v1.1 で直した**: `A_TARGET` の区間は 32、`MAX_ALLY` は 24。1 人の Ally のカード（場・手札・デッキ・墓地・アーセナル）が 24 枚を
+  超えるデッキ・シナリオを設定が拒否する（`config::check_ally_limit`）ので、全部が場に出ても番号は重ならない。
+- **観測・マスクの漏れ（軽微5）**: **v1.1 で直した**。Jittery 系・Blood in the Water の「デッキの上を破壊」（MYDECK-0）は Talishar の画面で
+  カードの裏で出る（BuildPlayerInputPopup.php:690-693 の hideTopDeckCard、:1048-1050）ので、行動番号はカードによらない
+  `Action::choose(Z_MYDECK, 0)`（`legal.rs` opt_action_card）。照合用の正規化入力は今までどおりカード名。`tests/obs.rs` の
+  `policy_obs_does_not_leak_hidden_info` はこの判断点を飛ばさずにマスクを比べる。
 - **軽微1（カード引数 5 ビット）**: このブランチは `types.rs` の静的な検査（`N_CARDS <= 32`）だけ。v1.1 で行動番号の割り当てを作り直して修正済み。
 - **軽微6（determinize が裏向きのアーセナルを混ぜない）**: 次の PR（v1.1）で修正済み。このブランチでは直さない。
 - **未確認の疑い 3（自動処理の 10 回の上限の数え方）**: ProcessMacros（AI/PlayerMacros.php:13-16、`for ($i = 0; $i < 10 && $somethingChanged; ++$i)` と
@@ -81,7 +87,11 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 
 ## 他の担当へ
 
-- `N_ACTIONS` は 496 → 528（`A_EFFECT` = 15、添字 496..528: Sawbones の防止に使う今ターンの効果の選択）。方策の出力の大きさを合わせる。
-  `A_ORDER`（誘発の順番）は順列の番号を引数に持つ（`flow.rs` order_permutation の数え方、24 個 = 違う 4 種まで。超えると debug_assert）。
+- `N_ACTIONS` は 528 → 2868 → 2876（v1.1 K2 の `A_OPT`。カード ID の上限 128 で固定の割り当て。表は README「行動番号」）。`Action` のビット割りが
+  種類<<11 | 引数 に変わり、`Action::arg()` は u16 を返す。`A_CHOOSE` は `Action::choose(zone, card)`。`types::action_table()`・`types::kind_name()`。
+- 観測は版 3（プール 59 枚で OBS_DIM 3611、COBS_DIM 657。版 2 で相手のリストを知っている前提の `op.cards.unseen` を外し、版 3 で v1.1 の
+  フェイズ・効果・Ally 24 枠・OPT を足した。README「観測の版」）。
+- 未実装の印のカードを含むデッキは `Config::from_deck_json` などがエラーを返す（今はプールの 59 枚すべて実装済み）。
+- `A_ORDER`（誘発の順番）は順列の番号を引数に持つ（`flow.rs` order_permutation の数え方、24 個 = 違う 4 種まで。超えると debug_assert）。
 - `Game::apply` を `pub` にした（unsettled の判断点をテストで作るため）。
-- `Effect` に `active` を足した（6 バイト）。`Game` は 2200 バイト。
+- `Effect` に `active` を足した（6 バイト）。`Game` は 2672 バイト（既知情報、広げたゾーン、Ally 24 枠）。

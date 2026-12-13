@@ -63,7 +63,7 @@ fn equip(slot: u8) -> Action {
     Action::new(A_EQUIP, slot)
 }
 fn choose(zone: u8, c: u8) -> Action {
-    Action::new(A_CHOOSE, zone << 5 | c)
+    Action::choose(zone, c)
 }
 const PASS: Action = Action::PASS;
 

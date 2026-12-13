@@ -441,7 +441,7 @@ impl Game {
                 for k in (0..self.n_layers as usize).rev() {
                     let l = self.layers[k];
                     if l.kind == LK_PRETRIGGER && l.player == p && (self.n_opts as usize) < 8 {
-                        let c = l.card;
+                        let c = cards::v11_k3::order_key(&l); // v1.1 K3: WATERYGRAVE はカードと別の鍵
                         if !self.opts[..self.n_opts as usize].iter().any(|o| o.idx == c) {
                             uniq += 1;
                         }
@@ -495,14 +495,20 @@ impl Game {
         }
         // 両者に誘発があると CHOOSETRIGGERS（Mine/Theirs）で手番に聞く。v1 の trace では出ていないので未実装（TODO.md）。
         // 推測: 既定の "Theirs"（手番の誘発を先に積む = 後で解決）として扱う。
-        let _ = (mainn, defn);
+        // v1.1 K1: 両者に誘発があれば CHOOSETRIGGERS（CardLogic.php:488-507。sub つき）
+        if mainn > 0 && defn > 0 {
+            self.add_dq(cards::v11_k1::OP_K1_CHOOSETRIG, self.main, 0, true);
+            self.add_dq(OP_TRIGGERORDER, self.main, 1, true);
+            return;
+        }
         self.add_dq(OP_TRIGGERORDER, self.main, 1, false);
     }
 
     /// TRIGGERORDERING（GameLogic.php:3555-3608）: 先に積む人（"Theirs" なら手番）→ もう 1 人の順に、
     /// ORDERTRIGGERS で順を聞くか、PRETRIGGER を TRIGGER にして層の一番上へ移す。
     fn trigger_ordering(&mut self, _last: Lr) {
-        let first = self.main;
+        // v1.1 K1: CHOOSETRIGGERS の "Mine" なら防御側から積む（= 手番の誘発が先に解決。GameLogic.php:3556）
+        let first = if _last == Lr::Num(cards::v11_k1::BTN_MINE as i16) { self.def() } else { self.main };
         // 最後の TRIGGERTRIGGERS（このプールでは何もしない）の答える人は手番。誘発を積んだ後の優先権はここから
         self.prepend_dq(OP_NOOP, self.main, 0, false);
         self.prepend_dq(OP_NOOP, self.def(), 0, false);
@@ -529,7 +535,7 @@ impl Game {
         for &c in cards {
             if let Some(k) = (0..self.n_layers as usize).rev().find(|&k| {
                 let l = self.layers[k];
-                l.kind == LK_PRETRIGGER && l.player == p && l.card == c
+                l.kind == LK_PRETRIGGER && l.player == p && cards::v11_k3::order_key(&l) == c
             }) {
                 let mut l = self.layers[k];
                 l.kind = LK_TRIGGER;
@@ -548,7 +554,7 @@ impl Game {
     /// ProcessInput mode 99 → PassInput
     pub fn pass_input(&mut self) {
         match self.phase {
-            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK | PH_STARTTURN | PH_ENDPHASE => {
+            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK | PH_STARTTURN | PH_ENDPHASE | PH_OPT => {
                 self.continue_dq(Lr::Pass);
             }
             PH_YESNO => self.continue_dq(Lr::No),
@@ -811,6 +817,7 @@ impl Game {
         if playing {
             let cost = cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability);
             self.p[cur].need += cost;
+            self.p[cur].need += cards::v11_k4::cost_modifier(self, self.pend_card, self.pend_from); // v1.1 K4: Give No Quarter
             if self.p[cur].need < 0 {
                 self.p[cur].need = 0;
             }
@@ -843,10 +850,12 @@ impl Game {
         let pl = player as usize;
         let c = self.p[pl].deck.remove(i);
         self.p[pl].pitch.push(c);
+        self.kn_deck_removed(player, i, c, false);
         if c == BACK_ALLEY_BREAKLINE_BLUE {
             // 誘発の持ち主は PitchAbility の $currentPlayer（推測: ここでは常にピッチした本人）
             self.add_layer(Layer { kind: LK_TRIGGER, player, card: c, ..Default::default() });
         }
+        cards::v11_k2::on_pitch(self, player, c); // v1.1 K2: Eye of Ophidia（CoreLogic.php:4047-4056）
         self.p[pl].res += ci(c).pitch;
     }
 
@@ -860,6 +869,7 @@ impl Game {
         if card == RICHES_OF_TROPAL_DHANI_YELLOW {
             self.add_layer(Layer { kind: LK_TRIGGER, player: cur, card, ..Default::default() });
         }
+        cards::v11_k2::on_pitch(self, cur, card); // v1.1 K2: Eye of Ophidia
         self.after_pitch_check();
     }
 
@@ -1185,6 +1195,7 @@ impl Game {
     /// DestroyAlly: 墓地へ（Chum の効果も消す）。
     pub fn destroy_ally(&mut self, player: u8, i: usize) {
         let a = self.p[player as usize].remove_ally(i);
+        cards::v11_k3::ally_destroyed(self, player, a); // v1.1 K3: 死亡時の能力（AllyDestroyedAbility）は墓地より先
         // RemoveAllyEffects: Chum の「攻撃対象にしなければならない」。相手の最初の Chum の効果の対象がこの Ally のときだけ
         // それを消す（AllyAbilities.php:118。2 つ目以降の効果の対象が死んでも残る。trace g2008 #482）
         let other = 1 - player;
@@ -1215,6 +1226,7 @@ impl Game {
             self.cc_damage += dmg;
             cards::hit_effects(self, self.attack_target_ally == 0);
         }
+        cards::v11_k1::resolve_wagers(self); // v1.1 K1: ResolveWagers（NetworkingLibraries.php:2117）
         // ResolveCombatDamage の末尾の ResolveWagers が $EffectContext を攻撃のカードにする（Keywords.php:479、
         // NetworkingLibraries.php:2117。ヒットしてもしなくても）
         if self.n_chain > 0 {
@@ -1397,6 +1409,7 @@ impl Game {
         let pl = player as usize;
         let c = self.p[pl].pitch.remove(i);
         self.p[pl].deck.push(c);
+        self.kn_put_bottom(player);
     }
 
     /// FinalizeTurn
@@ -1459,6 +1472,7 @@ impl Game {
             p.next_naa_ga = false;
             p.actions_played = 0;
             p.cards_played = 0;
+            p.drawn = 0; // v1.1 K4: CS_NumCardsDrawn
             for i in 0..p.n_allies as usize {
                 p.allies[i].status = 2;
             }
@@ -1484,6 +1498,10 @@ impl Game {
     /// DestroyCharacter
     /// 壊した装備は墓地へ置き、キャラクターの配列から取り除く（CoreLogic.php:2867-2900 DestroyCharacter → RemoveCharacter）。
     pub fn destroy_character(&mut self, player: u8, i: usize) {
+        // v1.1 K4: チェインに載っている装備（ブロックした Balance of Justice を起動したとき）は今のリンクから取り除く（CoreLogic.php:2880）
+        if self.p[player as usize].chr[i].on_chain {
+            crate::cards::v11_k4::remove_from_chain(self, player, self.p[player as usize].chr[i].card);
+        }
         let pl = &mut self.p[player as usize];
         let c = pl.chr[i].card;
         let n = pl.n_chr as usize;

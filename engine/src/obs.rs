@@ -1,63 +1,109 @@
 //! 観測の符号化（学習・探索用。ルールとは別のモジュール。版番号 `OBS_VERSION` つき）。
 //!
 //! - 方策の観測 `write_policy_obs`: 席 `viewer` から見える情報だけ（`OBS_DIM` バイトの u8）。
-//!   人が見られる情報（公開ゾーン、枚数、自分の手札・アーセナル）と、自分・相手のリストから導ける情報
-//!   （自分のデッキの残りの内訳、相手の「見えていないカード（手札＋デッキ＋裏向きアーセナル）」の合計の内訳）を入れる。
-//!   **入れない**: 相手の手札の中身、相手の裏向きアーセナル、両者のデッキの順番。
-//!   「デッキの上を知っている」状態（Compass で見た、Murderous Rabble・Saltwater Swell で公開された等）はエンジンが追跡していないので
-//!   この版には無い（次の版で足す。足す場所の案は pyenv/README.md）。
-//! - critic 用の追加 `write_critic_extra`: 隠れ情報（相手の手札の内訳、相手の裏向きアーセナル、両者のデッキの上から `TOP_K` 枚）。
+//!   人が見られる情報（公開ゾーン、枚数、自分の手札・アーセナル）と、自分のリストから導ける情報（自分のデッキの残りの内訳）、
+//!   既知情報（know.rs: 自分が知っている自分のデッキの上、相手のデッキの上の公開カード、相手・自分について「デッキにある」
+//!   「手札にある」「どこかにある」と全員が知っているカード）を入れる。
+//!   **入れない**: 相手の手札の中身、相手の裏向きアーセナル、両者のデッキの順番（知っている所を除く）、
+//!   **相手のデッキリスト**（版 1 にあった「相手の見えていないカードの合計の内訳」は相手のリストを知っている前提なので外した）。
+//! - critic 用の追加 `write_critic_extra`: 隠れ情報（相手の手札・裏向きアーセナル・デッキの内訳、両者のデッキの上から `TOP_K` 枚）。
 //! - `obs_layout()` / `critic_layout()`: 各区間の（名前、長さ、最大値の目安）。Python 側の正規化（1/最大値）と解析に使う。
 //!
 //! 符号化は 1 本の関数（`encode_policy`）を「書き込み」と「区間の名前の記録」の 2 つの受け手で呼ぶので、
 //! 書き込みと名前の表がずれない（テストで長さの合計 == OBS_DIM を確かめる）。書き込みの経路は確保なし。
 //! 値は 0..=255 に切り詰める。符号つきの値は「正の部分」「負の部分」の 2 次元に分ける。
 //! 席に依らない（me = viewer、op = 相手。席の番号そのものは入れない）ので、席を入れ替えた局面は同じ観測になる。
+//!
+//! カードの種類の次元は「表にあるカードの数」`NC`（= cards_gen::N_CARDS - 1。ID 順）。カードを表に足すと `NC` が増え、
+//! カードの区間の後ろの区間の位置がずれるので `OBS_DIM` が変わる（版は同じ番号のまま、Python 側は OBS_DIM と obs_layout() の
+//! 名前で区間を引く）。学習済みのネットを引き継ぐときは、区間の名前と ID 順の並び（新しいカードは各区間の末尾に入る）で
+//! 重みを写す（engine/README.md「観測の版」）。
 
 use crate::cards_gen::*;
 use crate::game::*;
 use crate::types::*;
 
 /// 観測の版。中身・並びを変えたら上げる（学習済みのネットは版が違うと使えない）。
-pub const OBS_VERSION: u32 = 1;
+/// 版 3（v1.1）: フェイズ 25 種（CHOOSETRIGGERS・OPT）、効果 27 種（v1.1 のカードの効果）と Give No Quarter の残り回数、
+/// Ally のスロット 24・力カウンター、今ターンに引いた枚数、OPT で見ているカード、攻撃対象の区間 25。
+pub const OBS_VERSION: u32 = 3;
 
 /// カードの種類の数（ID 1..N_CARDS-1。0 は「なし」なので入れない）。
 pub const NC: usize = N_CARDS - 1;
 /// critic に入れるデッキの上の枚数。
 pub const TOP_K: usize = 4;
-/// 観測に入れる Ally のスロット数（行動 A_ALLY の引数と同じ上限）。
-pub const OBS_ALLIES: usize = 16;
+/// 方策に入れる既知のデッキの上の枚数（know::KTOP と同じ）。
+pub const KN_TOP: usize = crate::know::KTOP;
+/// 観測に入れる Ally のスロット数（場の上限 MAX_ALLY と同じ。スロット番号は行動 A_ALLY の引数）。
+pub const OBS_ALLIES: usize = MAX_ALLY;
 /// 装備（ヒーロー含む）のスロット数。
 pub const OBS_EQUIP: usize = 6;
-const N_PHASES: usize = 21;
+/// フェイズの one-hot の長さ（PH_M(0)..=PH_OPT(24)。21 = CHOOSETRIGGERS、22・23 は空き）。新しいフェイズを足したら広げる
+/// （`uncovered` が範囲外を見つける）。
+const N_PHASES: usize = PH_OPT as usize + 1;
 const N_LK: usize = 13; // 層の種類 0..=12
 const N_FROM: usize = 7; // F_NONE..=F_DECK
-const N_EFF_IDS: usize = 15; // E_GRAVY(1)..=E_LEY_B(15)
-
-/// Ally のカード（観測の one-hot の並び）。これ以外の Ally は「その他」。
-const ALLY_CARDS: [u8; 5] = [
-    ANKA_DRAG_UNDER_YELLOW,
-    CHUM_FRIENDLY_FIRST_MATE_YELLOW,
-    RIGGERMORTIS_YELLOW,
-    SAWBONES_DOCK_HAND_YELLOW,
-    SCOOBA_SALTY_SEA_DOG_YELLOW,
+/// 観測に入れる今ターンの効果の ID（この並びが区間の並び。名前は EFF_NAMES）。新しい効果を足したらここにも足す
+/// （`uncovered` が表に無い ID を見つける）。
+const EFF_IDS: [u8; 27] = [
+    E_GRAVY,
+    E_AVAST,
+    E_HOOK,
+    E_LEYLINE,
+    E_BOOTS,
+    E_GOLDKISS,
+    E_GOLDKISS_PREV,
+    E_JITTERY,
+    E_CHUM,
+    E_ANKA,
+    E_SAWBONES,
+    E_FEARLESS,
+    E_CARRION,
+    E_LEY_Y,
+    E_LEY_B,
+    crate::cards::v11_k1::E_LOOT_H,
+    crate::cards::v11_k1::E_LOOT_A,
+    crate::cards::v11_k1::E_LDE,
+    crate::cards::v11_k1::E_PUPPETRY,
+    crate::cards::v11_k1::E_PUP_PAID,
+    crate::cards::v11_k1::E_CS_BUFF,
+    crate::cards::v11_k1::E_CS_WAGER,
+    crate::cards::v11_k1::E_CS_MARK,
+    crate::cards::v11_k2::E_JITTERY_RED,
+    crate::cards::v11_k2::E_JITTERY_YELLOW,
+    crate::cards::v11_k2::E_RESTLESS,
+    crate::cards::v11_k4::E_GNQ,
 ];
-/// 装備スロットのカード（ヒーロー＋装備 5 種）。これ以外は「その他」。
-const EQUIP_CARDS: [u8; 6] =
-    [GRAVY_BONES_SHIPWRECKED_LOOTER, CARRION_CROWN, COMPASS_OF_SUNKEN_DEPTHS, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS];
+const N_EFF_IDS: usize = EFF_IDS.len();
+/// 効果 ID → EFF_IDS の添字（表に無い ID は 0xFF）。
+const EFF_SLOT: [u8; 256] = {
+    let mut t = [0xFFu8; 256];
+    let mut i = 0;
+    while i < N_EFF_IDS {
+        t[EFF_IDS[i] as usize] = i as u8;
+        i += 1;
+    }
+    t
+};
+/// OPT（Eye of Ophidia）で見るカードの枚数の上限。
+const OPT_SEEN: usize = 2;
+
+// Ally・装備スロットの one-hot の並びは cards_gen::ALLY_CARDS・EQUIP_CARDS（表にある Ally・ヒーローと装備、ID 順）。それ以外は「その他」。
 
 // ---------------- 長さ（手で数えた値。tests/obs.rs で obs_layout() の合計と一致を確かめる） ----------------
 const EQUIP_SLOT_DIM: usize = (EQUIP_CARDS.len() + 2) + 3 + 2 + 3; // カード(なし・6種・その他)、状態、防御±、uses・on_chain・tapped
-const ALLY_SLOT_DIM: usize = (ALLY_CARDS.len() + 1) + 6; // カード(5種・その他)、life・used・tapped・chum・attacking・targeted
-const PLAYER_SCALARS: usize = 23;
+const ALLY_SLOT_DIM: usize = (ALLY_CARDS.len() + 1) + 7; // カード(Ally の種類・その他)、life・power・used・tapped・chum・attacking・targeted
+const PLAYER_SCALARS: usize = 24;
 const PLAYER_DIM: usize = PLAYER_SCALARS + 3 + OBS_EQUIP * EQUIP_SLOT_DIM + OBS_ALLIES * ALLY_SLOT_DIM;
-const GLOBAL_DIM: usize = N_PHASES * 2 + 4 + (NC + 1) * 3 + N_FROM + 3 + 4 + 2 * N_EFF_IDS;
-const CHAIN_DIM: usize = 4 + (NC + 1) + 1 + N_FROM + 18 + 2 + NC * 2 + 11;
+const GLOBAL_DIM: usize = N_PHASES * 2 + 4 + (NC + 1) * 3 + N_FROM + 3 + 4 + 2 * (N_EFF_IDS + 1);
+const TARGET_DIM: usize = MAX_ALLY + 1; // ヒーロー、守る側の Ally スロット 0..MAX_ALLY-1
+const CHAIN_DIM: usize = 4 + (NC + 1) + 1 + N_FROM + TARGET_DIM + 2 + NC * 2 + 11;
 const LAYER_DIM: usize = 1 + N_LK + (NC + 1) + 1 + N_LK + NC * 2;
-const CARDVEC_DIM: usize = NC * 13;
+const CARDVEC_DIM: usize = NC * 12;
+const KNOW_DIM: usize = 2 * KN_TOP * (NC + 1) + 5 + 6 * NC + OPT_SEEN * (NC + 1);
 
 /// 方策の観測の長さ。
-pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM;
+pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM;
 /// critic 用の追加の長さ。
 pub const COBS_DIM: usize = NC * 3 + 2 * TOP_K * (NC + 1);
 
@@ -200,7 +246,9 @@ fn encode_player<S: Sink>(g: &Game, p: u8, pre: &'static str, s: &mut S) {
     s.s(pre, "wg_played", pl.wg_played as i32, 2);
     s.s(pre, "next_naa_ga", pl.next_naa_ga as i32, 1);
     s.s(pre, "actions_played", pl.actions_played as i32, 6);
-    // （res と need が 2 次元ずつなので、ここまでで 23）
+    // 今ターンに引いた枚数（公開の数。Balance of Justice が相手の値を読む）
+    s.s(pre, "drawn", pl.drawn as i32, 4);
+    // （res と need が 2 次元ずつなので、ここまでで 24）
     s.oh(pre, "ab_idx", 3, ability_idx(g.ab_idx[p as usize]));
     // 装備（スロットごと）
     for k in 0..OBS_EQUIP {
@@ -230,6 +278,7 @@ fn encode_player<S: Sink>(g: &Game, p: u8, pre: &'static str, s: &mut S) {
         let cidx = if present { ALLY_CARDS.iter().position(|&x| x == a.card).unwrap_or(ALLY_CARDS.len()) } else { usize::MAX };
         s.oh(pre, "ally.card", ALLY_CARDS.len() + 1, cidx);
         s.s(pre, "ally.life", if present { a.life as i32 } else { 0 }, 6);
+        s.s(pre, "ally.power", if present { a.power as i32 } else { 0 }, 3); // +1 力カウンター（Moray le Fay）
         s.s(pre, "ally.used", (present && a.status == 1) as i32, 1);
         s.s(pre, "ally.tapped", (present && a.tapped) as i32, 1);
         let mut chum = false;
@@ -270,16 +319,22 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     s.s("", "ap", g.ap as i32, 3);
     // 今ターンの効果（ID ごと・持ち主ごとの数）
     let mut eff = [[0i32; N_EFF_IDS]; 2];
+    let mut gnq_left = [0i32; 2];
     for e in &g.eff[..g.n_eff as usize] {
-        let id = e.id as usize;
-        if (1..=N_EFF_IDS).contains(&id) {
-            eff[(e.player != v) as usize][id - 1] += 1;
+        let k = EFF_SLOT[e.id as usize] as usize;
+        if k < N_EFF_IDS {
+            eff[(e.player != v) as usize][k] += 1;
+        }
+        // Give No Quarter は効果の uid が「軽減の残り回数」（cards/v11_k4.rs）
+        if e.id == crate::cards::v11_k4::E_GNQ {
+            gnq_left[(e.player != v) as usize] += e.uid as i32;
         }
     }
     for (who, pre) in [(0usize, "me."), (1usize, "op.")] {
         for k in 0..N_EFF_IDS {
             s.s(pre, EFF_NAMES[k], eff[who][k], 2);
         }
+        s.s(pre, "eff.gnq_left", gnq_left[who], 4);
     }
 
     // ---------------- プレイヤー ----------------
@@ -300,7 +355,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     s.oh("chain.", "attack_card", NC + 1, atk.map(|c| (c.card & 0x7f) as usize).unwrap_or(usize::MAX));
     s.s("chain.", "attacker_is_me", atk.map(|c| (c.player == v) as i32).unwrap_or(0), 1);
     s.oh("chain.", "attack_from", N_FROM, atk.map(|c| c.from as usize).unwrap_or(usize::MAX));
-    // 対象: なし / ヒーロー / 守る側の Ally スロット 0..15
+    // 対象: なし（何も立てない）/ ヒーロー / 守る側の Ally スロット 0..MAX_ALLY-1
     let tgt = if nch == 0 {
         usize::MAX
     } else if g.attack_target_ally == 0 {
@@ -308,7 +363,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     } else {
         opt_idx(g.p[g.def() as usize].ally_index_uid(g.attack_target_ally).map(|i| i + 1))
     };
-    s.oh("chain.", "target", 18, if tgt == usize::MAX { tgt } else { tgt.min(17) });
+    s.oh("chain.", "target", TARGET_DIM, tgt);
     let (pow, def) = if nch > 0 { g.evaluate_combat() } else { (0, 0) };
     s.s("chain.", "power", pow as i32, 8);
     s.s("chain.", "defense", def as i32, 8);
@@ -401,17 +456,81 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     if op.arsenal_up {
         s.add(b, op.arsenal);
     }
-    // 相手の見えていないカード（手札＋デッキ＋裏向きのアーセナル）の合計の内訳（相手のリストが分かっている前提）
-    let b = s.cards("op.", "cards.unseen", 3);
-    for &c in op.hand.as_slice() {
+
+    // ---------------- 既知情報（know.rs） ----------------
+    // 自分のデッキの上で自分が知っているカード（Compass・Chart で見た、公開された）
+    let mk = &me.kn;
+    let own_n = mk.top_owner().min(me.deck.len());
+    for k in 0..KN_TOP {
+        s.oh("me.known_", TOP_NAMES[k], NC + 1, if k < own_n { (me.deck.c[k] & 0x7f) as usize } else { usize::MAX });
+    }
+    // 相手が自分について知っていること
+    s.s("me.", "kn.top_pub", mk.top_pub as i32, 2);
+    s.s("me.", "kn.bot_pub", mk.bot_pub as i32, 12);
+    let b = s.cards("me.", "known.deck", 3);
+    g.kn_for_each_known_deck(v, |c| s.add(b, c));
+    let b = s.cards("me.", "known.hand", 2);
+    for &c in mk.khand.as_slice() {
         s.add(b, c);
     }
-    for &c in op.deck.as_slice() {
+    let b = s.cards("me.", "known.hidden", 2);
+    for &c in mk.khid.as_slice() {
         s.add(b, c);
     }
-    if !op.arsenal_up {
-        s.add(b, op.arsenal);
+    // 相手のデッキの上の公開カード
+    let ok = &op.kn;
+    let pub_n = (ok.top_pub as usize).min(op.deck.len());
+    for k in 0..KN_TOP {
+        s.oh("op.known_", TOP_NAMES[k], NC + 1, if k < pub_n { (op.deck.c[k] & 0x7f) as usize } else { usize::MAX });
     }
+    s.s("op.", "kn.top_pub", ok.top_pub as i32, 2);
+    s.s("op.", "kn.top_own", ok.top_own as i32, 2); // 相手が自分のデッキの上を何枚見たか（中身は入れない）
+    s.s("op.", "kn.bot_pub", ok.bot_pub as i32, 12);
+    let b = s.cards("op.", "known.deck", 3);
+    g.kn_for_each_known_deck(o, |c| s.add(b, c));
+    let b = s.cards("op.", "known.hand", 2);
+    for &c in ok.khand.as_slice() {
+        s.add(b, c);
+    }
+    let b = s.cards("op.", "known.hidden", 2);
+    for &c in ok.khid.as_slice() {
+        s.add(b, c);
+    }
+    // OPT（Eye of Ophidia）で自分が今見ているカード（デッキから取り除かれて選択肢にある。見た順 = 行動 A_OPT の並びの基準）。
+    // 相手の OPT の中身は見えないので入れない
+    let mine = g.phase == PH_OPT && g.current == v;
+    let mut k = 0;
+    let mut seen = [0u8; OPT_SEEN];
+    if mine {
+        for o in &g.opts[..g.n_opts as usize] {
+            if o.zone == crate::cards::v11_k2::Z_OPT && k < OPT_SEEN {
+                seen[k] = o.idx & 0x7f;
+                k += 1;
+            }
+        }
+    }
+    for (j, name) in OPT_NAMES.iter().enumerate() {
+        s.oh("me.", name, NC + 1, if j < k { seen[j] as usize } else { usize::MAX });
+    }
+}
+
+/// 観測の表に入らない値が局面にあれば、その説明を返す（フェイズ・効果 ID・Ally の数。one-hot は範囲外を黙って落とすので、
+/// 新しいフェイズ・効果を足したときに観測へ足し忘れたことを selfplay の不変量とテストで見つける）。対局の経路の外。
+pub fn uncovered(g: &Game) -> Option<String> {
+    if g.phase as usize >= N_PHASES || g.turn2 as usize >= N_PHASES {
+        return Some(format!("phase {} / turn2 {} が N_PHASES {} の外", g.phase, g.turn2, N_PHASES));
+    }
+    for e in &g.eff[..g.n_eff as usize] {
+        if EFF_SLOT[e.id as usize] == 0xFF {
+            return Some(format!("効果 ID {} が EFF_IDS に無い", e.id));
+        }
+    }
+    for p in &g.p {
+        if p.n_allies as usize > OBS_ALLIES {
+            return Some(format!("Ally {} 体が OBS_ALLIES {} の外", p.n_allies, OBS_ALLIES));
+        }
+    }
+    None
 }
 
 /// critic 用の追加の本体。
@@ -442,6 +561,7 @@ fn encode_critic<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
 }
 
 const TOP_NAMES: [&str; TOP_K] = ["deck_top0", "deck_top1", "deck_top2", "deck_top3"];
+const OPT_NAMES: [&str; OPT_SEEN] = ["opt_seen0", "opt_seen1"];
 
 const EFF_NAMES: [&str; N_EFF_IDS] = [
     "eff.gravy",
@@ -459,6 +579,18 @@ const EFF_NAMES: [&str; N_EFF_IDS] = [
     "eff.carrion",
     "eff.leyline_y",
     "eff.leyline_b",
+    "eff.loot_the_hold",
+    "eff.loot_the_arsenal",
+    "eff.last_ditch",
+    "eff.puppetry",
+    "eff.puppetry_paid",
+    "eff.scoundrel_buff",
+    "eff.scoundrel_wager",
+    "eff.scoundrel_mark",
+    "eff.jittery_red",
+    "eff.jittery_yellow",
+    "eff.restless",
+    "eff.give_no_quarter",
 ];
 
 const LK_NAMES: [&str; N_LK] = [
@@ -509,4 +641,16 @@ pub fn critic_layout() -> Vec<(String, usize, u8)> {
     let mut l = Layout { v: Vec::new() };
     encode_critic(&g, 0, &mut l);
     l.v
+}
+
+/// 方策の観測の j 番目の次元の区間の名前（診断用。確保あり）。
+pub fn obs_layout_name(j: usize) -> String {
+    let mut at = 0;
+    for (name, len, _) in obs_layout() {
+        if j < at + len {
+            return format!("{name}[{}]", j - at);
+        }
+        at += len;
+    }
+    format!("?{j}")
 }

@@ -1,10 +1,13 @@
 // 自動生成（tools/gen_cards.py）。手で書き換えない。
-// カード ID は data/pool.txt の並び順（1 から）。0 は「なし」。
+// カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt）に 1 から。0 は「なし」。
+// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 127（types::MAX_CARD_ID）。
 #![allow(dead_code)]
 
-use crate::types::CardInfo;
+use crate::types::*;
 
-pub const N_CARDS: usize = 31;
+pub const N_CARDS: usize = 60;
+/// v1（data/pool.txt）のカードの数（ID 1..=N_V1）
+pub const N_V1: usize = 30;
 pub const GRAVY_BONES_SHIPWRECKED_LOOTER: u8 = 1;
 pub const CARRION_CROWN: u8 = 2;
 pub const COMPASS_OF_SUNKEN_DEPTHS: u8 = 3;
@@ -35,40 +38,103 @@ pub const FEARLESS_CONFRONTATION_BLUE: u8 = 27;
 pub const LOAN_SHARK_YELLOW: u8 = 28;
 pub const BACK_ALLEY_BREAKLINE_BLUE: u8 = 29;
 pub const RICHES_OF_TROPAL_DHANI_YELLOW: u8 = 30;
+pub const LOOT_THE_HOLD_BLUE: u8 = 31;
+pub const LAST_DITCH_EFFORT_BLUE: u8 = 32;
+pub const SWIFTWATER_SLOOP_RED: u8 = 33;
+pub const EYE_OF_OPHIDIA_BLUE: u8 = 34;
+pub const OYSTEN_HEART_OF_GOLD_YELLOW: u8 = 35;
+pub const WAILER_HUMPERDINCK_YELLOW: u8 = 36;
+pub const FIDDLERS_GREEN_RED: u8 = 37;
+pub const SWABBIE_YELLOW: u8 = 38;
+pub const SINK_BELOW_RED: u8 = 39;
+pub const SEA_FLOOR_SALVAGE_BLUE: u8 = 40;
+pub const CHEATING_SCOUNDREL_RED: u8 = 41;
+pub const SEA_LEGS_YELLOW: u8 = 42;
+pub const CHOWDER_HEARTY_COOK_YELLOW: u8 = 43;
+pub const SKELETAL_PUPPETRY_BLUE: u8 = 44;
+pub const LOOT_THE_ARSENAL_BLUE: u8 = 45;
+pub const GIVE_NO_QUARTER_BLUE: u8 = 46;
+pub const MORAY_LE_FAY_YELLOW: u8 = 47;
+pub const LIMPIT_HOP_A_LONG_YELLOW: u8 = 48;
+pub const RESTLESS_BONES_BLUE: u8 = 49;
+pub const SALTWATER_SWELL_RED: u8 = 50;
+pub const SALTWATER_SWELL_YELLOW: u8 = 51;
+pub const JITTERY_BONES_RED: u8 = 52;
+pub const JITTERY_BONES_YELLOW: u8 = 53;
+pub const BACK_ALLEY_BREAKLINE_RED: u8 = 54;
+pub const BACK_ALLEY_BREAKLINE_YELLOW: u8 = 55;
+pub const CROWN_OF_PROVIDENCE: u8 = 56;
+pub const BALANCE_OF_JUSTICE: u8 = 57;
+pub const TRICORN_OF_SALTWATER_DEATH: u8 = 58;
+pub const CROWN_OF_DOMINION: u8 = 59;
 
 pub static CARDS: [CardInfo; N_CARDS] = [
-    CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "gravy_bones_shipwrecked_looter", name: "Gravy Bones, Shipwrecked Looter", ty: crate::types::TY_HERO, sub: crate::types::SUB_NONE, pirate: true, necro: true, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 40 },
-    CardInfo { id: "carrion_crown", name: "Carrion Crown", ty: crate::types::TY_EQUIP, sub: crate::types::SUB_HEAD, pirate: false, necro: true, cost: -1, pitch: 0, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0 },
-    CardInfo { id: "compass_of_sunken_depths", name: "Compass of Sunken Depths", ty: crate::types::TY_EQUIP, sub: crate::types::SUB_OFFHAND, pirate: true, necro: true, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "dead_threads", name: "Dead Threads", ty: crate::types::TY_EQUIP, sub: crate::types::SUB_CHEST, pirate: false, necro: true, cost: -1, pitch: 0, power: 0, block: 1, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0 },
-    CardInfo { id: "gold_baited_hook", name: "Gold-Baited Hook", ty: crate::types::TY_EQUIP, sub: crate::types::SUB_ARMS, pirate: true, necro: false, cost: -1, pitch: 0, power: 0, block: 1, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: true, ally_health: 0 },
-    CardInfo { id: "mage_master_boots", name: "Mage Master Boots", ty: crate::types::TY_EQUIP, sub: crate::types::SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "gold", name: "Gold", ty: crate::types::TY_TOKEN, sub: crate::types::SUB_ITEM, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "goldkiss_rum", name: "Goldkiss Rum", ty: crate::types::TY_TOKEN, sub: crate::types::SUB_ITEM, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "anka_drag_under_yellow", name: "Anka, Drag Under", ty: crate::types::TY_ACTION, sub: crate::types::SUB_ALLY, pirate: true, necro: true, cost: 2, pitch: 2, power: 5, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 3 },
-    CardInfo { id: "avast_ye_blue", name: "Avast Ye!", ty: crate::types::TY_ACTION, sub: crate::types::SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "blood_in_the_water_red", name: "Blood in the Water", ty: crate::types::TY_DR, sub: crate::types::SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "call_to_the_grave_blue", name: "Call to the Grave", ty: crate::types::TY_ACTION, sub: crate::types::SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "chart_the_high_seas_blue", name: "Chart the High Seas", ty: crate::types::TY_ACTION, sub: crate::types::SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "chum_friendly_first_mate_yellow", name: "Chum, Friendly First Mate", ty: crate::types::TY_ACTION, sub: crate::types::SUB_ALLY, pirate: true, necro: true, cost: 4, pitch: 2, power: 4, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 6 },
-    CardInfo { id: "conqueror_of_the_high_seas_red", name: "Conqueror of the High Seas", ty: crate::types::TY_ATTACK, sub: crate::types::SUB_NONE, pirate: true, necro: false, cost: 4, pitch: 1, power: 7, block: 3, go_again: false, watery_grave: false, high_tide: true, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "golden_tipple_blue", name: "Golden Tipple", ty: crate::types::TY_ATTACK, sub: crate::types::SUB_NONE, pirate: true, necro: false, cost: 1, pitch: 3, power: 1, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "jittery_bones_blue", name: "Jittery Bones", ty: crate::types::TY_ATTACK, sub: crate::types::SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 3, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "murderous_rabble_blue", name: "Murderous Rabble", ty: crate::types::TY_ATTACK, sub: crate::types::SUB_NONE, pirate: true, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "portside_exchange_blue", name: "Portside Exchange", ty: crate::types::TY_ACTION, sub: crate::types::SUB_NONE, pirate: true, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "prismatic_leyline_yellow", name: "Prismatic Leyline", ty: crate::types::TY_ACTION, sub: crate::types::SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 2, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "riggermortis_yellow", name: "Riggermortis", ty: crate::types::TY_ACTION, sub: crate::types::SUB_ALLY, pirate: true, necro: true, cost: 1, pitch: 2, power: 6, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 1 },
-    CardInfo { id: "saltwater_swell_blue", name: "Saltwater Swell", ty: crate::types::TY_ATTACK, sub: crate::types::SUB_NONE, pirate: true, necro: false, cost: 1, pitch: 3, power: 1, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "sawbones_dock_hand_yellow", name: "Sawbones, Dock Hand", ty: crate::types::TY_ACTION, sub: crate::types::SUB_ALLY, pirate: true, necro: true, cost: 2, pitch: 2, power: 6, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 2 },
-    CardInfo { id: "scooba_salty_sea_dog_yellow", name: "Scooba, Salty Sea Dog", ty: crate::types::TY_ACTION, sub: crate::types::SUB_ALLY, pirate: true, necro: true, cost: 0, pitch: 2, power: 4, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 4 },
-    CardInfo { id: "sunken_treasure_blue", name: "Sunken Treasure", ty: crate::types::TY_BLOCK, sub: crate::types::SUB_NONE, pirate: true, necro: false, cost: -1, pitch: 3, power: 0, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "tip_the_barkeep_blue", name: "Tip the Barkeep", ty: crate::types::TY_ACTION, sub: crate::types::SUB_NONE, pirate: true, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "fearless_confrontation_blue", name: "Fearless Confrontation", ty: crate::types::TY_ATTACK, sub: crate::types::SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 3, power: 5, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "loan_shark_yellow", name: "Loan Shark", ty: crate::types::TY_ACTION, sub: crate::types::SUB_AURA, pirate: true, necro: false, cost: 0, pitch: 2, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "back_alley_breakline_blue", name: "Back Alley Breakline", ty: crate::types::TY_ATTACK, sub: crate::types::SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 3, power: 3, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
-    CardInfo { id: "riches_of_tropal_dhani_yellow", name: "Riches of Trōpal-Dhani", ty: crate::types::TY_RESOURCE, sub: crate::types::SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 2, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },
+    CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, implemented: false },
+    CardInfo { id: "gravy_bones_shipwrecked_looter", name: "Gravy Bones, Shipwrecked Looter", ty: TY_HERO, sub: SUB_NONE, pirate: true, necro: true, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 40, color: 0, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "carrion_crown", name: "Carrion Crown", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: true, cost: -1, pitch: 0, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "compass_of_sunken_depths", name: "Compass of Sunken Depths", ty: TY_EQUIP, sub: SUB_OFFHAND, pirate: true, necro: true, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "dead_threads", name: "Dead Threads", ty: TY_EQUIP, sub: SUB_CHEST, pirate: false, necro: true, cost: -1, pitch: 0, power: 0, block: 1, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "gold_baited_hook", name: "Gold-Baited Hook", ty: TY_EQUIP, sub: SUB_ARMS, pirate: true, necro: false, cost: -1, pitch: 0, power: 0, block: 1, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: true, ally_health: 0, color: 0, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "mage_master_boots", name: "Mage Master Boots", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "gold", name: "Gold", ty: TY_TOKEN, sub: SUB_ITEM, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "goldkiss_rum", name: "Goldkiss Rum", ty: TY_TOKEN, sub: SUB_ITEM, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "anka_drag_under_yellow", name: "Anka, Drag Under", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 2, pitch: 2, power: 5, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 3, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "avast_ye_blue", name: "Avast Ye!", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "blood_in_the_water_red", name: "Blood in the Water", ty: TY_DR, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "call_to_the_grave_blue", name: "Call to the Grave", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "chart_the_high_seas_blue", name: "Chart the High Seas", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "chum_friendly_first_mate_yellow", name: "Chum, Friendly First Mate", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 4, pitch: 2, power: 4, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 6, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "conqueror_of_the_high_seas_red", name: "Conqueror of the High Seas", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: false, cost: 4, pitch: 1, power: 7, block: 3, go_again: false, watery_grave: false, high_tide: true, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "golden_tipple_blue", name: "Golden Tipple", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: false, cost: 1, pitch: 3, power: 1, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "jittery_bones_blue", name: "Jittery Bones", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 3, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "murderous_rabble_blue", name: "Murderous Rabble", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "portside_exchange_blue", name: "Portside Exchange", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "prismatic_leyline_yellow", name: "Prismatic Leyline", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 2, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "riggermortis_yellow", name: "Riggermortis", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 1, pitch: 2, power: 6, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 1, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "saltwater_swell_blue", name: "Saltwater Swell", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: false, cost: 1, pitch: 3, power: 1, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "sawbones_dock_hand_yellow", name: "Sawbones, Dock Hand", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 2, pitch: 2, power: 6, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 2, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "scooba_salty_sea_dog_yellow", name: "Scooba, Salty Sea Dog", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 0, pitch: 2, power: 4, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 4, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "sunken_treasure_blue", name: "Sunken Treasure", ty: TY_BLOCK, sub: SUB_NONE, pirate: true, necro: false, cost: -1, pitch: 3, power: 0, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "tip_the_barkeep_blue", name: "Tip the Barkeep", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "fearless_confrontation_blue", name: "Fearless Confrontation", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 3, power: 5, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "loan_shark_yellow", name: "Loan Shark", ty: TY_ACTION, sub: SUB_AURA, pirate: true, necro: false, cost: 0, pitch: 2, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "back_alley_breakline_blue", name: "Back Alley Breakline", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 3, power: 3, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "riches_of_tropal_dhani_yellow", name: "Riches of Trōpal-Dhani", ty: TY_RESOURCE, sub: SUB_GEM, pirate: false, necro: false, cost: -1, pitch: 2, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_GENERIC, legendary: true, temper: false, implemented: true },
+    CardInfo { id: "loot_the_hold_blue", name: "Loot the Hold", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "last_ditch_effort_blue", name: "Last Ditch Effort", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 3, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "swiftwater_sloop_red", name: "Swiftwater Sloop", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: false, cost: 2, pitch: 1, power: 6, block: 2, go_again: false, watery_grave: false, high_tide: true, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "eye_of_ophidia_blue", name: "Eye of Ophidia", ty: TY_RESOURCE, sub: SUB_GEM, pirate: false, necro: false, cost: -1, pitch: 3, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_GENERIC, legendary: true, temper: false, implemented: true },
+    CardInfo { id: "oysten_heart_of_gold_yellow", name: "Oysten, Heart of Gold", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 0, pitch: 2, power: 3, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 1, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "wailer_humperdinck_yellow", name: "Wailer Humperdinck", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 6, pitch: 2, power: 11, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 7, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "fiddlers_green_red", name: "Fiddler's Green", ty: TY_BLOCK, sub: SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 1, power: 0, block: 1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "swabbie_yellow", name: "Swabbie", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 3, pitch: 2, power: 7, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 3, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "sink_below_red", name: "Sink Below", ty: TY_DR, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "sea_floor_salvage_blue", name: "Sea Floor Salvage", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "cheating_scoundrel_red", name: "Cheating Scoundrel", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "sea_legs_yellow", name: "Sea Legs", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "chowder_hearty_cook_yellow", name: "Chowder, Hearty Cook", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 3, pitch: 2, power: 3, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 3, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "skeletal_puppetry_blue", name: "Skeletal Puppetry", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: true, cost: 2, pitch: 3, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "loot_the_arsenal_blue", name: "Loot the Arsenal", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "give_no_quarter_blue", name: "Give No Quarter", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "moray_le_fay_yellow", name: "Moray le Fay", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 0, pitch: 2, power: 0, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 3, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "limpit_hop_a_long_yellow", name: "Limpit, Hop-a-long", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 0, pitch: 2, power: 2, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 1, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "restless_bones_blue", name: "Restless Bones", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: true, cost: 2, pitch: 3, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "saltwater_swell_red", name: "Saltwater Swell", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: false, cost: 1, pitch: 1, power: 3, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "saltwater_swell_yellow", name: "Saltwater Swell", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: false, cost: 1, pitch: 2, power: 2, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_PIRATE, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "jittery_bones_red", name: "Jittery Bones", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 1, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "jittery_bones_yellow", name: "Jittery Bones", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 2, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "back_alley_breakline_red", name: "Back Alley Breakline", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 5, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "back_alley_breakline_yellow", name: "Back Alley Breakline", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 2, power: 4, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "crown_of_providence", name: "Crown of Providence", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "balance_of_justice", name: "Balance of Justice", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "tricorn_of_saltwater_death", name: "Tricorn of Saltwater Death", ty: TY_EQUIP, sub: SUB_HEAD, pirate: true, necro: true, cost: -1, pitch: 0, power: 0, block: 1, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: true },
+    CardInfo { id: "crown_of_dominion", name: "Crown of Dominion", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: true },
 ];
+
+/// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。
+pub const ALLY_CARDS: [u8; 11] = [ANKA_DRAG_UNDER_YELLOW, CHUM_FRIENDLY_FIRST_MATE_YELLOW, RIGGERMORTIS_YELLOW, SAWBONES_DOCK_HAND_YELLOW, SCOOBA_SALTY_SEA_DOG_YELLOW, OYSTEN_HEART_OF_GOLD_YELLOW, WAILER_HUMPERDINCK_YELLOW, SWABBIE_YELLOW, CHOWDER_HEARTY_COOK_YELLOW, MORAY_LE_FAY_YELLOW, LIMPIT_HOP_A_LONG_YELLOW];
+/// 表にあるヒーロー・装備のカード（ID 順）。観測の装備スロットの one-hot の並び。
+pub const EQUIP_CARDS: [u8; 10] = [GRAVY_BONES_SHIPWRECKED_LOOTER, CARRION_CROWN, COMPASS_OF_SUNKEN_DEPTHS, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, CROWN_OF_PROVIDENCE, BALANCE_OF_JUSTICE, TRICORN_OF_SALTWATER_DEATH, CROWN_OF_DOMINION];
 
 /// Talishar の文字列 ID からカード ID を引く（設定・照合用。対局の経路では使わない）。
 pub fn card_by_id(s: &str) -> Option<u8> {
@@ -103,6 +169,35 @@ pub fn card_by_id(s: &str) -> Option<u8> {
         "loan_shark_yellow" => Some(28),
         "back_alley_breakline_blue" => Some(29),
         "riches_of_tropal_dhani_yellow" => Some(30),
+        "loot_the_hold_blue" => Some(31),
+        "last_ditch_effort_blue" => Some(32),
+        "swiftwater_sloop_red" => Some(33),
+        "eye_of_ophidia_blue" => Some(34),
+        "oysten_heart_of_gold_yellow" => Some(35),
+        "wailer_humperdinck_yellow" => Some(36),
+        "fiddlers_green_red" => Some(37),
+        "swabbie_yellow" => Some(38),
+        "sink_below_red" => Some(39),
+        "sea_floor_salvage_blue" => Some(40),
+        "cheating_scoundrel_red" => Some(41),
+        "sea_legs_yellow" => Some(42),
+        "chowder_hearty_cook_yellow" => Some(43),
+        "skeletal_puppetry_blue" => Some(44),
+        "loot_the_arsenal_blue" => Some(45),
+        "give_no_quarter_blue" => Some(46),
+        "moray_le_fay_yellow" => Some(47),
+        "limpit_hop_a_long_yellow" => Some(48),
+        "restless_bones_blue" => Some(49),
+        "saltwater_swell_red" => Some(50),
+        "saltwater_swell_yellow" => Some(51),
+        "jittery_bones_red" => Some(52),
+        "jittery_bones_yellow" => Some(53),
+        "back_alley_breakline_red" => Some(54),
+        "back_alley_breakline_yellow" => Some(55),
+        "crown_of_providence" => Some(56),
+        "balance_of_justice" => Some(57),
+        "tricorn_of_saltwater_death" => Some(58),
+        "crown_of_dominion" => Some(59),
         _ => None,
     }
 }

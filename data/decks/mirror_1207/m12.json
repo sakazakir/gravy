@@ -1,0 +1,39 @@
+{
+ "name": "Gravy 人間リスト m12（Talishar 12/7-12/12、ミラーで使用 1 回、0 勝 1 敗、メイン 65 枚。相手用・探索の出発点。学習の教師にはしない）",
+ "hero": "gravy_bones_shipwrecked_looter",
+ "weapons": [],
+ "equip": [
+  "balance_of_justice",
+  "dead_threads",
+  "gold_baited_hook",
+  "mage_master_boots",
+  "compass_of_sunken_depths"
+ ],
+ "deck": {
+  "anka_drag_under_yellow": 3,
+  "avast_ye_blue": 3,
+  "call_to_the_grave_blue": 3,
+  "chart_the_high_seas_blue": 3,
+  "chum_friendly_first_mate_yellow": 3,
+  "conqueror_of_the_high_seas_red": 3,
+  "fearless_confrontation_blue": 3,
+  "golden_tipple_blue": 3,
+  "jittery_bones_blue": 3,
+  "loot_the_hold_blue": 3,
+  "murderous_rabble_blue": 3,
+  "portside_exchange_blue": 3,
+  "prismatic_leyline_yellow": 3,
+  "riggermortis_yellow": 3,
+  "saltwater_swell_blue": 3,
+  "sawbones_dock_hand_yellow": 3,
+  "scooba_salty_sea_dog_yellow": 3,
+  "skeletal_puppetry_blue": 3,
+  "tip_the_barkeep_blue": 3,
+  "swabbie_yellow": 2,
+  "wailer_humperdinck_yellow": 2,
+  "back_alley_breakline_blue": 1,
+  "eye_of_ophidia_blue": 1,
+  "oysten_heart_of_gold_yellow": 1,
+  "riches_of_tropal_dhani_yellow": 1
+ }
+}

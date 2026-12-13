@@ -14,7 +14,7 @@ import math
 import numpy as np
 import torch
 
-from .envs import make_env
+from .envs import add_cap_args, cap_env_kwargs, cap_spec, make_env
 from .model import Agent
 from .ppo import EnvViews
 
@@ -108,13 +108,17 @@ def main(argv=None):
     ap.add_argument("--envs", type=int, default=2048)
     ap.add_argument("--games-per-env", type=int, default=2)
     ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--torch-threads", type=int, default=2,
+                    help="推論のスレッド数。env のスレッドと合わせてコア数を超えると極端に遅くなる（4 コアで 3+4 は 3 倍以上遅い）")
     ap.add_argument("--greedy", action="store_true")
     ap.add_argument("--seed", type=int, default=12345)
     ap.add_argument("--decks", nargs="+", default=None, help="gravy: 既定はチェックポイントの設定")
     ap.add_argument("--max-decisions", type=int, default=None)
+    add_cap_args(ap)
     args = ap.parse_args(argv)
+    torch.set_num_threads(args.torch_threads)
     kind = args.env
-    decks, maxd = args.decks, args.max_decisions
+    decks, ck_first = args.decks, None
     pols = []
     for p in (args.a, args.b):
         if p == RANDOM:
@@ -125,8 +129,10 @@ def main(argv=None):
             if kind is None:
                 kind = ck_args["env"]
             decks = decks or ck_args.get("decks")
-            maxd = maxd or ck_args.get("max_decisions")
-    env = make_env(kind or "toy", args.envs, args.threads, args.seed, decks, maxd)
+            ck_first = ck_first or ck_args
+    # 打ち切りの取り決めは最初のチェックポイントの学習と同じ（引数で明示した分だけ変える）
+    cap = cap_spec(ck_first, args.max_decisions, args.max_rounds, args.cap_win)
+    env = make_env(kind or "toy", args.envs, args.threads, args.seed, decks, **cap_env_kwargs(cap))
     r = play_match(env, pols[0], pols[1], args.games_per_env, args.greedy, args.seed)
     print(f"A の得点率 {r['score']:.4f}  95%区間 [{r['ci95'][0]:.4f}, {r['ci95'][1]:.4f}]  "
           f"{r['games']} 局（勝 {r['wins']}、分 {r['draws']}）平均 {r['avg_len']:.1f} 判断・{r['avg_turns']:.1f} ラウンド（中央値 {r['med_len']:.0f} 判断・{r['med_turns']:.0f} ラウンド）")

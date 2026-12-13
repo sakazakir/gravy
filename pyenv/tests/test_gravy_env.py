@@ -32,7 +32,25 @@ def same(x, y):
 
 
 def test_dims_and_layout():
-    assert E.N_ACTIONS == 528  # engine/src/types.rs の N_ACTIONS（A_EFFECT を足した後）
+    # 行動数はエンジンの表（types::action_table）の行数。数を直書きしない（カードの実装で種類が増えると変わる）。
+    # 番号の割り当ての関係: 種類は番号順に連続した区間、カードを引数に持つ種類の区間は カード ID の上限 ぶん、
+    # A_CHOOSE はゾーン（4 ビット = 16）× カード ID の上限。
+    t = g.action_table()
+    assert t.shape == (E.N_ACTIONS, 4)
+    assert (np.diff(t[:, 0]) >= 0).all()
+    mc = g.GRAVY_MAX_CARD_ID
+    names = [g.gravy_action_name(i).split(":")[0] for i in range(E.N_ACTIONS)]
+    for k in np.unique(t[:, 0]):
+        rows = t[t[:, 0] == k]
+        assert len({names[i] for i in np.flatnonzero(t[:, 0] == k)}) == 1  # 種類の名前は区間で 1 つ
+        if (rows[:, 2] >= 0).any():
+            if (rows[:, 1] >= 0).any():  # A_CHOOSE
+                assert len(rows) == 16 * mc and sorted(set(rows[:, 1])) == list(range(16))
+            else:
+                assert len(rows) == mc and list(rows[:, 2]) == list(range(mc))
+    assert names[0] == "pass" and "choose" in names
+    # カード表の枚数は ID の上限に収まる（行動番号はカード ID で引く）
+    assert len(g.gravy_card_table()) <= mc
     lay = g.gravy_obs_layout()
     assert sum(n for _, n, _ in lay) == E.OBS_DIM
     assert sum(n for _, n, _ in g.gravy_critic_layout()) == E.COBS_DIM
@@ -114,6 +132,33 @@ def test_truncation():
     # 打ち切りは引き分け（result 0）
     assert (res[dones == 1] == 0).sum() >= tr
     assert (lens[(dones == 1)] == 30).sum() >= tr
+
+
+def test_round_cap_life_win():
+    # ラウンドの上限: 同じ種なら、決め方（引き分け / ライフの多い席の勝ち）が違っても同じ手で同じ長さの局になる
+    def play(**kw):
+        e = E(128, 2, 4, max_decisions=100000, max_rounds=3, **kw)
+        hist = run(e, 400)
+        dones = np.stack([h[4] for h in hist])
+        res = np.stack([h[5] for h in hist])
+        lens = np.stack([h[6] for h in hist])
+        return e, dones, res, lens
+
+    e0, d0, r0, l0 = play()
+    e1, d1, r1, l1 = play(life_win=True)
+    np.testing.assert_array_equal(d0, d1)
+    np.testing.assert_array_equal(l0, l1)
+    assert d0.sum() > 128
+    tr = int(e0.truncated_counts().sum())
+    assert tr > 0.9 * d0.sum() and tr == int(e1.truncated_counts().sum())
+    assert e0.last_turns()[e0.episode_counts() > 0].max() <= 3
+    # 引き分けの決め方では打ち切りは全部 0。ライフの決め方では同じ局の一部に勝敗が付き、残り（同点）は 0 のまま
+    assert (r0[d0 == 1] == 0).sum() >= tr
+    nz = (r1[d1 == 1] != 0).sum()
+    assert nz > 0.2 * tr
+    assert ((r0 != 0) & (r1 != r0)).sum() == 0  # 上限の前に決着した局は変わらない
+    with pytest.raises(ValueError):
+        E(2, 1, 0, max_round=3)
 
 
 def test_state_roundtrip():

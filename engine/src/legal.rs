@@ -68,6 +68,7 @@ impl Game {
                 out.push(Action::new(A_NO, 0));
             }
             PH_OK => out.push(Action::PASS),
+            PH_OPT => cards::v11_k2::legal_opt(self, out), // v1.1 K2
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ | PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_CHOOSEDECK | PH_MAYCHOOSEDECK => {
                 self.gen_option_moves(out);
                 if self.phase == PH_MAYCHOOSEMZ || self.phase == PH_MAYCHOOSEHAND || self.phase == PH_MAYCHOOSEDECK {
@@ -79,8 +80,16 @@ impl Game {
                     if self.opts[i].idx == BTN_ATTACK && !cards::button_attack_affordable(self) {
                         continue;
                     }
+                    if self.opts[i].idx == BTN_INSTANT && !cards::v11_k3::button_instant_affordable(self) {
+                        continue;
+                    }
                     out.push(Action::new(A_BUTTON, self.opts[i].idx));
                 }
+            }
+            cards::v11_k1::PH_CHOOSETRIG => {
+                // v1.1 K1: CHOOSETRIGGERS（パスは Mine と同じなので数えない。TALISHAR_PROTOCOL.md §5.3）
+                out.push(Action::new(A_BUTTON, cards::v11_k1::BTN_MINE));
+                out.push(Action::new(A_BUTTON, cards::v11_k1::BTN_THEIRS));
             }
             PH_ORDERTRIG => {
                 // 違う並びすべて（ORDERTRIGGERS のパスは既定の並びと同じなので数えない。TALISHAR_PROTOCOL.md §5.3）
@@ -102,6 +111,9 @@ impl Game {
     }
 
     fn gen_option_moves(&self, out: &mut ActionList) {
+        if cards::v11_k3::is_ally_slot_prompt(self) {
+            return cards::v11_k3::ally_slot_moves(self, out); // v1.1 K3: Moray の対象（Ally をスロットで区別）
+        }
         for i in 0..self.n_opts as usize {
             let o = self.opts[i];
             if o.zone == 8 {
@@ -111,9 +123,29 @@ impl Game {
             } else if self.phase == PH_CHOOSEMZ && self.is_target_prompt() {
                 out.push(Action::new(A_TARGET, 1 + o.idx));
             } else {
-                let c = self.opt_card(o) & 0x7f;
-                out.push(Action::new(A_CHOOSE, (o.zone << 5) | (c & 31)));
+                out.push(Action::choose(o.zone, self.opt_action_card(o)));
             }
+        }
+    }
+
+    /// 「デッキの上を破壊」の選択肢か（Jittery 系・Blood in the Water の MAYCHOOSEMULTIZONE の MYDECK-0）。Talishar の画面は
+    /// この選択肢をカードの裏で出す（BuildPlayerInputPopup.php:690-693・1048-1050 の hideTopDeckCard）ので、選ぶ本人も
+    /// 中身を知らない（Compass などで知っている場合は既知情報として観測に入る）。
+    #[inline]
+    pub fn is_hidden_deck_top(&self, o: Opt) -> bool {
+        o.zone == Z_MYDECK
+            && self.phase == PH_MAYCHOOSEMZ
+            && (cards::v11_k2::is_jittery(self.prompt_card) || self.prompt_card == BLOOD_IN_THE_WATER_RED)
+    }
+
+    /// 選択肢の行動番号（`Action::choose`）に入れるカード ID。裏向きで出る「デッキの上」は 0（カードによらない番号にして、
+    /// マスクから自分のデッキの上が分からないようにする: PR #1 レビュー 軽微5）。それ以外は選択肢が指すカード。
+    #[inline]
+    pub fn opt_action_card(&self, o: Opt) -> u8 {
+        if self.is_hidden_deck_top(o) {
+            0
+        } else {
+            self.opt_card(o) & 0x7f
         }
     }
 
@@ -137,6 +169,9 @@ impl Game {
             Z_THEIRALLY => self.p[th].allies[i].card,
             8 => self.p[th].hero(),
             Z_EFFECT => crate::cards::effect_card(self.eff[i].id),
+            crate::cards::v11_k1::Z_THEIRARS => self.p[th].arsenal, // v1.1 K1
+            crate::cards::v11_k2::Z_OPT => o.idx, // v1.1 K2: OPT で見ているカード（ID そのもの）
+            Z_MYARS => self.p[me].arsenal,
             _ => 0,
         }
     }
@@ -266,6 +301,9 @@ impl Game {
                 }
             }
         }
+        if cards::v11_k4::chain_equip_playable(self, p, phase) {
+            return true; // v1.1 K4: 連鎖上の Balance of Justice
+        }
         let mut out = ActionList::default();
         self.gen_moves(p, phase, &mut out, false);
         !out.is_empty()
@@ -334,16 +372,22 @@ impl Game {
     pub fn apply(&mut self, a: Action) {
         let p = self.current;
         let pl = p as usize;
-        let arg = a.arg();
+        let arg = a.arg() as u8;
         match a.kind() {
             A_PASS => self.pass_input(),
             A_HAND => {
                 let Some(i) = self.p[pl].hand.find(arg) else { return };
                 self.p[pl].hand.remove(i);
                 if self.phase == PH_P {
+                    self.kn_hand_public(p, arg);
                     self.pitch_card(arg);
                 } else {
+                    let pend = self.pending_naa[pl];
                     self.play_card(arg, F_HAND, i as u8);
+                    // 解決ステップ中のアクションは手札に戻る（StorePendingNAA）。そのときは公開されていない
+                    if !(self.pending_naa[pl] == arg && pend != arg) {
+                        self.kn_hand_public(p, arg);
+                    }
                 }
             }
             A_EQUIP => {
@@ -358,6 +402,7 @@ impl Game {
                 let Some(i) = self.p[pl].items.find(arg) else { return };
                 self.play_card(arg, F_PLAY, i as u8);
             }
+            A_ALLY if cards::v11_k3::is_ally_slot_prompt(self) => self.continue_dq(Lr::Mz(Z_MYALLY, arg)), // v1.1 K3
             A_ALLY => {
                 let i = arg as usize;
                 self.p[pl].allies[i].status = 1;
@@ -373,6 +418,10 @@ impl Game {
                 self.p[pl].arsenal = 0;
                 self.p[pl].arsenal_up = false;
                 self.play_card(c, F_ARS, 0);
+                // 解決ステップ中のアクションはアーセナルに戻る（公開されていない）
+                if self.p[pl].arsenal != c {
+                    self.kn_hand_public(p, c);
+                }
             }
             A_TO_ARS => {
                 let Some(i) = self.p[pl].hand.find(arg) else { return };
@@ -389,11 +438,10 @@ impl Game {
             A_YES => self.continue_dq(Lr::Yes),
             A_NO => self.continue_dq(Lr::No),
             A_CHOOSE => {
-                let zone = arg >> 5;
-                let card = arg & 31;
+                let (zone, card) = (a.zone(), a.card());
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
-                    if o.zone == zone && (self.opt_card(o) & 31) == card {
+                    if o.zone == zone && self.opt_action_card(o) == card {
                         self.continue_dq(Lr::Mz(o.zone, o.idx));
                         return;
                     }
@@ -408,6 +456,7 @@ impl Game {
             }
             A_BUTTON => self.continue_dq(Lr::Num(arg as i16)),
             A_ORDER => self.continue_dq(Lr::Num(arg as i16)),
+            A_OPT => self.continue_dq(Lr::Num(arg as i16)), // v1.1 K2
             A_EFFECT => {
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
@@ -451,6 +500,7 @@ impl Game {
                     if let Some(c) = self.forced_pitch() {
                         let pl = self.current as usize;
                         self.p[pl].hand.remove(0);
+                        self.kn_hand_public(pl as u8, c);
                         changed = true;
                         self.pitch_card(c);
                     }
@@ -509,6 +559,9 @@ impl Game {
                         if cards::hand_playable(self, self.main, c, PH_M, true, F_HAND, true) {
                             self.p[m].hand.remove(hi);
                             self.play_card(c, F_HAND, hi as u8);
+                            if self.pending_naa[m] != c {
+                                self.kn_hand_public(m as u8, c);
+                            }
                             changed = true;
                         }
                     }
@@ -534,7 +587,7 @@ impl Game {
                 let me = &self.p[self.current as usize];
                 let a = me.allies[first.idx as usize];
                 let b = me.allies[o.idx as usize];
-                if a.card != b.card || a.life != b.life || a.status != b.status || a.tapped != b.tapped {
+                if a.card != b.card || a.life != b.life || a.status != b.status || a.tapped != b.tapped || a.power != b.power {
                     return false;
                 }
             } else if self.opt_card(o) != self.opt_card(first) {

@@ -37,17 +37,58 @@ def env_class(kind: str):
     return getattr(g, ENV_KINDS[kind])
 
 
-def make_env(kind: str, n_envs: int, n_threads: int = 1, seed: int = 0, decks=None, max_decisions=None):
-    """decks（デッキ JSON のパス 1 つか [席0, 席1]）と max_decisions は gravy だけ（None なら既定）。"""
+def make_env(kind: str, n_envs: int, n_threads: int = 1, seed: int = 0, decks=None, max_decisions=None,
+             max_rounds=None, life_win=None):
+    """decks（デッキ JSON のパス 1 つか [席0, 席1]）と max_decisions は gravy だけ（None なら既定）。
+    max_rounds（ラウンドの上限。両者がその回数のターンを終えたら打ち切り）と life_win（打ち切りの局をライフの多い席の
+    勝ちにする。既定は引き分け）も gravy だけ。"""
     kw = {}
     if kind in CONFIGURABLE:
         if decks:
             kw["decks"] = list(decks) if not isinstance(decks, str) else decks
         if max_decisions:
             kw["max_decisions"] = int(max_decisions)
-    elif decks or max_decisions:
-        raise ValueError(f"環境 {kind!r} は decks / max_decisions を取らない")
+        if max_rounds:
+            kw["max_rounds"] = int(max_rounds)
+        if life_win:
+            kw["life_win"] = True
+    elif decks or max_decisions or max_rounds or life_win:
+        raise ValueError(f"環境 {kind!r} は decks / max_decisions / max_rounds / life_win を取らない")
     return env_class(kind)(n_envs, n_threads, seed, **kw)
+
+
+def cap_kwargs(args) -> dict:
+    """argparse の結果から打ち切りの取り決め（make_env の引数）を取り出す。無い属性は既定。"""
+    return dict(max_decisions=getattr(args, "max_decisions", None), max_rounds=getattr(args, "max_rounds", None) or 0,
+                life_win=(getattr(args, "cap_win", None) or "draw") == "life")
+
+
+def cap_spec(ck_args: dict | None = None, max_decisions=None, max_rounds=None, cap_win=None) -> dict:
+    """評価・探索・表示で使う打ち切りの取り決め {max_decisions, max_rounds, life_win}。
+    チェックポイントの学習の取り決め（args）を既定にして、引数で明示した分（None でない）で上書きする。
+    学習と違う取り決めで評価すると、学習した方策の前提（上限で誰が勝つか）とずれるので、既定を学習に合わせる。"""
+    a = ck_args or {}
+    md = max_decisions if max_decisions is not None else a.get("max_decisions")
+    mr = max_rounds if max_rounds is not None else a.get("max_rounds")
+    cw = cap_win if cap_win is not None else a.get("cap_win")
+    return dict(max_decisions=int(md) if md else None, max_rounds=int(mr or 0), life_win=(cw or "draw") == "life")
+
+
+def cap_env_kwargs(spec) -> dict:
+    """make_env に渡す打ち切りの引数。spec は None・判断の数の上限（int）・cap_spec の dict のどれか。"""
+    if spec is None:
+        return {}
+    if isinstance(spec, dict):
+        return dict(max_decisions=spec.get("max_decisions"), max_rounds=int(spec.get("max_rounds") or 0), life_win=bool(spec.get("life_win")))
+    return dict(max_decisions=int(spec))
+
+
+def add_cap_args(ap):
+    """打ち切りの取り決めの引数（学習・評価・表示で同じ名前）。"""
+    ap.add_argument("--max-rounds", type=int, default=None,
+                    help="ラウンドの上限（gravy。無し・0 = 上限なし）。両者がこの回数のターンを終えたら打ち切る")
+    ap.add_argument("--cap-win", choices=["draw", "life"], default=None,
+                    help="打ち切りの局の結果（gravy）: draw = 引き分け（既定）、life = ライフの多い席の勝ち（同じなら引き分け）")
 
 
 def obs_scale_vector(kind: str, default: float = 0.125):
@@ -76,3 +117,27 @@ def obs_names(kind: str):
 def dims(kind: str):
     c = env_class(kind)
     return c.OBS_DIM, c.COBS_DIM, c.N_ACTIONS
+
+
+def action_table(kind: str):
+    """行動番号ごとの (種類, ゾーン, カード ID, その他の引数) の int32 の表 (N_ACTIONS, 4)。方策の共有の頭（--head shared）が使う
+    （頭が見るのは最初の 3 列）。gravy はエンジンの `types::action_table()` そのもの（`gravy_py.action_table()`）。
+    カードに結び付かない行動のカード ID・A_CHOOSE 以外のゾーン・引数の無い行動のその他は −1。
+    おもちゃは 攻撃 t（種類 1、札 t+1）・防御 u（種類 2、札 u+1）・パス（種類 0）で作る（toy_big の増えた行動は種類 99）。"""
+    import numpy as np
+
+    g = _import_gravy_py()
+    if kind == "gravy":
+        t = np.asarray(g.action_table(), dtype=np.int32)
+    else:
+        n = env_class(kind).N_ACTIONS
+        k = 6  # pyenv/src/toy.rs の K
+        t = np.full((n, 4), -1, np.int32)
+        t[:, 0] = 99
+        for i in range(k):
+            t[i] = (1, -1, i + 1, -1)
+            t[k + i] = (2, -1, i + 1, -1)
+        t[2 * k] = (0, -1, -1, -1)
+    if t.shape != (dims(kind)[2], 4):
+        raise ValueError(f"action_table の形 {t.shape} が (N_ACTIONS, 4) と合わない")
+    return t

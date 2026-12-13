@@ -12,7 +12,8 @@ import random
 
 
 def load_deck(path):
-    d = json.load(open(path))
+    """デッキ JSON のパスか、読み込み済みの辞書（record.py の入れ替えデッキ）から、(辞書, カードの列) を返す。"""
+    d = path if isinstance(path, dict) else json.load(open(path))
     cards = []
     for c, n in d["deck"].items():
         cards += [c] * n

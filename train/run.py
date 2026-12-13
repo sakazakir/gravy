@@ -21,7 +21,7 @@ import warnings
 import numpy as np
 import torch
 
-from .envs import dims, make_env, obs_scale_vector
+from .envs import action_table, add_cap_args, cap_kwargs, dims, make_env, obs_scale_vector
 from .evaluate import RANDOM, play_match
 from .league import League
 from .model import Agent, net_from_config
@@ -33,7 +33,31 @@ def build_parser():
     ap.add_argument("--env", default="toy")
     ap.add_argument("--decks", nargs="+", default=None, help="gravy: デッキ JSON のパス（1 つなら両席、2 つなら席 0・席 1）")
     ap.add_argument("--max-decisions", type=int, default=None,
-                    help="gravy: 1 局の判断の数の上限（超えたら引き分けで打ち切り。既定 2000）")
+                    help="gravy: 1 局の判断の数の上限（超えたら打ち切り。既定 2000）")
+    add_cap_args(ap)
+    ap.add_argument("--fresh-env", action="store_true",
+                    help="--resume のとき、チェックポイントの対局の途中の状態を戻さず、全局を最初から始める"
+                         "（打ち切りの取り決めやエンジンを変えて続きを回すとき。状態のバイト列は版が違うと読めない）")
+    # 学習用デッキの分布（gravy。train/deck_dist.py）
+    ap.add_argument("--deck-pool", default=None, help="gravy: 基本のリストのディレクトリ（か 1 ファイル）。自分側はここから入れ替える")
+    ap.add_argument("--opp-pool", default=None, help="gravy: 相手のリストのディレクトリ（か 1 ファイル）。そのまま・等確率で使う")
+    ap.add_argument("--opps-meta", default=None,
+                    help="gravy: 相手のリストのメタファイル（例 data/decks_meta/mirror_1207.json）。--opps-split の側を重みつきで相手に使う"
+                         "（--opp-pool と同時には使えない）")
+    ap.add_argument("--opps-split", choices=["train", "all"], default="train",
+                    help="--opps-meta のどの側を使うか。学習は train だけ（holdout は最終確認用なので選べない。all は holdout も混ぜる）")
+    ap.add_argument("--swap-max", type=int, default=3, help="自分側の入れ替えの最大枚数（0..この値を一様に）")
+    ap.add_argument("--gear-swap", type=float, default=0.1, help="自分側の装備を 1 部位入れ替える確率")
+    ap.add_argument("--deck-variants", type=int, default=64, help="作り直しごとの自分側の変種の数")
+    ap.add_argument("--opp-frac", type=float, default=None,
+                    help="--deck-seats mixed のときの相手のリストの重みの合計（既定 0.5。相手のリストが無ければ 0）")
+    ap.add_argument("--deck-seats", choices=["split", "mixed"], default="split",
+                    help="split: 席 0 = 自分側の変種、席 1 = 相手のリスト（どの局も 探す側 対 人間のリスト。既定）。"
+                         "mixed: 両席が同じ混合から引く（古い作り）")
+    ap.add_argument("--bases-from-opps", action="store_true",
+                    help="相手のリスト（--opps-meta の train の側）を自分側の基本のリストにも足す（探索の出発点になるリストの近傍も学習する）")
+    ap.add_argument("--swap-pool", default=None, help="入れ替え候補のプールのファイル（既定はカード表の実装済みのメイン全部）")
+    ap.add_argument("--deck-every", type=int, default=1, help="この反復ごとに分布を作り直す")
     ap.add_argument("--envs", type=int, default=4096)
     ap.add_argument("--threads", type=int, default=2, help="VecEnv のスレッド数")
     ap.add_argument("--torch-threads", type=int, default=0, help="0 なら torch の既定")
@@ -46,6 +70,9 @@ def build_parser():
     ap.add_argument("--v-width", type=int, default=None)
     ap.add_argument("--v-depth", type=int, default=None)
     ap.add_argument("--obs-scale", type=float, default=0.125, help="観測の係数（区間の表が無い環境だけ。gravy は 1/最大値の目安）")
+    ap.add_argument("--head", choices=["linear", "shared"], default="linear",
+                    help="方策の頭: linear（Linear(width, N_ACTIONS)）か shared（種類ごとのベクトル · カードの埋め込み）")
+    ap.add_argument("--card-dim", type=int, default=32, help="--head shared のカードの埋め込みの次元")
     ap.add_argument("--amp", action="store_true")
     ap.add_argument("--compile", action="store_true")
     # PPO
@@ -69,6 +96,13 @@ def build_parser():
     ap.add_argument("--eval-envs", type=int, default=1024)
     ap.add_argument("--ckpt-every", type=int, default=10)
     ap.add_argument("--keep", type=int, default=5, help="残すチェックポイントの数（0 で全部）")
+    ap.add_argument("--ckpt-no-league", action="store_true",
+                    help="チェックポイントに league の相手（過去の重み）を入れない（1 個が小さくなる。再開すると league は空から溜め直す）")
+    ap.add_argument("--max-hours", type=float, default=0.0,
+                    help="この実行の実時間がこの時間を超えたら、その反復で保存して終わる（0 で無し。--iters より先に来た方で止まる）")
+    ap.add_argument("--keep-age", type=float, default=300.0,
+                    help="書いてからこの秒数たっていないチェックポイントは --keep を超えても消さない（Vast の退避 sync.py は 60 秒ごと。"
+                         "その 5 倍の余裕）")
     ap.add_argument("--out", default="runs/default")
     ap.add_argument("--resume", nargs="?", const="latest", default=None,
                     help="チェックポイントのパス。値なしなら --out の最新")
@@ -119,7 +153,7 @@ class Timer:
         return _C()
 
 
-def save_ckpt(path, it, agent, opt, env, league, args, net_config):
+def save_ckpt(path, it, agent, opt, env, league, args, net_config, deck_dist=None):
     ck = {
         "iter": it,
         "model": agent.net.state_dict(),
@@ -127,22 +161,42 @@ def save_ckpt(path, it, agent, opt, env, league, args, net_config):
         "net_config": net_config,
         "args": vars(args),
         "env_state": bytes(env.get_state()),
-        "league": league.state_dict(),
+        "league": None if getattr(args, "ckpt_no_league", False) else league.state_dict(),
         "rng_torch": torch.get_rng_state(),
         "rng_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
         "rng_np": np.random.get_state(),
         "rng_py": random.getstate(),
+        "deck_dist": deck_dist,  # 学習用デッキの分布の設定（デッキの中身ごと）。無ければ None
     }
     tmp = path + ".tmp"
     torch.save(ck, tmp)
     os.replace(tmp, path)
 
 
-def prune(out, keep):
+def check_compat(saved: dict, now: dict):
+    """チェックポイントのネットの設定が今のエンジンと合うか。観測の版・観測の次元・critic の次元・行動数のどれかが違えば
+    はっきりしたエラーで止める（違う形の重みを黙って読まない。行動数はカードの実装で種類が増えると変わる）。"""
+    bad = []
+    for k, name in (("obs_version", "観測の版"), ("obs_dim", "観測の次元"), ("cobs_dim", "critic の追加の次元"), ("n_actions", "行動数")):
+        if saved.get(k) != now.get(k):
+            bad.append(f"{name}（{k}）: チェックポイント {saved.get(k)} / 今のエンジン {now.get(k)}")
+    if bad:
+        raise ValueError("チェックポイントが今のエンジンと合わない（新しく学習し直す）: " + "; ".join(bad))
+
+
+def prune(out, keep, keep_age: float = 0.0, now: float | None = None):
+    """新しい keep 個を残して古いチェックポイントを消す。ただし書いてから keep_age 秒たっていないものは消さない
+    （台の外への退避 scripts/vast/sync.py は CKPT_SEC=60 秒ごとなので、それより速く消すと取りこぼす）。"""
     if keep <= 0:
         return
+    now = time.time() if now is None else now
     for p in sorted(glob.glob(os.path.join(out, "ckpt_*.pt")))[:-keep]:
-        os.remove(p)
+        try:
+            if now - os.path.getmtime(p) < keep_age:
+                continue
+            os.remove(p)
+        except OSError:
+            pass
 
 
 def train(args) -> dict:
@@ -159,11 +213,17 @@ def train(args) -> dict:
             raise FileNotFoundError(f"{args.out} にチェックポイントが無い")
         ck = torch.load(path, map_location="cpu", weights_only=False)
         # 形に関わる設定はチェックポイントのものを使う（反復の上限・出力先・表示などは今の引数）
-        keep_now = {"iters", "out", "resume", "quiet", "eval_every", "ckpt_every", "keep", "warn_gap", "device",
-                    "torch_threads", "threads", "eval_envs"}  # threads は結果に影響しない（局ごとの種で決まる）
+        # threads は結果に影響しない（局ごとの種で決まる）。max_hours・fresh_env は「今回の実行の」設定。
+        keep_now = {"iters", "out", "resume", "quiet", "eval_every", "ckpt_every", "keep", "keep_age", "warn_gap", "device",
+                    "torch_threads", "threads", "eval_envs", "max_hours", "fresh_env"}
+        # 打ち切りの取り決めは、続きを回すときに引数で明示すればそれを使い、無ければチェックポイントのもの
+        explicit = {"max_decisions", "max_rounds", "cap_win"}
         for k, v in ck["args"].items():
-            if k not in keep_now and hasattr(args, k):
-                setattr(args, k, v)
+            if k in keep_now or not hasattr(args, k) or (k in explicit and getattr(args, k) is not None):
+                continue
+            if k == "ckpt_no_league" and getattr(args, k):
+                continue  # 保存のしかたの設定: 再開時に付けたらそれを使う（付けなければチェックポイントの値を引き継ぐ）
+            setattr(args, k, v)
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
@@ -172,32 +232,71 @@ def train(args) -> dict:
     obs_dim, cobs_dim, n_actions = dims(args.env)
     net_config = dict(obs_dim=obs_dim, cobs_dim=cobs_dim, n_actions=n_actions, width=args.width, depth=args.depth,
                       v_width=args.v_width, v_depth=args.v_depth, obs_scale=args.obs_scale,
-                      scale=obs_scale_vector(args.env), obs_version=obs_version(args.env))
+                      scale=obs_scale_vector(args.env), obs_version=obs_version(args.env), head=args.head,
+                      action_table=action_table(args.env).tolist() if args.head == "shared" else None, card_dim=args.card_dim)
     if ck:
-        if ck["net_config"].get("obs_version") != net_config["obs_version"] or ck["net_config"]["obs_dim"] != obs_dim:
-            raise ValueError(f"観測の版が違う: チェックポイント {ck['net_config'].get('obs_version')} / 今 {net_config['obs_version']}")
+        check_compat(ck["net_config"], net_config)
         net_config = ck["net_config"]
     net = net_from_config(net_config)
     agent = Agent(net, dev, amp=args.amp, compile=args.compile)
     cfg = ppo_config(args)
     opt = make_optimizer(agent, cfg)
-    env = make_env(args.env, args.envs, args.threads, args.seed, args.decks, args.max_decisions)
+    # --fresh-env で全局を最初から始めるときは、局の種に開始の反復を混ぜる（反復 1 と同じ配牌の列を繰り返さない）
+    env_seed = args.seed + (int(ck.get("iter", 0)) if (ck and args.fresh_env) else 0)
+    env = make_env(args.env, args.envs, args.threads, env_seed, args.decks, **cap_kwargs(args))
+    dist = None
+    if ck is not None and ck.get("deck_dist") is not None:
+        from .deck_dist import DeckDistribution
+
+        dist = DeckDistribution.from_config(ck["deck_dist"])  # デッキの中身はチェックポイントのもの
+    elif args.deck_pool or args.opp_pool or getattr(args, "opps_meta", None):
+        if args.env != "gravy":
+            raise ValueError("--deck-pool / --opp-pool / --opps-meta は gravy だけ")
+        if args.opp_pool and args.opps_meta:
+            raise ValueError("--opp-pool と --opps-meta は同時に使えない")
+        from .deck_dist import DeckDistribution, load_dir, load_opps_meta
+        from .decks import key as D_key
+
+        bases = load_dir(args.deck_pool) if args.deck_pool else load_dir(args.decks[0] if args.decks else
+                                                                         os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "decks", "gravy_best_1207.json"))
+        opp_w = None
+        if args.opps_meta:
+            if args.opps_split == "holdout":
+                raise ValueError("学習に holdout は使わない（最終確認用）")
+            opps, opp_w = load_opps_meta(args.opps_meta, args.opps_split)
+        else:
+            opps = load_dir(args.opp_pool) if args.opp_pool else []
+        if args.bases_from_opps:
+            have = {D_key(b) for b in bases}
+            bases = bases + [o for o in opps if D_key(o) not in have]
+        dist = DeckDistribution(bases, opps, args.swap_max, args.gear_swap, args.deck_variants, args.opp_frac,
+                                args.swap_pool, args.seed, opp_weights=opp_w, seats=args.deck_seats)
     league = League(args.envs, args.league_frac, net_config, dev, args.league_size, args.snapshot_every, args.seed, args.amp)
     start = 1
     if ck:
         agent.net.load_state_dict(ck["model"])
         opt.load_state_dict(ck["opt"])
-        env.set_state(ck["env_state"])
-        league.load_state_dict(ck["league"])
+        if not args.fresh_env:
+            env.set_state(ck["env_state"])
+        if ck.get("league") is not None:  # --ckpt-no-league で保存したものは空から溜め直す
+            league.load_state_dict(ck["league"])
         torch.set_rng_state(ck["rng_torch"])
         if ck["rng_cuda"] is not None and torch.cuda.is_available():
             torch.cuda.set_rng_state_all(ck["rng_cuda"])
         np.random.set_state(ck["rng_np"])
         random.setstate(ck["rng_py"])
         start = ck["iter"] + 1
+    if dist is not None:
+        every = max(args.deck_every, 1)
+        n_pool = dist.apply(env, start - ((start - 1) % every))
+        if not ck or args.fresh_env:
+            env.reset()  # 最初の局から分布のデッキで
+        if not args.quiet:
+            print(f"学習用デッキの分布（席 {dist.seats}）: 基本 {len(dist.bases)}・相手 {len(dist.opps)}（mixed の重み {dist.opp_frac}）・"
+                  f"変種 {dist.n_variants}（入れ替え 0..{dist.swap_max}、装備 {dist.gear_swap}）→ 集合 {n_pool} 個", file=sys.stderr)
     buf = RolloutBuffer(cfg.n_steps, args.envs, obs_dim, cobs_dim, n_actions, dev)
     col = Collector(env, agent, buf, league)
-    eval_env = (make_env(args.env, args.eval_envs, args.threads, args.seed + 999_983, args.decks, args.max_decisions)
+    eval_env = (make_env(args.env, args.eval_envs, args.threads, args.seed + 999_983, args.decks, **cap_kwargs(args))
                 if args.eval_every > 0 else None)
     log_path = os.path.join(args.out, "log.jsonl")
     if not ck and os.path.exists(log_path):
@@ -222,6 +321,9 @@ def train(args) -> dict:
         w0 = time.perf_counter()
         with tm("league"):
             opp = league.pick_opponent()
+        if dist is not None and it > start and (it - 1) % max(args.deck_every, 1) == 0:
+            with tm("decks"):
+                dist.apply(env, it)
         agent.net.eval()
         with tm("rollout"):
             cst = col.collect()
@@ -257,6 +359,7 @@ def train(args) -> dict:
             "t_update": parts.get("update", 0.0),
             "t_eval": parts.get("eval", 0.0),
             "t_league": parts.get("league", 0.0),
+            "t_decks": parts.get("decks", 0.0),
             "steps": cst["steps"],
             "steps_per_s": cst["steps"] / wall,
             "rollout_steps_per_s": cst["steps"] / max(cst["t_env"] + cst["t_inf"], 1e-9),
@@ -272,21 +375,25 @@ def train(args) -> dict:
             "league_score": (cst["league_score"] / cst["league_games"]) if cst["league_games"] else None,
             **ust,
         }
+        if dist is not None:
+            rec.update(dist.stats(cst["deck_id"], cst["deck_res"]))
         if ev is not None:
             rec.update(eval_random_score=ev["score"], eval_random_ci95=list(ev["ci95"]), eval_games=ev["games"],
                        eval_avg_len=ev["avg_len"], eval_draws=ev["draws"])
         # 保存（計る）
         t_ck = 0.0
-        if args.ckpt_every > 0 and (it % args.ckpt_every == 0 or it == args.iters):
+        stop_now = args.max_hours > 0 and (time.perf_counter() - run_t0) >= args.max_hours * 3600
+        if args.ckpt_every > 0 and (it % args.ckpt_every == 0 or it == args.iters or stop_now):
             c0 = time.perf_counter()
-            save_ckpt(os.path.join(args.out, f"ckpt_{it:06d}.pt"), it, agent, opt, env, league, args, net_config)
-            prune(args.out, args.keep)
+            save_ckpt(os.path.join(args.out, f"ckpt_{it:06d}.pt"), it, agent, opt, env, league, args, net_config,
+                      dist.config() if dist is not None else None)
+            prune(args.out, args.keep, args.keep_age)
             t_ck = time.perf_counter() - c0
         rec["t_ckpt"] = t_ck
         wall_all = time.perf_counter() - w0
         rec["wall"] = wall_all
         measured = sum(rec[k] for k in ("t_env", "t_infer", "t_rollout_other", "t_value", "t_gae", "t_update", "t_eval",
-                                          "t_league", "t_ckpt"))
+                                          "t_league", "t_decks", "t_ckpt"))
         rec["t_unaccounted"] = wall_all - measured
         if rec["t_unaccounted"] > max(args.warn_gap * wall_all, 0.05):
             warnings.warn(f"反復 {it}: 内訳の合計 {measured:.3f}s と実時間 {wall_all:.3f}s がずれている")
@@ -300,6 +407,10 @@ def train(args) -> dict:
             print(f"it {it} {rec['steps_per_s']:,.0f} 手/s (env {rec['t_env']:.2f}s 推論 {rec['t_infer']:.2f}s "
                   f"更新 {rec['t_update']:.2f}s) ent={ust['entropy']:.3f} kl={ust['kl']:.4f} games={cst['games']}{el}{ls}{evs}",
                   file=sys.stderr)
+        if stop_now:
+            if not args.quiet:
+                print(f"--max-hours {args.max_hours} に達したので反復 {it} で終わる", file=sys.stderr)
+            break
     # 反復ごとの実時間の合計と、全体の実時間の突き合わせ
     elapsed = time.perf_counter() - run_t0
     if sum_walls > 0 and abs(elapsed - sum_walls) > max(args.warn_gap * elapsed, 0.5):

@@ -23,6 +23,10 @@ fn brief(g: &Game) -> String {
 }
 
 fn main() {
+    // 開発用: GRAVY_ALLOW_UNIMPL=1 なら、未実装の印のカードを含むデッキも受け付ける（config.rs）
+    if gravy_engine::config::allow_unimplemented_from_env() {
+        eprintln!("注意: GRAVY_ALLOW_UNIMPL=1（未実装の印のカードも受け付ける。開発用）");
+    }
     let args: Vec<String> = std::env::args().collect();
     let (cfg, seed, rest) = if args[1] == "--scenario" {
         let s = std::fs::read_to_string(&args[2]).unwrap();

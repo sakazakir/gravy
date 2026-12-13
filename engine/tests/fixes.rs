@@ -100,7 +100,7 @@ fn blood_in_the_water_deck_destroy_no_back_alley_trigger() {
     act(&mut g, hand(BLOOD_IN_THE_WATER_RED));
     pay(&mut g);
     pass_until(&mut g, PH_MAYCHOOSEMZ, 1);
-    act(&mut g, Action::new(A_CHOOSE, Z_MYDECK << 5 | BACK_ALLEY_BREAKLINE_BLUE));
+    act(&mut g, Action::choose(Z_MYDECK, 0));
     assert_eq!(g.p[1].grave.as_slice().last().map(|&c| c & 0x7f), Some(BACK_ALLEY_BREAKLINE_BLUE));
     assert!(!g.layers().iter().any(|l| l.card == BACK_ALLEY_BREAKLINE_BLUE), "誘発が積まれた");
 }
@@ -569,9 +569,37 @@ fn fearless_block_with_missing_target_goes_to_turn_players_graveyard_unless_atta
     }
 }
 
-/// 相手の Ally が 16 体だと攻撃対象の行動番号（A_TARGET、1+スロットの下 4 ビット）がヒーローと重なるので、
-/// Ally のカードが 15 枚を超えるデッキと、場の Ally が 15 体を超えるシナリオは設定の時点でエラーにする（PR #1 レビュー 重大3）。
-/// 溢れ（17 体目）は release でも Game::overflowed で分かる。
+/// Fearless Confrontation の Attack の名前は CanAttack と同じ条件で、層の数に RESOLUTIONSTEP の層を数えない
+/// （CardDictionary.php:1362-1364・1545-1549、CanAttack :1605-1609）。go again の攻撃が解決した後の解決ステップ（M、AP 1、
+/// チェインのリンクは過去のリンクへ移って空）で手札から出すと Ability と Attack の両方のボタンが出る。trace v11b g5232 #146。
+#[test]
+fn fearless_in_resolution_step_offers_ability_and_attack() {
+    let mut g = setup(&[GOLDEN_TIPPLE_BLUE, TIP_THE_BARKEEP_BLUE, FEARLESS_CONFRONTATION_BLUE, TIP_THE_BARKEEP_BLUE], &[], &[], &[]);
+    act(&mut g, hand(GOLDEN_TIPPLE_BLUE));
+    pay(&mut g);
+    for _ in 0..50 {
+        if g.phase == PH_M && g.current == 0 && g.is_resolution_step() {
+            break;
+        }
+        let l = legal(&g);
+        let a = if l.contains(&PASS) { PASS } else { l[0] };
+        g.step(a);
+    }
+    assert!(g.phase == PH_M && g.current == 0 && g.is_resolution_step(), "解決ステップに届かない（{} p{}）", phase_name(g.phase), g.current + 1);
+    assert_eq!((g.ap, g.n_chain), (1, 0), "go again で AP 1、今のリンクは空");
+    assert!(g.p[0].hand.as_slice().contains(&FEARLESS_CONFRONTATION_BLUE));
+    act(&mut g, hand(FEARLESS_CONFRONTATION_BLUE));
+    assert_eq!(g.phase, PH_BUTTON);
+    let l = legal(&g);
+    assert!(l.contains(&Action::new(A_BUTTON, BTN_INSTANT)) && l.contains(&Action::new(A_BUTTON, BTN_ATTACK)), "Ability と Attack の両方");
+    act(&mut g, Action::new(A_BUTTON, BTN_ATTACK));
+    assert!(!g.p[0].grave.as_slice().contains(&FEARLESS_CONFRONTATION_BLUE), "攻撃として出したので捨てられない");
+}
+
+/// Ally のカード（場・手札・デッキ・墓地・アーセナルの合計）が MAX_ALLY を超えるデッキ・シナリオは設定の時点でエラーにする
+/// （PR #1 レビュー 重大3。v1 は 1+スロットの下 4 ビットで 16 体目がヒーローと重なったので 15 枚までだった。v1.1 は A_TARGET の
+/// 区間が 32・MAX_ALLY が 24 で、全部が場に出ても攻撃対象の行動番号は重ならない）。溢れ（MAX_ALLY+1 体目）は release でも
+/// Game::overflowed で分かる。
 #[test]
 fn too_many_allies_are_rejected_and_overflow_is_flagged() {
     let deck = |n: usize| {
@@ -580,26 +608,52 @@ fn too_many_allies_are_rejected_and_overflow_is_flagged() {
             40 - n
         )
     };
-    assert!(Config::from_deck_json(&deck(15), 1).is_ok());
-    assert!(Config::from_deck_json(&deck(16), 1).is_err());
+    assert!(Config::from_deck_json(&deck(MAX_ALLY), 1).is_ok());
+    assert!(Config::from_deck_json(&deck(MAX_ALLY + 1), 1).is_err());
     let side = |n: usize| {
         let a = vec![r#""riggermortis_yellow""#; n].join(",");
         format!(r#"{{"hero":"gravy_bones_shipwrecked_looter","equip":["carrion_crown"],"hand":[],"deck":["avast_ye_blue"],"allies":[{a}]}}"#)
     };
     let sc = |n: usize| format!(r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#, side(0), side(n));
-    assert!(Config::from_scenario_json(&sc(15)).is_ok());
-    assert!(Config::from_scenario_json(&sc(16)).is_err());
-    let mut g = Game::new(&Config::from_scenario_json(&sc(15)).unwrap(), 1);
+    assert!(Config::from_scenario_json(&sc(MAX_ALLY)).is_ok());
+    assert!(Config::from_scenario_json(&sc(MAX_ALLY + 1)).is_err());
+    let mut g = Game::new(&Config::from_scenario_json(&sc(MAX_ALLY - 1)).unwrap(), 1);
     assert!(!g.overflowed());
+    // 攻撃対象の行動番号はヒーロー（0）とも互いにも重ならない
+    assert!(Action::new(A_TARGET, MAX_ALLY as u8).index() < ACTION_START[A_TARGET as usize + 1]);
+    assert_ne!(Action::new(A_TARGET, MAX_ALLY as u8).index(), Action::new(A_TARGET, 0).index());
     for _ in 0..2 {
         let a = g.p[1].allies[0];
         g.p[1].add_ally(a);
     }
     assert_eq!(g.p[1].n_allies as usize, MAX_ALLY);
-    assert!(g.overflowed(), "17 体目は捨てられ、印が残る");
+    assert!(g.overflowed(), "MAX_ALLY+1 体目は捨てられ、印が残る");
     let mut h = Game::new(&Config::from_scenario_json(&sc(0)).unwrap(), 1);
     for _ in 0..MAX_HAND + 1 {
         h.p[0].hand.push(AVAST_YE_BLUE);
     }
     assert!(h.overflowed(), "ゾーンの溢れも印が残る");
+}
+
+/// Ally へのダメージを Sawbones の効果で防ぐとき、Talishar は今ターンの効果の並びを後ろから走査して消す
+/// （AllyAbilities.php AllyDamagePrevention）。前から消すと残る効果の中身は同じでも並び順が変わり、後でヒーローが
+/// ダメージを受けたときの「どの軽減を使うか」の選択肢の番号（CURRENTTURNEFFECTS-i）がずれる（policy fuzz g7247 #413、g7638 #341）。
+#[test]
+fn ally_damage_prevention_consumes_last_sawbones_effect() {
+    let mut g = setup(&[], &[], &[], &[]);
+    let card = SAWBONES_DOCK_HAND_YELLOW;
+    g.p[1].add_ally(Ally { card, status: 2, life: ci(card).ally_health, tapped: false, uid: 900, power: 0 });
+    g.add_effect(E_SAWBONES, 1, 0);
+    g.add_effect(E_ANKA, 0, 0);
+    g.add_effect(E_SAWBONES, 1, 0);
+    g.add_effect(E_SAWBONES, 1, 0);
+    g.add_effect(E_SAWBONES, 0, 0); // 相手の効果は使わない
+    let i = g.p[1].n_allies as usize - 1;
+    assert_eq!(gravy_engine::cards::ally_damage_prevention(&mut g, 1, i, 1), 0);
+    let ids: Vec<(u8, u8)> = g.eff[..g.n_eff as usize].iter().map(|e| (e.id, e.player)).collect();
+    assert_eq!(ids, vec![(E_SAWBONES, 1), (E_ANKA, 0), (E_SAWBONES, 1), (E_SAWBONES, 0)]);
+    // 2 点なら後ろから 2 つ。足りなければ残りのダメージが返る
+    assert_eq!(gravy_engine::cards::ally_damage_prevention(&mut g, 1, i, 3), 1);
+    let ids: Vec<(u8, u8)> = g.eff[..g.n_eff as usize].iter().map(|e| (e.id, e.player)).collect();
+    assert_eq!(ids, vec![(E_ANKA, 0), (E_SAWBONES, 0)]);
 }

@@ -4,16 +4,17 @@
 use crate::cards_gen::*;
 use crate::types::*;
 
+// ゾーンの上限は v1.1（70 種類のプール、60〜80 枚のデッキ。CC はデッキ 60 枚以上・装備込み 80 枚以下）で足りる大きさ。
 pub const MAX_HAND: usize = 24;
-pub const MAX_DECK: usize = 64;
-pub const MAX_GRAVE: usize = 72;
-pub const MAX_ALLY: usize = 16; // デッキの Ally は 15 枚
+pub const MAX_DECK: usize = 80; // 開始時のデッキ（手札 4 枚を引いた後）は最大 76 枚
+pub const MAX_GRAVE: usize = 96; // 自分のデッキ全部＋対象の無いブロックの重複（card_adj）
+pub const MAX_ALLY: usize = 24; // v1.1 K3: 16 → 24（Ally を 16 枚以上入れたデッキが探索で出る）。行動番号の A_ALLY・A_TARGET の区間は 32
 pub const MAX_LAYERS: usize = 16;
 pub const MAX_DQ: usize = 48;
 pub const MAX_EFF: usize = 24;
 pub const MAX_CHAIN: usize = 12;
 pub const MAX_PAST: usize = 40;
-pub const MAX_OPTS: usize = 160; // 両方の墓地（各 MAX_GRAVE）を並べても溢れない大きさ
+pub const MAX_OPTS: usize = 2 * MAX_GRAVE; // 両方の墓地（各 MAX_GRAVE）を並べても溢れない大きさ
 
 /// 墓地のカードの裏向きの印（カード ID の最上位ビット）。
 pub const FACE_DOWN: u8 = 0x80;
@@ -46,6 +47,8 @@ pub struct Ally {
     pub life: i8,
     pub tapped: bool,
     pub uid: u16,
+    /// v1.1 K3: +1 力カウンターの数（Talishar の AllyPieces の piece 9。Moray le Fay）。場を離れるまで残る
+    pub power: i8,
 }
 
 /// 今ターンの効果（Talishar の currentTurnEffects）。
@@ -171,6 +174,7 @@ pub const PH_CHOOSEDECK: u8 = 17;
 pub const PH_ORDERTRIG: u8 = 18;
 pub const PH_STARTTURN: u8 = 19;
 pub const PH_MAYCHOOSEDECK: u8 = 20;
+pub const PH_OPT: u8 = 24; // v1.1 K2: OPT（Eye of Ophidia。cards/v11_k2.rs）
 
 pub fn phase_name(p: u8) -> &'static str {
     match p {
@@ -195,6 +199,8 @@ pub fn phase_name(p: u8) -> &'static str {
         PH_ORDERTRIG => "ORDERTRIGGERS",
         PH_STARTTURN => "STARTTURN",
         PH_MAYCHOOSEDECK => "MAYCHOOSEDECK",
+        crate::cards::v11_k1::PH_CHOOSETRIG => "CHOOSETRIGGERS", // v1.1 K1
+        PH_OPT => "OPT",
         _ => "?",
     }
 }
@@ -207,7 +213,7 @@ pub struct Player {
     pub deck: Zone<MAX_DECK>, // 添字 0 が一番上（Talishar と同じ）
     pub grave: Zone<MAX_GRAVE>, // FACE_DOWN ビットつき
     pub pitch: Zone<16>,
-    pub banish: Zone<8>,
+    pub banish: Zone<16>,
     pub arsenal: u8,
     pub arsenal_up: bool,
     pub chr: [Equip; 6],
@@ -225,9 +231,12 @@ pub struct Player {
     pub next_naa_ga: bool,  // CS_NextNAACardGoAgain
     pub actions_played: u8, // CS_NumActionsPlayed
     pub cards_played: u8,
+    pub drawn: u8, // v1.1 K4: CS_NumCardsDrawn（Balance of Justice が相手の値を読む）
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
     /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
     pub card_adj: i8,
+    /// 既知情報（規則では読まない。観測と determinize 用。know.rs）
+    pub kn: crate::know::Know,
     /// add_ally が MAX_ALLY を超えて捨てた印（release でも残す。Game::overflowed）
     pub ally_over: bool,
 }
@@ -412,16 +421,33 @@ impl Game {
             false
         }
     }
+    /// 並びの後ろから探して 1 つ消す（Talishar が後ろから走査して消す箇所用。残る効果の並び順が変わる）。
+    pub fn remove_last_effect(&mut self, id: u8, player: u8) -> bool {
+        if let Some(i) = self.eff[..self.n_eff as usize].iter().rposition(|e| e.id == id && e.player == player) {
+            self.remove_effect_at(i);
+            true
+        } else {
+            false
+        }
+    }
 
     // ---------------- ゾーン ----------------
-    /// 墓地に置く（Talishar の AddGraveyard）。Gravy の「青が墓地に置かれた」と Back Alley の誘発もここ。
+    /// 墓地に置く（Talishar の AddGraveyard）。どこから来たか（`$from`）が分からない・関係ない経路用。
+    /// 手札から（捨てる・コストなど）は `add_graveyard_from(card, player, F_HAND, …)` を呼ぶ（Sea Legs のように `$from` を見る誘発がある）。
     pub fn add_graveyard(&mut self, card: u8, player: u8, from_deck_by_effect: bool) {
+        self.add_graveyard_from(card, player, F_NONE, from_deck_by_effect)
+    }
+
+    /// 墓地に置く（Talishar の AddGraveyard、`$from` つき）。Gravy の「青が墓地に置かれた」と Back Alley の誘発もここ。
+    /// `from` は F_*（F_HAND・F_DECK・F_ARS など。分からなければ F_NONE）。
+    /// v1.1: 「墓地に置かれたとき」の誘発（Fiddler's Green・Sea Legs）の入口は担当 K2 がこの関数に足す。
+    pub fn add_graveyard_from(&mut self, card: u8, player: u8, from: u8, from_deck_by_effect: bool) {
         let pl = player as usize;
         let hero = self.p[pl].hero();
         if hero == GRAVY_BONES_SHIPWRECKED_LOOTER && color(card) == 3 && !self.has_effect(E_GRAVY, player) {
             self.add_effect(E_GRAVY, player, 0);
         }
-        if from_deck_by_effect && card == BACK_ALLEY_BREAKLINE_BLUE {
+        if from_deck_by_effect && crate::cards::v11_k2::is_back_alley(card) {
             // OBKCards: back_alley_breakline の BackAlleyTrigger（効果でデッキから表向きでゾーンへ置かれた）
             self.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
         }
@@ -432,7 +458,16 @@ impl Game {
         if info.sub == SUB_ALLY {
             self.p[pl].allies_to_grave += 1;
         }
+        // v1.1 K2: 「墓地に置かれたとき」の誘発（Fiddler's Green・Sea Legs。CardSetters.php:851-859）
+        crate::cards::v11_k2::grave_trigger(self, card, player, from);
         self.p[pl].grave.push(card);
+    }
+
+    /// ライフ回復（Talishar の GainHealth、CoreLogic.php:1153-1190）。v1.1（Fiddler's Green・Chowder）用の共通の入口。
+    /// 上限なし（40 を超えてよい）。回復を止める効果（dread_scythe など）はプールに無い。class state の HealthGained は
+    /// 規則で読まない（照合もしない）ので持たない（K2 が確認。K3 はこの関数を呼ぶだけにする）。
+    pub fn gain_life(&mut self, player: u8, n: i16) {
+        self.p[player as usize].life += n;
     }
 
     /// デッキの上から 1 枚引く（Talishar の Draw）。引けなければ何もしない。
@@ -443,6 +478,8 @@ impl Game {
         }
         let c = self.p[pl].deck.remove(0);
         self.p[pl].hand.push(c);
+        self.p[pl].drawn = self.p[pl].drawn.saturating_add(1); // v1.1 K4: CS_NumCardsDrawn（CoreLogic.php:4171）
+        self.kn_deck_removed(player, 0, c, true);
         if main_phase {
             // Anka: 相手が次に引いたとき 1 枚捨てる（CoreLogic.php:4189-4197）
             // 効果は後ろから全部見る（1 つごとに誘発を 1 つ積んで効果を消す）
