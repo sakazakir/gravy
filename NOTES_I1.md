@@ -13,3 +13,14 @@
 - 無料の検索（2026-12-13、verified・信頼度≥0.98・CUDA≥12.8・ディスク 40GB 込み）: /tmp/agentI1/offers_20261213.json
   4090 vCPU≥16: 52 件、最安 $0.348/h、中央値 $0.535/h。vCPU≥64: 13 件、最安 $0.389/h。
   5090 vCPU≥16: 52 件、最安 $0.501/h、中央値 $0.815/h。3090 vCPU≥16: 最安 $0.183/h。
+
+## 2026-12-13 追記（完了）
+- 追加: --cmd-file（手元の台本を台本ごと送る。予行はコミットに無くても走る）、--sort vcpu（1 ドルあたりの vCPU 最大）、
+  pod.sh の終わり方のテスト（curl を差し替えて手元で走らせる: 成功・エラー・時間なし・準備の締め切り）、curl の無い台の自己削除（python）。
+- 確認: `python3 -m pytest -q scripts/vast/test_vast.py` 22 passed（約 1 秒）。
+  実 API の無料の読み取り: `launch --dry-run`（出品 29 件、最安 4090 $0.3844/h 16 vCPU、--sort vcpu で 64 vCPU $0.4098/h）、`ctl ls`（残り 0 台）、`ctl check`（gravy の記録なし）。
+  dry-run の出力に秘密の値が含まれないことを機械的に確認。
+- 未確認（実機が要る）: イメージの取得時間、apt・rustup・cargo build の秒数、nproc と cpu_cores_effective の関係、runtime イメージに curl/git があるか、
+  HF への ckpt の上げの速さ、iar-simu の check が gravy の台を正しく扱うか。予行 1 回で全部分かる。
+- 残り TODO: --resume-from（HF の最新 ckpt を次の台に置いて続ける）、train/bench.py mlp の --device（今は予行の台本の中で GPU 版を書いた）、
+  pytest.ini の testpaths に scripts/vast を足す（担当外のファイル）。
