@@ -13,6 +13,13 @@ pub struct SideConfig {
     pub deck: Vec<u8>, // 先頭が一番上
     pub hand: Vec<u8>,
     pub life: Option<i16>,
+    /// 局面を作るための項目（runner.php の「Rig the zones」と同じ意味。シナリオ JSON だけ）。
+    /// 墓地（置く順。AddGraveyard を通すので Gravy の「青が墓地に置かれた」の効果は付く。今ターンの数は 0 に戻す）
+    pub grave: Vec<u8>,
+    /// 表向きのアーセナル（Gravy は 1 枠なので最後の 1 枚が残る）
+    pub arsenal: Vec<u8>,
+    /// 場の Ally（出た順。出たばかりではなく、使える状態で置く）
+    pub allies: Vec<u8>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -70,6 +77,15 @@ impl Config {
             c.p[k].deck = ids(&d["deck"])?;
             c.p[k].hand = ids(&d["hand"])?;
             c.p[k].life = d["life"].as_i64().map(|x| x as i16);
+            c.p[k].grave = ids(&d["grave"])?;
+            c.p[k].arsenal = ids(&d["arsenal"])?;
+            c.p[k].allies = ids(&d["allies"])?;
+            // runner.php は読むがエンジンがまだ置けないゾーン。黙って無視すると両者が違う局面から始まるのでエラーにする
+            for key in ["banish", "auras", "items"] {
+                if d[key].as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+                    return Err(format!("scenario zone '{key}' is not supported by the engine yet"));
+                }
+            }
         }
         c.first = (v["first"].as_u64().unwrap_or(1) as u8).clamp(1, 2) - 1;
         c.turn = v["turn"].as_u64().unwrap_or(0) as u16;
@@ -98,7 +114,7 @@ impl Config {
                 let j = rng.below(i + 1);
                 d.swap(i, j);
             }
-            c.p[k] = SideConfig { hero, equip: equip.clone(), hand: d[..4].to_vec(), deck: d[4..].to_vec(), life: None };
+            c.p[k] = SideConfig { hero, equip: equip.clone(), hand: d[..4].to_vec(), deck: d[4..].to_vec(), life: None, ..Default::default() };
         }
         c.first = (rng.next() & 1) as u8;
         Ok(c)
@@ -184,6 +200,24 @@ impl Game {
                 pl.deck.push(x);
             }
         }
+        // 局面を作る項目（runner.php の「Rig the zones」と同じ順: プレイヤーごとに 墓地 → アーセナル → Ally）。
+        // runner は置いた後にクラス状態（今ターンの数）を元に戻し、層を空にする。効果（currentTurnEffects）は戻さない。
+        for k in 0..2 {
+            let s = &c.p[k];
+            for &x in &s.grave {
+                g.add_graveyard(x, k as u8, false);
+            }
+            g.p[k].allies_to_grave = 0;
+            for &x in &s.arsenal {
+                g.p[k].arsenal = x;
+                g.p[k].arsenal_up = true;
+            }
+            for &x in &s.allies {
+                let uid = g.new_uid();
+                g.p[k].add_ally(Ally { card: x, status: 2, life: ci(x).ally_health, tapped: false, uid });
+            }
+        }
+        g.n_layers = 0;
         g
     }
 

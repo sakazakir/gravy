@@ -21,6 +21,7 @@ fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
         hand: hand.to_vec(),
         deck: deck.to_vec(),
         life: None,
+        ..Default::default()
     }
 }
 

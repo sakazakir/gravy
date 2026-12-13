@@ -77,7 +77,7 @@ pub fn parse_side(txt: &str, min_cards: usize) -> Result<SideConfig, String> {
         }
         i = j;
     }
-    Ok(SideConfig { hero: s.hero, equip: s.equip.clone(), deck: all, hand: vec![], life: None })
+    Ok(SideConfig { hero: s.hero, equip: s.equip.clone(), deck: all, hand: vec![], life: None, ..Default::default() })
 }
 
 /// 席ごとのデッキの集合。デッキは開始時の `Player`（POD）にしておき、reset ではそれを写して切り混ぜるだけにする。

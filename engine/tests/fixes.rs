@@ -15,6 +15,7 @@ fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
         hand: hand.to_vec(),
         deck: deck.to_vec(),
         life: None,
+        ..Default::default()
     }
 }
 
@@ -393,4 +394,33 @@ fn attack_target_string_keeps_index() {
     assert_eq!(g.snapshot_x()["ccs"]["AttackTarget"], "THEIRALLY-15");
     g.destroy_ally(1, 0);
     assert_eq!(g.snapshot_x()["ccs"]["AttackTarget"], "THEIRALLY-15");
+}
+
+/// シナリオの `grave`・`arsenal`・`allies` を読んで局面を作る（runner.php の「Rig the zones」と同じ意味）。
+/// 置けないゾーン（banish など）は黙って無視せずエラーにする（PR #1 のレビュー 軽微4）。
+#[test]
+fn scenario_zones_are_read_or_rejected() {
+    let side = |extra: &str| {
+        format!(
+            r#"{{"hero":"gravy_bones_shipwrecked_looter","equip":["carrion_crown"],"hand":["avast_ye_blue"],"deck":["jittery_bones_blue","jittery_bones_blue"]{extra}}}"#
+        )
+    };
+    let sc = format!(
+        r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#,
+        side(r#","grave":["chum_friendly_first_mate_yellow","avast_ye_blue"],"arsenal":["sunken_treasure_blue"],"allies":["riggermortis_yellow","scooba_salty_sea_dog_yellow"]"#),
+        side("")
+    );
+    let g = Game::new(&gravy_engine::Config::from_scenario_json(&sc).unwrap(), 1);
+    assert_eq!(g.p[0].grave.as_slice(), &[CHUM_FRIENDLY_FIRST_MATE_YELLOW, AVAST_YE_BLUE]);
+    assert_eq!(g.p[0].allies_to_grave, 0, "置いた分は今ターンの数に入れない（runner はクラス状態を戻す）");
+    assert!(g.has_effect(E_GRAVY, 0), "青を墓地に置いたので Gravy の効果は付く（runner は効果を戻さない）");
+    assert_eq!((g.p[0].arsenal, g.p[0].arsenal_up), (SUNKEN_TREASURE_BLUE, true));
+    assert_eq!(g.p[0].n_allies, 2);
+    assert_eq!(g.p[0].allies[0].card, RIGGERMORTIS_YELLOW);
+    assert_eq!(g.p[0].allies[1].card, SCOOBA_SALTY_SEA_DOG_YELLOW);
+    assert_ne!(g.p[0].allies[0].uid, g.p[0].allies[1].uid);
+    assert_eq!(g.p[1].n_allies, 0);
+    assert_eq!(g.n_layers, 0);
+    let bad = format!(r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#, side(r#","banish":["avast_ye_blue"]"#), side(""));
+    assert!(gravy_engine::Config::from_scenario_json(&bad).is_err());
 }
