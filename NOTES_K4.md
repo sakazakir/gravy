@@ -34,6 +34,7 @@
 - `flow.rs`: play_card_second（cost_modifier）、finalize_turn（drawn = 0）。
 - `game.rs`: Player.drawn、draw の +1。`types.rs`: Z_MYARS。`legal.rs`: opt_card の Z_MYARS、has_playable の 1 行。
 - `snapshot.rs`: zone_prefix・zone_name・class_state の NumCardsDrawn（両側）、option_cards の ORDERTRIGGERS（下）。`config.rs`: Game::new の最後に game_start。
+- `flow.rs destroy_character`: チェインに載っている装備は今のリンクから取り除く（CoreLogic.php:2880。ブロックした BoJ を起動したとき。tr3 g44236 #371）。
 - **共通のバグ修正**: `snapshot()` の option_cards が ORDERTRIGGERS の opts（idx = カード ID）を opt_card で手札の添字として読み、カード ID ≥ 24 で範囲外 panic
   （Sunken Treasure＋Crown of Providence の同時の防御誘発で発生）。ORDERTRIGGERS のときは idx をそのままカードにした。
 
@@ -41,7 +42,16 @@
 
 E_GNQ = 80、OP_K4_* = 220〜224、Z_MYARS = 14。LK・PH・BTN・TR は使っていない。
 
-## 記録の一致（随時更新）
+## 記録の一致（最終）
 
-- 自分の記録 tr1（seed 44000〜44015、7 枚を swap-from）: 16/16 局が最後まで一致（11,177 手）。
-- traces_v11b（198 局）: 最後まで一致 1 局（他の担当の未実装で止まる）。最初のずれのうち自分のカードが原因 0（自動分類＋14 局を手で確認: Saltwater Swell 赤・黄、Skeletal Puppetry、Loot the Hold、Eye of Ophidia、Fiddler's Green など）。
+- 自分の記録（gravy_best_1207 を基本に --swap 12、記録は /mnt/project-files/gravy/traces_k/K4.tar.gz）:
+  tr1（7 枚、seed 44000〜44015）16/16、tr2（装備 4 種だけ、44100〜44123）24/24、tr3（7 枚、44200〜44255）55/56。合計 **96 局中 95 局が最後まで一致（70,962 手）**。
+  残る 1 局 g44236 は #592 で、Ally が対象の攻撃に B でブロックした MISSINGTARGET の経路（F の節）で Fearless Confrontation がエンジンだけ攻撃側の墓地に入る
+  （自分のカードではない。#371 の「ブロックした BoJ の起動でチェインから取り除く」は直した）。
+- エンジン主導の照合（engine/tools/lockstep.py、頭を各装備にし Sloop×3・Salvage×3・GNQ×2 を入れたデッキ /tmp/agentK4/deck_*.json）: 4 デッキ × 3 局 = 12/12 局が終局まで一致。
+- traces_v11b（200 局）: 最後まで一致 1 局（他の担当の未実装で止まる。止まった手数 中央値 32、四分位 16〜75）。最初のずれのうち自分のカードが原因 0
+  （自動分類で 182 局は他の担当のカード名が直前の入力・ログ・層に出る。残り 17 局を手で確認: Saltwater Swell 赤・黄、Fiddler's Green、Skeletal Puppetry、Loot the Hold、Eye of Ophidia、Wailer、Moray、Restless Bones）。
+  一致した範囲に自分のカードの入力が 118 局・約 240 回（BoJ のブロック 54・起動 6、Providence のブロック 33、Tricorn のブロック 32、Sloop のプレイ 36 など）。
+- v1: traces 66/66、traces2 96/96（NumCardsDrawn・GNQ の回数を厳しい照合に足した後も一致）。cargo test 全部通過（v11_k4.rs 10 件を足した）。
+  selfplay 300（v1）と、各頭の装備のデッキで selfplay 300 ×4: 不変量の違反なし。
+- bench（v1 のデッキ、共有 CPU で大きくぶれる）: 前 491 ns/手・Game 2456 バイト → 後 447〜500 ns/手・Game 2464 バイト（Player.drawn の分）。手数は前後で同じ（2,011,076 手）。
