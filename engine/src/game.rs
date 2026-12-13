@@ -4,16 +4,17 @@
 use crate::cards_gen::*;
 use crate::types::*;
 
+// ゾーンの上限は v1.1（70 種類のプール、60〜80 枚のデッキ。CC はデッキ 60 枚以上・装備込み 80 枚以下）で足りる大きさ。
 pub const MAX_HAND: usize = 24;
-pub const MAX_DECK: usize = 64;
-pub const MAX_GRAVE: usize = 72;
+pub const MAX_DECK: usize = 80; // 開始時のデッキ（手札 4 枚を引いた後）は最大 76 枚
+pub const MAX_GRAVE: usize = 96; // 自分のデッキ全部＋対象の無いブロックの重複（card_adj）
 pub const MAX_ALLY: usize = 16; // デッキの Ally は 15 枚
 pub const MAX_LAYERS: usize = 16;
 pub const MAX_DQ: usize = 48;
 pub const MAX_EFF: usize = 24;
 pub const MAX_CHAIN: usize = 12;
 pub const MAX_PAST: usize = 40;
-pub const MAX_OPTS: usize = 160; // 両方の墓地（各 MAX_GRAVE）を並べても溢れない大きさ
+pub const MAX_OPTS: usize = 2 * MAX_GRAVE; // 両方の墓地（各 MAX_GRAVE）を並べても溢れない大きさ
 
 /// 墓地のカードの裏向きの印（カード ID の最上位ビット）。
 pub const FACE_DOWN: u8 = 0x80;
@@ -207,7 +208,7 @@ pub struct Player {
     pub deck: Zone<MAX_DECK>, // 添字 0 が一番上（Talishar と同じ）
     pub grave: Zone<MAX_GRAVE>, // FACE_DOWN ビットつき
     pub pitch: Zone<16>,
-    pub banish: Zone<8>,
+    pub banish: Zone<16>,
     pub arsenal: u8,
     pub arsenal_up: bool,
     pub chr: [Equip; 6],

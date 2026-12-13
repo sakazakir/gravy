@@ -22,12 +22,22 @@ pub struct Config {
     pub turn: u16,
 }
 
+/// 文字列 ID → カード ID。表に無いカードと、表にあっても効果が未実装のカード（`CardInfo.implemented` が false）は
+/// エラーにする（未実装のカードを黙って「効果なし」で動かさない）。
+pub fn implemented_card(s: &str) -> Result<u8, String> {
+    let id = card_by_id(s).ok_or_else(|| format!("unknown card {s}"))?;
+    if !CARDS[id as usize].implemented {
+        return Err(format!("card {s} is not implemented in the engine yet"));
+    }
+    Ok(id)
+}
+
 fn ids(v: &Value) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     if let Some(a) = v.as_array() {
         for x in a {
             let s = x.as_str().ok_or("card id must be a string")?;
-            out.push(card_by_id(s).ok_or_else(|| format!("unknown card {s}"))?);
+            out.push(implemented_card(s)?);
         }
     }
     Ok(out)
@@ -41,7 +51,7 @@ impl Config {
         for (k, key) in ["p1", "p2"].iter().enumerate() {
             let d = &v[*key];
             let hero = d["hero"].as_str().ok_or("hero")?;
-            c.p[k].hero = card_by_id(hero).ok_or_else(|| format!("unknown hero {hero}"))?;
+            c.p[k].hero = implemented_card(hero)?;
             c.p[k].equip = ids(&d["equip"])?;
             c.p[k].deck = ids(&d["deck"])?;
             c.p[k].hand = ids(&d["hand"])?;
@@ -55,12 +65,12 @@ impl Config {
     /// デッキ JSON（data/decks/*.json）を両者に使い、seed で切り混ぜる（Python の make_scenario とは乱数が違う）。
     pub fn from_deck_json(s: &str, seed: u64) -> Result<Config, String> {
         let v: Value = serde_json::from_str(s).map_err(|e| e.to_string())?;
-        let hero = card_by_id(v["hero"].as_str().ok_or("hero")?).ok_or("unknown hero")?;
+        let hero = implemented_card(v["hero"].as_str().ok_or("hero")?)?;
         let equip = ids(&v["equip"])?;
         let mut cards = Vec::new();
         if let Some(m) = v["deck"].as_object() {
             for (name, n) in m {
-                let id = card_by_id(name).ok_or_else(|| format!("unknown card {name}"))?;
+                let id = implemented_card(name)?;
                 for _ in 0..n.as_u64().unwrap_or(0) {
                     cards.push(id);
                 }

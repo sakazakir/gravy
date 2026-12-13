@@ -110,7 +110,7 @@ impl Game {
                 out.push(Action::new(A_TARGET, 1 + o.idx));
             } else {
                 let c = self.opt_card(o) & 0x7f;
-                out.push(Action::new(A_CHOOSE, (o.zone << 5) | (c & 31)));
+                out.push(Action::choose(o.zone, c));
             }
         }
     }
@@ -306,7 +306,7 @@ impl Game {
     pub fn apply(&mut self, a: Action) {
         let p = self.current;
         let pl = p as usize;
-        let arg = a.arg();
+        let arg = a.arg() as u8;
         match a.kind() {
             A_PASS => self.pass_input(),
             A_HAND => {
@@ -361,11 +361,10 @@ impl Game {
             A_YES => self.continue_dq(Lr::Yes),
             A_NO => self.continue_dq(Lr::No),
             A_CHOOSE => {
-                let zone = arg >> 5;
-                let card = arg & 31;
+                let (zone, card) = (a.zone(), a.card());
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
-                    if o.zone == zone && (self.opt_card(o) & 31) == card {
+                    if o.zone == zone && (self.opt_card(o) & 0x7f) == card {
                         self.continue_dq(Lr::Mz(o.zone, o.idx));
                         return;
                     }

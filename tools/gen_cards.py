@@ -1,57 +1,150 @@
 #!/usr/bin/env python3
-"""data/cards.json と data/pool.txt から engine/src/cards_gen.rs（カード表）を生成する。
+"""カード表の生成: プールの一覧（複数）と data/cards.json から engine/src/cards_gen.rs を作る。
 
-使い方: python3 tools/gen_cards.py   （生成物もコミットする。エンジンは JSON を実行時に読まない）
-カード ID（u8）は pool.txt の並び順に 1 から振る（0 は「なし」）。
+使い方:
+  python3 tools/gen_cards.py           # data/cards.json → engine/src/cards_gen.rs（生成物もコミットする）
+  python3 tools/gen_cards.py --dump    # 先に Talishar からスタッツを取り直して data/cards.json を全プールぶんに更新する
+                                       # （php tools/talishar/dump_cards.php /tmp/Talishar を呼ぶ。TALISHAR=... で場所を変えられる）
+
+カード ID（u8）は POOLS の順（data/pool.txt → data/pool_v11.txt → …）にファイルの並びで 1 から振る（0 は「なし」）。
+**既存のカードの ID は変えない**: 新しいプールは一覧の後ろに足し、プールの中の並びも後ろに足すだけにする。
+ID の上限は 127（エンジンの墓地の裏向きの印が ID の最上位ビット 0x80 を使うため。行動番号もこの上限で固定してある）。
+
+cards.json の各カードに `implemented`（エンジンが効果を実装済みか）と `pool`（最初に出てきたプールの名前）を持たせる。
+`implemented` は --dump で取り直しても前の値を残す（新しいカードは data/pool.txt のものだけ true、それ以外は false）。
+カードを実装したら cards.json の `implemented` を true にして、このスクリプトを流し直す。
 """
 import json
 import os
+import subprocess
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# (名前, ファイル)。後ろに足すだけ（並べ替えると ID が変わる）
+POOLS = [("v1", "data/pool.txt"), ("v11", "data/pool_v11.txt")]
+MAX_CARD_ID = 127
+
+TY = {"C": "TY_HERO", "E": "TY_EQUIP", "T": "TY_TOKEN", "A": "TY_ACTION", "AA": "TY_ATTACK", "DR": "TY_DR", "B": "TY_BLOCK", "R": "TY_RESOURCE"}
+# サブタイプ。"Block"（Block カードの印）は型 B で分かるので SUB_NONE のまま（v1 の挙動を変えない）
+SUB = {"": "SUB_NONE", "Head": "SUB_HEAD", "Off-Hand": "SUB_OFFHAND", "Chest": "SUB_CHEST", "Arms": "SUB_ARMS", "Legs": "SUB_LEGS",
+       "Item": "SUB_ITEM", "Ally": "SUB_ALLY", "Aura": "SUB_AURA", "Block": "SUB_NONE", "Gem": "SUB_GEM"}
+CLASS_BITS = {"PIRATE": "CL_PIRATE", "NECROMANCER": "CL_NECRO", "GENERIC": "CL_GENERIC"}
 
 
-def main():
+def read_pool(path):
+    return [l.strip() for l in open(os.path.join(ROOT, path)) if l.strip() and not l.startswith("#")]
+
+
+def pool_order():
+    """[(カード ID 文字列, プール名)]。重複は最初の 1 回だけ。"""
+    seen = set()
+    out = []
+    for name, path in POOLS:
+        for cid in read_pool(path):
+            if cid not in seen:
+                seen.add(cid)
+                out.append((cid, name))
+    return out
+
+
+def dump(order):
+    """Talishar の関数からスタッツを取り直し、data/cards.json を全プールぶんに書き直す（implemented は残す）。"""
+    tal = os.environ.get("TALISHAR", "/tmp/Talishar")
+    php = os.path.join(ROOT, "tools/talishar/dump_cards.php")
+    inp = "\n".join(cid for cid, _ in order) + "\n"
+    r = subprocess.run(["php", php, tal], input=inp, capture_output=True, text=True, check=True)
+    fresh = {c["id"]: c for c in json.loads(r.stdout)}
+    path = os.path.join(ROOT, "data/cards.json")
+    old = {c["id"]: c for c in json.load(open(path))} if os.path.exists(path) else {}
+    out = []
+    for cid, pool in order:
+        c = dict(fresh[cid])
+        if not c.get("name"):
+            sys.exit(f"Talishar にカード {cid} が無い")
+        c["pool"] = pool
+        c["implemented"] = bool(old.get(cid, {}).get("implemented", pool == "v1"))
+        out.append(c)
+    with open(path, "w") as f:
+        f.write(json.dumps(out, indent=4, ensure_ascii=False) + "\n")
+    print("wrote", path, len(out), "cards")
+
+
+def rs_bool(x):
+    return "true" if x else "false"
+
+
+def gen(order):
     cards = {c["id"]: c for c in json.load(open(os.path.join(ROOT, "data/cards.json")))}
-    pool = [l.strip() for l in open(os.path.join(ROOT, "data/pool.txt")) if l.strip() and not l.startswith("#")]
+    missing = [cid for cid, _ in order if cid not in cards]
+    if missing:
+        sys.exit(f"data/cards.json に無いカード（--dump で取り直す）: {missing}")
+    if len(order) > MAX_CARD_ID:
+        sys.exit(f"カードが {len(order)} 枚: ID の上限 {MAX_CARD_ID} を超える")
     out = []
     w = out.append
     w("// 自動生成（tools/gen_cards.py）。手で書き換えない。")
-    w("// カード ID は data/pool.txt の並び順（1 から）。0 は「なし」。")
+    w("// カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt）に 1 から。0 は「なし」。")
+    w("// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 127（types::MAX_CARD_ID）。")
     w("#![allow(dead_code)]")
     w("")
-    w("use crate::types::CardInfo;")
+    w("use crate::types::*;")
     w("")
-    w(f"pub const N_CARDS: usize = {len(pool) + 1};")
-    for i, cid in enumerate(pool):
+    w(f"pub const N_CARDS: usize = {len(order) + 1};")
+    w(f"/// v1（data/pool.txt）のカードの数（ID 1..=N_V1）")
+    w(f"pub const N_V1: usize = {sum(1 for _, p in order if p == 'v1')};")
+    for i, (cid, _) in enumerate(order):
         w(f"pub const {cid.upper()}: u8 = {i + 1};")
     w("")
     w("pub static CARDS: [CardInfo; N_CARDS] = [")
-    w('    CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0 },')
-    TY = {"C": "TY_HERO", "E": "TY_EQUIP", "T": "TY_TOKEN", "A": "TY_ACTION", "AA": "TY_ATTACK", "DR": "TY_DR", "B": "TY_BLOCK", "R": "TY_RESOURCE"}
-    SUB = {"": "SUB_NONE", "Head": "SUB_HEAD", "Off-Hand": "SUB_OFFHAND", "Chest": "SUB_CHEST", "Arms": "SUB_ARMS", "Legs": "SUB_LEGS",
-           "Item": "SUB_ITEM", "Ally": "SUB_ALLY", "Aura": "SUB_AURA", "Block": "SUB_NONE", "Gem": "SUB_NONE"}
-    for cid in pool:
+    w('    CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, '
+      'watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, '
+      'temper: false, implemented: false },')
+    for cid, _ in order:
         c = cards[cid]
-        cls = c["class"].split(",")
+        cls = [x for x in c["class"].split(",") if x]
+        unknown = [x for x in cls if x not in CLASS_BITS]
+        if unknown:
+            sys.exit(f"{cid}: 知らないクラス {unknown}（CLASS_BITS と types.rs の CL_* に足す）")
+        if c["subtype"] not in SUB:
+            sys.exit(f"{cid}: 知らないサブタイプ {c['subtype']!r}（SUB と types.rs の SUB_* に足す）")
         name = c["name"].replace('"', '\\"')
-        w(f'    CardInfo {{ id: "{cid}", name: "{name}", ty: crate::types::{TY[c["type"]]}, sub: crate::types::{SUB[c["subtype"]]}, '
-          f'pirate: {str("PIRATE" in cls).lower()}, necro: {str("NECROMANCER" in cls).lower()}, cost: {c["cost"]}, pitch: {c["pitch"]}, '
-          f'power: {c["power"]}, block: {c["block"]}, go_again: {str(c["go_again"]).lower()}, watery_grave: {str(c["watery_grave"]).lower()}, '
-          f'high_tide: {str(c["high_tide"]).lower()}, blade_break: {str(c["blade_break"]).lower()}, battleworn: {str(c["battleworn"]).lower()}, '
-          f'ally_health: {c["ally_health"] if c["subtype"] == "Ally" or c["type"] == "C" else 0} }},')
+        color = c["pitch"] if c["pitch"] in (1, 2, 3) else 0  # Talishar の ColorContains はピッチ値で決まる
+        cl = " | ".join(CLASS_BITS[x] for x in cls) or "0"
+        health = c["ally_health"] if c["subtype"] == "Ally" or c["type"] == "C" else 0
+        w(f'    CardInfo {{ id: "{cid}", name: "{name}", ty: {TY[c["type"]]}, sub: {SUB[c["subtype"]]}, '
+          f'pirate: {rs_bool("PIRATE" in cls)}, necro: {rs_bool("NECROMANCER" in cls)}, cost: {c["cost"]}, pitch: {c["pitch"]}, '
+          f'power: {c["power"]}, block: {c["block"]}, go_again: {rs_bool(c["go_again"])}, watery_grave: {rs_bool(c["watery_grave"])}, '
+          f'high_tide: {rs_bool(c["high_tide"])}, blade_break: {rs_bool(c["blade_break"])}, battleworn: {rs_bool(c["battleworn"])}, '
+          f'ally_health: {health}, color: {color}, class: {cl}, legendary: {rs_bool(c["legendary"])}, temper: {rs_bool(c["temper"])}, '
+          f'implemented: {rs_bool(c.get("implemented", False))} }},')
     w("];")
+    w("")
+    allies = [cid for cid, _ in order if cards[cid]["subtype"] == "Ally"]
+    equips = [cid for cid, _ in order if cards[cid]["type"] in ("C", "E")]
+    w("/// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。")
+    w(f"pub static ALLY_CARDS: [u8; {len(allies)}] = [{', '.join(a.upper() for a in allies)}];")
+    w("/// 表にあるヒーロー・装備のカード（ID 順）。観測の装備スロットの one-hot の並び。")
+    w(f"pub static EQUIP_CARDS: [u8; {len(equips)}] = [{', '.join(a.upper() for a in equips)}];")
     w("")
     w("/// Talishar の文字列 ID からカード ID を引く（設定・照合用。対局の経路では使わない）。")
     w("pub fn card_by_id(s: &str) -> Option<u8> {")
     w("    match s {")
-    for i, cid in enumerate(pool):
+    for i, (cid, _) in enumerate(order):
         w(f'        "{cid}" => Some({i + 1}),')
     w("        _ => None,")
     w("    }")
     w("}")
     path = os.path.join(ROOT, "engine/src/cards_gen.rs")
     open(path, "w").write("\n".join(out) + "\n")
-    print("wrote", path, len(pool), "cards")
+    n_impl = sum(1 for cid, _ in order if cards[cid].get("implemented"))
+    print("wrote", path, len(order), "cards,", n_impl, "implemented")
+
+
+def main():
+    order = pool_order()
+    if "--dump" in sys.argv:
+        dump(order)
+    gen(order)
 
 
 if __name__ == "__main__":

@@ -275,7 +275,7 @@ impl Game {
 pub fn normalize(&self, a: Action) -> Value {
     let g = self;
     let p = g.current as usize;
-    let arg = a.arg();
+    let arg = a.arg() as u8;
     let id = |c: u8| ci(c).id;
     match a.kind() {
         A_PASS => {
@@ -307,13 +307,12 @@ pub fn normalize(&self, a: Action) -> Value {
         A_YES => json!({"t": "yes"}),
         A_NO => json!({"t": "no"}),
         A_CHOOSE => {
-            let z = arg >> 5;
-            let c = arg & 31;
+            let (z, c) = (a.zone(), a.card());
             let mut v = json!({"t": "choose", "zone": zone_name(z), "card": id(c)});
             if z == Z_MYALLY || z == Z_THEIRALLY {
                 // 選択肢の添字を slot に
                 for o in &g.opts[..g.n_opts as usize] {
-                    if o.zone == z && (g.opt_card(*o) & 31) == c {
+                    if o.zone == z && (g.opt_card(*o) & 0x7f) == c {
                         v["slot"] = json!(o.idx);
                         break;
                     }
