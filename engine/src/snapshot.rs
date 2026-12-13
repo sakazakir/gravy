@@ -121,7 +121,9 @@ impl Game {
             "past_link_cards": past_link_cards,
             "discard_pieces": 3,
             "context": crate::cards::ctx_name(self.ctx),
-            "option_cards": self.opts[..self.n_opts as usize].iter().map(|&o| id(self.opt_card(o))).collect::<Vec<_>>(),
+            // ORDERTRIGGERS の選択肢は Opt.idx がカード ID（zone 0）なので opt_card を通さない（v1.1 K2: Sea Legs（ID 42）と
+            // Anka の誘発の並びで、手札の添字として読んで範囲外になった。g42115 #73）
+            "option_cards": self.opts[..self.n_opts as usize].iter().map(|&o| id(if self.phase == PH_ORDERTRIG { o.idx } else { self.opt_card(o) })).collect::<Vec<_>>(),
         });
         for k in 0..2 {
             let p = &self.p[k];

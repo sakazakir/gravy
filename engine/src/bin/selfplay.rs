@@ -70,7 +70,9 @@ fn main() {
                     fail = Some(format!("カードの数 p{} {} → {}", k + 1, base[k], c));
                 }
                 let p = &g.p[k];
-                if p.life > 40 || p.res < 0 || p.res > 30 {
+                // v1.1 K2: ライフ回復（Fiddler's Green・Chowder の GainHealth）に上限は無いので 40 を超えてよい（CoreLogic.php:1153-1190）。
+                // 上は「回復が暴走していない」ことの目安（Fiddler 3 枚 +9、Chowder は 1 ターン数回 +1）
+                if p.life > 99 || p.res < 0 || p.res > 30 {
                     fail = Some(format!("範囲外 p{} life {} res {}", k + 1, p.life, p.res));
                 }
             }
