@@ -38,6 +38,7 @@ fn zone_prefix(z: u8) -> &'static str {
         Z_THEIRITEMS => "THEIRITEMS",
         Z_MYALLY => "MYALLY",
         Z_THEIRALLY => "THEIRALLY",
+        Z_EFFECT => "CURRENTTURNEFFECTS",
         _ => "THEIRCHAR",
     }
 }
@@ -58,6 +59,7 @@ impl Game {
                         Z_MYGRAVE | Z_THEIRGRAVE => 3,
                         Z_MYITEMS | Z_THEIRITEMS => 14,
                         Z_MYALLY | Z_THEIRALLY => 15,
+                        Z_EFFECT => 4, // CurrentTurnEffectPieces
                         _ => 1,
                     };
                     format!("{}-{}", zone_prefix(o.zone), o.idx as usize * k)
@@ -223,6 +225,7 @@ pub fn normalize(&self, a: Action) -> Value {
                 json!({"t": "choose", "zone": "theirally", "card": id(g.p[o].allies[i].card), "slot": i})
             }
         }
+        A_EFFECT => json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(arg))}),
         A_BUTTON => {
             let label = if arg == BTN_ATTACK {
                 "Attack"

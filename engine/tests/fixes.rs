@@ -146,3 +146,23 @@ fn block_with_missing_target_closes_chain() {
     assert_eq!(g.p[0].grave.len(), g0 + 1, "手番側の墓地にも置かれる");
     assert_eq!(g.p[1].allies[1].life, 2);
 }
+
+/// ヒーローへのダメージに Sawbones の効果が 2 つ以上あると、どれで防ぐかを CHOOSEMULTIZONE（CURRENTTURNEFFECTS-i）で聞き、
+/// 防いだ後もダメージが残っていればまた選ばせる（AddDamagePreventionSelection CoreLogic.php:807-813、
+/// PROCESSDAMAGEPREVENTION GameLogic.php:3164-3200）。同じ効果どうしでも聞く。trace g1027 #239 など。
+#[test]
+fn sawbones_prevention_choice_repeats() {
+    let mut g = setup(&[BACK_ALLEY_BREAKLINE_BLUE, TIP_THE_BARKEEP_BLUE], &[], &[], &[]);
+    g.add_effect(E_SAWBONES, 1, 0);
+    g.add_effect(E_SAWBONES, 1, 0);
+    let life = g.p[1].life;
+    act(&mut g, hand(BACK_ALLEY_BREAKLINE_BLUE));
+    pay(&mut g);
+    pass_until(&mut g, PH_CHOOSEMZ, 1);
+    assert_eq!(g.options_string(), "CURRENTTURNEFFECTS-0,CURRENTTURNEFFECTS-4");
+    assert_eq!(legal(&g), vec![Action::new(A_EFFECT, E_SAWBONES)]);
+    act(&mut g, Action::new(A_EFFECT, E_SAWBONES));
+    // 残りの 1 つは自動で選ばれ、攻撃 3 のうち 2 を防ぐ
+    assert!(!g.has_effect(E_SAWBONES, 1));
+    assert_eq!(g.p[1].life, life - 1);
+}

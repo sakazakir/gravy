@@ -92,6 +92,8 @@ impl Game {
             let o = self.opts[i];
             if o.zone == 8 {
                 out.push(Action::new(A_TARGET, 0));
+            } else if o.zone == Z_EFFECT {
+                out.push(Action::new(A_EFFECT, self.eff[o.idx as usize].id));
             } else if self.phase == PH_CHOOSEMZ && self.is_target_prompt() {
                 out.push(Action::new(A_TARGET, 1 + o.idx));
             } else {
@@ -120,6 +122,7 @@ impl Game {
             Z_MYALLY => self.p[me].allies[i].card,
             Z_THEIRALLY => self.p[th].allies[i].card,
             8 => self.p[th].hero(),
+            Z_EFFECT => crate::cards::effect_card(self.eff[i].id),
             _ => 0,
         }
     }
@@ -364,6 +367,15 @@ impl Game {
                 }
             }
             A_BUTTON => self.continue_dq(Lr::Num(arg as i16)),
+            A_EFFECT => {
+                for i in 0..self.n_opts as usize {
+                    let o = self.opts[i];
+                    if o.zone == Z_EFFECT && self.eff[o.idx as usize].id == arg {
+                        self.continue_dq(Lr::Mz(Z_EFFECT, o.idx));
+                        return;
+                    }
+                }
+            }
             _ => {}
         }
     }

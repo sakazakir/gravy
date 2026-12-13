@@ -863,11 +863,23 @@ pub fn ally_damage_prevention(g: &mut Game, player: u8, i: usize, dmg: i16) -> i
     d
 }
 
-pub fn hero_damage_prevention(g: &mut Game, player: u8, dmg: i16) -> i16 {
-    if dmg > 0 && g.remove_effect(E_SAWBONES, player) {
-        return dmg - 1;
+/// 効果 ID → 効果の元のカード（CURRENTTURNEFFECTS の選択肢の表示・正規化入力用）。
+pub fn effect_card(id: u8) -> u8 {
+    match id {
+        E_SAWBONES => SAWBONES_DOCK_HAND_YELLOW,
+        E_AVAST => AVAST_YE_BLUE,
+        E_HOOK => GOLD_BAITED_HOOK,
+        E_LEYLINE | E_LEY_Y | E_LEY_B => PRISMATIC_LEYLINE_YELLOW,
+        E_BOOTS => MAGE_MASTER_BOOTS,
+        E_GOLDKISS | E_GOLDKISS_PREV => GOLDKISS_RUM,
+        E_JITTERY => JITTERY_BONES_BLUE,
+        E_CHUM => CHUM_FRIENDLY_FIRST_MATE_YELLOW,
+        E_ANKA => ANKA_DRAG_UNDER_YELLOW,
+        E_FEARLESS => FEARLESS_CONFRONTATION_BLUE,
+        E_CARRION => CARRION_CROWN,
+        E_GRAVY => GRAVY_BONES_SHIPWRECKED_LOOTER,
+        _ => 0,
     }
-    dmg
 }
 
 pub fn attack_has_go_again(g: &Game) -> bool {

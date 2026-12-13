@@ -131,6 +131,7 @@ pub const A_CHOOSE: u8 = 11; // mode 16: 選択肢。引数 = ゾーン(3bit)<<5
 pub const A_TARGET: u8 = 12; // mode 16: 攻撃対象。引数 0 = ヒーロー、1+i = 相手の Ally スロット i
 pub const A_BUTTON: u8 = 13; // mode 17: ボタン。引数 = ボタン番号（BTN_*）
 pub const A_ORDER: u8 = 14; // 誘発の順番（ORDERTRIGGERS）。引数 = 先に解決するカード
+pub const A_EFFECT: u8 = 15; // mode 16: 今ターンの効果を選ぶ（CURRENTTURNEFFECTS-i、ダメージを防ぐ効果）。引数 = 効果 ID（E_*）
 
 pub const BTN_INSTANT: u8 = 0;
 pub const BTN_ATTACK: u8 = 1;
@@ -144,6 +145,8 @@ pub const Z_MYITEMS: u8 = 4;
 pub const Z_THEIRITEMS: u8 = 5;
 pub const Z_MYALLY: u8 = 6;
 pub const Z_THEIRALLY: u8 = 7;
+/// 選択肢のゾーン: 今ターンの効果（CURRENTTURNEFFECTS）。Opt.idx は効果の添字。A_CHOOSE には入らない（A_EFFECT）。
+pub const Z_EFFECT: u8 = 9;
 
 impl Action {
     #[inline]
@@ -180,6 +183,7 @@ impl Action {
             A_TARGET => 444 + (a & 15),         // 444..460
             A_BUTTON => 460 + (a & 3),          // 460..464
             A_ORDER => 464 + (a & 31),          // 464..496
+            A_EFFECT => 496 + (a & 31),         // 496..528
             _ => 0,
         }
     }
@@ -202,13 +206,14 @@ impl Action {
             444..=459 => (A_TARGET, i - 444),
             460..=463 => (A_BUTTON, i - 460),
             464..=495 => (A_ORDER, i - 464),
+            496..=527 => (A_EFFECT, i - 496),
             _ => (A_PASS, 0),
         };
         Action::new(k, a as u8)
     }
 }
 
-pub const N_ACTIONS: usize = 496;
+pub const N_ACTIONS: usize = 528;
 
 /// 合法手の固定長バッファ。
 #[derive(Clone, Copy)]

@@ -11,6 +11,9 @@
    Tip the Barkeep は行き先 "-" で消える。不変量用に Player.card_adj を追加。→ 49 局 / 39,193 手。
    調べ方: /tmp/agentC2/Tal（Talishar の複製）に backtrace を書く print を入れ、/tmp/agentC2/tal.py で trace の raw 入力を流して再現。
 
+4. Sawbones の防止の選択（CHOOSEMULTIZONE、CURRENTTURNEFFECTS-i）と繰り返し（ダメージが残る間、効果を 1 つずつ使う）。
+   DEALDAMAGE を FINALIZEDAMAGE と PROCESSDAMAGEPREVENTION に分けた。行動 A_EFFECT（index 496..528、N_ACTIONS 496→528）を追加。→ 59 局 / 42,694 手。
+
 ## 残っているずれ（最新の replay の止まった所）
 （下に更新）
 

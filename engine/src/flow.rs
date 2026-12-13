@@ -31,6 +31,9 @@ pub const OP_ORDERTRIGGERS: u8 = 27; // ORDERTRIGGERS プロンプト
 pub const OP_CHECKALLYDEATH: u8 = 28;
 pub const OP_GOAGAIN: u8 = 29; // Await ResolveGoAgain（p = カード | from<<8 | Instant<<12）
 pub const OP_GOESWHERE: u8 = 30; // Await ResolveGoesWhere（同上）
+pub const OP_DMGPREV_OPTS: u8 = 31; // FINDINDICES DAMAGEPREVENTION → CHOOSEMULTIZONE（p = 残りのダメージ）
+pub const OP_DMGPREV_DO: u8 = 32; // PROCESSDAMAGEPREVENTION（p = 残りのダメージ）
+pub const OP_FINALIZEDAMAGE: u8 = 33; // FINALIZEDAMAGE（ダメージは dqvar[1]）
 // カード固有の操作は 100 以上（cards::exec_op）
 
 pub enum Ret {
@@ -343,9 +346,54 @@ impl Game {
                 Ret::Static(last)
             }
             OP_DEALDAMAGE => {
-                // DEALDAMAGE（ヒーローへの戦闘ダメージ）。f.p = ダメージ
-                let dmg = self.deal_damage(f.player, f.p as i16);
+                // DEALDAMAGE → DealDamageAsync（CoreLogic.php:735-790）: FINALIZEDAMAGE を前に積み、ダメージが残っていれば
+                // その前に「防ぐ効果の選択」（AddDamagePreventionSelection、:807-813）を積む。f.p = ダメージ
+                let dmg = f.p as i16;
                 self.dqvar[1] = Lr::Num(dmg);
+                self.prepend_dq(OP_FINALIZEDAMAGE, f.player, 0, false);
+                if dmg > 0 {
+                    self.add_damage_prevention_selection(f.player, dmg);
+                }
+                Ret::Static(last)
+            }
+            OP_DMGPREV_OPTS => {
+                // GetDamagePreventionIndices: このプールでは Sawbones の効果（CURRENTTURNEFFECTS）だけ
+                self.n_opts = 0;
+                for i in 0..self.n_eff as usize {
+                    let e = self.eff[i];
+                    if e.id == E_SAWBONES && e.player == f.player {
+                        self.opts[self.n_opts as usize] = Opt { zone: Z_EFFECT, idx: i as u8 };
+                        self.n_opts += 1;
+                    }
+                }
+                if self.n_opts == 0 {
+                    return Ret::Static(Lr::Pass);
+                }
+                self.phase = PH_CHOOSEMZ;
+                self.prompt_card = SAWBONES_DOCK_HAND_YELLOW;
+                Ret::Prompt
+            }
+            OP_DMGPREV_DO => {
+                // PROCESSDAMAGEPREVENTION（GameLogic.php:3164-3200）: 選んだ効果で防ぎ、残っていればまた選ばせる
+                let mut dmg = f.p as i16;
+                if let Lr::Mz(Z_EFFECT, i) = last {
+                    if (i as usize) < self.n_eff as usize {
+                        self.remove_effect_at(i as usize);
+                        dmg -= 1; // Sawbones: 次のダメージを 1 防ぐ
+                    }
+                }
+                let dmg = dmg.max(0);
+                self.dqvar[1] = Lr::Num(dmg);
+                if dmg > 0 {
+                    self.add_damage_prevention_selection(f.player, dmg);
+                }
+                Ret::Static(last)
+            }
+            OP_FINALIZEDAMAGE => {
+                let dmg = self.dqvar_damage();
+                if dmg > 0 {
+                    self.p[f.player as usize].life -= dmg;
+                }
                 Ret::Static(Lr::Num(dmg))
             }
             OP_GOAGAIN | OP_GOESWHERE => {
@@ -1007,13 +1055,10 @@ impl Game {
         self.process_dq();
     }
 
-    /// DEALDAMAGE → DealDamageAsync: 軽減してからライフを減らす。戻り値は与えたダメージ。
-    pub fn deal_damage(&mut self, player: u8, dmg: i16) -> i16 {
-        let d = cards::hero_damage_prevention(self, player, dmg);
-        if d > 0 {
-            self.p[player as usize].life -= d;
-        }
-        d.max(0)
+    /// AddDamagePreventionSelection: FINDINDICES → CHOOSEMULTIZONE → PROCESSDAMAGEPREVENTION を前に積む（後の 2 つは subsequent）。
+    fn add_damage_prevention_selection(&mut self, player: u8, dmg: i16) {
+        self.prepend_dq(OP_DMGPREV_DO, player, dmg as u16, true);
+        self.prepend_dq(OP_DMGPREV_OPTS, player, dmg as u16, false);
     }
 
     /// CHECKALLYDEATH: ライフ 0 以下の Ally を墓地へ。
