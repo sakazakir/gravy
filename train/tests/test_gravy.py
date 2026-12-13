@@ -39,6 +39,32 @@ def test_gravy_resume_identical(tmp_path):
     assert sum(r["truncated"] for r in rec) >= 0 and "avg_turns" in rec[-1]
 
 
+def test_resume_with_new_cap_rule_and_fresh_env(tmp_path):
+    # 打ち切りの取り決めを変えて続きを回す: 引数で明示したものが効き、--fresh-env で全局を最初から始める
+    out = str(tmp_path / "c")
+    run.main(SMALL + ["--out", out, "--iters", "10", "--ckpt-every", "10"])
+    c0 = torch.load(os.path.join(out, "ckpt_000010.pt"), weights_only=False)
+    assert c0["args"]["max_decisions"] == 60 and c0["args"]["max_rounds"] is None and c0["args"]["cap_win"] is None
+    run.main(["--out", out, "--iters", "18", "--ckpt-every", "18", "--resume", "--quiet", "--fresh-env",
+              "--max-decisions", "100000", "--max-rounds", "2", "--cap-win", "life"])
+    c1 = torch.load(os.path.join(out, "ckpt_000018.pt"), weights_only=False)
+    assert (c1["args"]["max_decisions"], c1["args"]["max_rounds"], c1["args"]["cap_win"]) == (100000, 2, "life")
+    assert c1["args"]["envs"] == 64 and c1["args"]["width"] == 32   # 形に関わる設定はチェックポイントのまま
+    rec = [json.loads(x) for x in open(os.path.join(out, "log.jsonl"))]
+    assert [r["iter"] for r in rec] == list(range(1, 19))
+    old, new = rec[:10], rec[10:]
+    # 前半は 60 判断の上限で引き分けだけ。後半は 2 ラウンドで打ち切り、ライフで勝敗の付く局が出る（引き分け < 打ち切り）
+    assert sum(r["truncated"] for r in old) > 0 and all(r["draws"] >= r["truncated"] for r in old)
+    assert sum(r["truncated"] for r in new) > 0 and sum(r["draws"] for r in new) < sum(r["truncated"] for r in new)
+    assert max(r["avg_turns"] for r in new if r["avg_turns"] is not None) <= 2
+    # --fresh-env: 続きの最初の反復では、まだどの局も終わっていない（途中の局を引き継いでいない）
+    assert new[0]["games"] == 0
+    # 引数なしで続けると、チェックポイントの取り決め（2 ラウンド・ライフ）のまま
+    run.main(["--out", out, "--iters", "19", "--ckpt-every", "19", "--resume", "--quiet"])
+    c2 = torch.load(os.path.join(out, "ckpt_000019.pt"), weights_only=False)
+    assert (c2["args"]["max_decisions"], c2["args"]["max_rounds"], c2["args"]["cap_win"]) == (100000, 2, "life")
+
+
 def test_play_match_and_show_game(tmp_path):
     env = make_env("gravy", 32, 2, 0, None, 80)
     r = play_match(env, RANDOM, RANDOM, games_per_env=1, seed=1)

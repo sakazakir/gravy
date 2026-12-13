@@ -20,7 +20,7 @@ import sys
 import numpy as np
 import torch
 
-from .envs import make_env
+from .envs import add_cap_args, cap_kwargs, make_env
 from .evaluate import RANDOM, load_agent
 from .ppo import EnvViews
 
@@ -123,9 +123,9 @@ def top_actions(p: torch.Tensor, legal: dict, k: int = 3) -> str:
 
 @torch.inference_mode()
 def show_game(pols, kind="gravy", seed=0, greedy=False, decks=None, max_decisions=None, out=sys.stdout, max_lines=100000,
-              top=3, summary=True):
+              top=3, summary=True, max_rounds=None, life_win=None):
     """pols = [席 0 の方策, 席 1 の方策]（Agent か "random"）。結果の dict を返す。"""
-    env = make_env(kind, 1, 1, seed, decks, max_decisions)
+    env = make_env(kind, 1, 1, seed, decks, max_decisions, max_rounds=max_rounds, life_win=life_win)
     tl = TurnLog()
     v = EnvViews(env)
     rng = np.random.default_rng(seed)
@@ -167,7 +167,9 @@ def show_game(pols, kind="gravy", seed=0, greedy=False, decks=None, max_decision
         if bool(v.done[0]):
             r = int(v.result[0])
             trunc = int(env.truncated_counts()[0]) > 0
-            res = "引き分け（判断の数の上限で打ち切り）" if trunc else ("席0 の勝ち" if r > 0 else "席1 の勝ち" if r < 0 else "引き分け")
+            res = "席0 の勝ち" if r > 0 else "席1 の勝ち" if r < 0 else "引き分け"
+            if trunc:
+                res += "（上限で打ち切り" + ("。ライフの多い席の勝ち）" if r != 0 else "）")
             print(f"=== 終局: {res}、判断 {int(v.ep_len[0])}、ラウンド {int(env.last_turns()[0])} ===", file=out)
             if summary:
                 print("\n## 1 局の要約（ターンごと）\n", file=out)
@@ -184,6 +186,7 @@ def main(argv=None):
     ap.add_argument("--greedy", action="store_true", help="一番確率の高い手を選ぶ（既定は確率どおり）")
     ap.add_argument("--decks", nargs="+", default=None)
     ap.add_argument("--max-decisions", type=int, default=None)
+    add_cap_args(ap)
     ap.add_argument("--top", type=int, default=3, help="各判断で方策の上位何手を出すか（0 で出さない）")
     ap.add_argument("--no-summary", action="store_true")
     ap.add_argument("--out", default=None)
@@ -198,7 +201,9 @@ def main(argv=None):
             decks = decks or ck.get("decks")
             maxd = maxd or ck.get("max_decisions")
     f = open(args.out, "w") if args.out else sys.stdout
-    r = show_game(pols, "gravy", args.seed, args.greedy, decks, maxd, f, top=args.top, summary=not args.no_summary)
+    ck_ = cap_kwargs(args)
+    r = show_game(pols, "gravy", args.seed, args.greedy, decks, maxd, f, top=args.top, summary=not args.no_summary,
+                  max_rounds=ck_["max_rounds"], life_win=ck_["life_win"])
     if args.out:
         f.close()
         print(r)

@@ -35,7 +35,7 @@ import numpy as np
 import torch
 
 from . import decks as D
-from .envs import make_env
+from .envs import add_cap_args, make_env
 from .evaluate import RANDOM, load_agent
 from .ppo import EnvViews
 
@@ -68,12 +68,13 @@ def deck_pairs(meta: str, k: int, deck_seed: int, split: str = "holdout"):
 
 @torch.inference_mode()
 def play_ab(pol_a, pol_b, decks: list[dict], c_idx: np.ndarray, o_idx: np.ndarray, seed: int = 0, threads: int = 2,
-            max_decisions: int | None = None, greedy: bool = False, max_steps: int = 1_000_000) -> dict:
+            max_decisions: int | None = None, greedy: bool = False, max_steps: int = 1_000_000, cap: dict | None = None) -> dict:
     """K 組 × 4 局。局 i（0..K-1）は A が席 0（デッキ c_i）、局 K+i は A が席 1（デッキ o_i）。種は組 i のもの。
-    数え終わった局は無作為の手で流す（方策を呼ばない）。戻り値は 1 局 1 行の列。"""
+    数え終わった局は無作為の手で流す（方策を呼ばない）。戻り値は 1 局 1 行の列。cap は打ち切りの取り決め（norm_cap の形）。"""
     K = len(c_idx)
     n, G = 2 * K, 2
-    env = make_env("gravy", n, threads, seed, max_decisions=max_decisions)
+    ckw = norm_cap(cap, max_decisions)
+    env = make_env("gravy", n, threads, seed, **ckw)
     pool = [D.dumps(x) for x in decks]
     env.set_deck_pool(0, pool)
     env.set_deck_pool(1, pool)
@@ -190,15 +191,37 @@ def engine_commit() -> str:
         return ""
 
 
-def match_path(out: str, a: str, b: str, split: str, rep: int = 0, greedy: bool = False) -> str:
-    return os.path.join(out, f"m_{tag(a)}_{tag(b)}_{split}_r{rep}{'_greedy' if greedy else ''}.json")
+NO_CAP = dict(max_decisions=None, max_rounds=0, life_win=False)
+# 学習と同じ取り決め（2026-12-14 から）: 50 ラウンドで打ち切り、ライフの多い席の勝ち。判断の数の上限は安全のためだけ
+DEFAULT_CAP = dict(max_decisions=6000, max_rounds=50, life_win=True)
+
+
+def norm_cap(cap: dict | None, max_decisions: int | None = None) -> dict:
+    """打ち切りの取り決めを {max_decisions, max_rounds, life_win} の形に揃える（None は上限なし・引き分け = 昔の形）。"""
+    c = dict(NO_CAP)
+    c.update({k: v for k, v in (cap or {}).items() if k in NO_CAP})
+    if max_decisions:
+        c["max_decisions"] = int(max_decisions)
+    c["max_rounds"] = int(c["max_rounds"] or 0)
+    c["life_win"] = bool(c["life_win"])
+    return c
+
+
+def cap_tag(cap: dict | None) -> str:
+    c = norm_cap(cap)
+    return (f"_R{c['max_rounds']}" if c["max_rounds"] else "") + ("L" if c["life_win"] else "")
+
+
+def match_path(out: str, a: str, b: str, split: str, rep: int = 0, greedy: bool = False, cap: dict | None = None) -> str:
+    return os.path.join(out, f"m_{tag(a)}_{tag(b)}_{split}_r{rep}{'_greedy' if greedy else ''}{cap_tag(cap)}.json")
 
 
 def run_match(a: str, b: str, out: str, meta: str, k: int = 128, rep: int = 0, threads: int = 2, max_decisions: int | None = None,
-              greedy: bool = False, agents: dict | None = None, split: str = "holdout") -> dict:
+              greedy: bool = False, agents: dict | None = None, split: str = "holdout", cap: dict | None = None) -> dict:
     """A 対 B を打って JSON を書く（既にあれば読むだけ）。agents は読み込んだ方策の使い回し用。"""
     os.makedirs(out, exist_ok=True)
-    path = match_path(out, a, b, split, rep, greedy)
+    cap = norm_cap(cap, max_decisions)
+    path = match_path(out, a, b, split, rep, greedy, cap)
     if os.path.exists(path):
         with open(path) as f:
             return json.load(f)
@@ -210,10 +233,10 @@ def run_match(a: str, b: str, out: str, meta: str, k: int = 128, rep: int = 0, t
     seed = edge_seed(ia, ib, rep)
     decks, c_idx, o_idx, names, dropped = deck_pairs(meta, k, seed, split)
     t0 = time.time()
-    rows = play_ab(agents.get(a, RANDOM), agents.get(b, RANDOM), decks, c_idx, o_idx, seed, threads, max_decisions, greedy)
+    rows = play_ab(agents.get(a, RANDOM), agents.get(b, RANDOM), decks, c_idx, o_idx, seed, threads, None, greedy, cap=cap)
     sm = summarize(rows, k)
     rec = dict(a=tag(a), b=tag(b), a_iter=ia, b_iter=ib, a_path=a, b_path=b, rep=rep, seed=seed, k=k, greedy=greedy, meta=meta,
-               split=split, dropped_lists=dropped, n_lists=len(decks), engine_commit=engine_commit(), max_decisions=max_decisions,
+               split=split, dropped_lists=dropped, n_lists=len(decks), engine_commit=engine_commit(), max_decisions=cap["max_decisions"], cap=cap,
                sec=round(time.time() - t0, 1), steps=int(rows["steps"]), policy_calls=int(rows["policy_calls"]),
                pairs=[[names[int(c)], names[int(o)]] for c, o in zip(c_idx, o_idx)], **sm,
                rows={kk: [int(x) for x in vv] for kk, vv in rows.items() if isinstance(vv, np.ndarray)})
@@ -270,12 +293,18 @@ def fit_bt(n_players: int, games: list[tuple[int, int, float, float]], ridge: fl
     return d - d.mean()
 
 
-def load_matches(dir_: str, greedy: bool = False, split: str = "holdout") -> list[dict]:
+def load_matches(dir_: str, greedy: bool = False, split: str = "holdout", cap: dict | None = None) -> list[dict]:
+    """同じ条件（greedy・split・打ち切りの取り決め）の対戦だけ読む（取り決めの違う結果を 1 つの Elo に混ぜない）。"""
     out = []
+    def key(c):
+        c = norm_cap(c)
+        return c["max_rounds"], c["life_win"]
+
+    want = key(cap)
     for p in sorted(glob.glob(os.path.join(dir_, "m_*.json"))):
         with open(p) as f:
             m = json.load(f)
-        if bool(m.get("greedy")) == greedy and m.get("split", "holdout") == split:
+        if bool(m.get("greedy")) == greedy and m.get("split", "holdout") == split and key(m.get("cap")) == want:
             out.append(m)
     return out
 
@@ -361,14 +390,15 @@ def pull_ckpts(hf_repo: str, hf_prefix: str, work: str, every: int = 1) -> list[
 
 
 def auto(hf_repo: str, hf_prefix: str, work: str, meta: str, k: int, threads: int, budget_sec: float,
-         offsets=(1, 2, 4, 8), anchors=(1000, 10000), greedy: bool = False, split: str = "holdout") -> dict:
+         offsets=(1, 2, 4, 8), anchors=(1000, 10000), greedy: bool = False, split: str = "holdout", cap: dict | None = None) -> dict:
     """新しいチェックポイントを取り、まだ打っていない既定の辺を budget_sec の間だけ打ち、Elo を出し直す。"""
     t0 = time.time()
+    cap = norm_cap(cap)
     cks = pull_ckpts(hf_repo, hf_prefix, work)
     path_of = dict(cks)
     mdir = os.path.join(work, "matches")
     todo = [(a, b) for a, b in schedule([it for it, _ in cks], offsets, anchors)
-            if not os.path.exists(match_path(mdir, path_of[a], path_of[b], split, 0, greedy))]
+            if not os.path.exists(match_path(mdir, path_of[a], path_of[b], split, 0, greedy, cap))]
     # 近い世代の辺を先に（1 個前が無いとグラフがつながらない）。古いチェックポイントから
     todo.sort(key=lambda ab: (ab[0] - ab[1], ab[0]))
     agents: dict = {}
@@ -376,18 +406,19 @@ def auto(hf_repo: str, hf_prefix: str, work: str, meta: str, k: int, threads: in
     for a, b in todo:
         if time.time() - t0 > budget_sec:
             break
-        r = run_match(path_of[a], path_of[b], mdir, meta, k, 0, threads, None, greedy, agents, split)
+        r = run_match(path_of[a], path_of[b], mdir, meta, k, 0, threads, None, greedy, agents, split, cap)
         print(f"{r['a']} 対 {r['b']}: {r['score']:.3f} ± {r['se']:.3f}（{r['games']} 局、打ち切り {r['trunc']}、{r['sec']} 秒）", file=sys.stderr)
         done += 1
         for p in list(agents):   # 読み込んだ方策を溜めすぎない
             if p not in (path_of[a], path_of[b]) and len(agents) > 6:
                 del agents[p]
-    ms = load_matches(mdir, greedy, split)
+    ms = load_matches(mdir, greedy, split, cap)
     res = fit(ms) if ms else dict(players=[], matches=[], total_games=0, anchor=None, mono=[], max_abs_z=0.0)
+    res["cap"] = cap
     res["ckpts"] = [it for it, _ in cks]
     res["left"] = len(todo) - done
     res["k"], res["offsets"], res["anchors"], res["greedy"], res["split"] = k, list(offsets), list(anchors), greedy, split
-    name = "curve" + ("_train" if split == "train" else "") + ("_greedy" if greedy else "") + ".json"
+    name = "curve" + ("_train" if split == "train" else "") + ("_greedy" if greedy else "") + cap_tag(cap) + ".json"
     with open(os.path.join(work, name), "w") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
     return res
@@ -407,7 +438,7 @@ def main(argv=None):
     m.add_argument("--rep", type=int, default=0, help="同じ辺をもう一度測るときの番号（種が変わる）")
     m.add_argument("--threads", type=int, default=2)
     m.add_argument("--torch-threads", type=int, default=0)
-    m.add_argument("--max-decisions", type=int, default=None)
+    m.add_argument("--max-decisions", type=int, default=DEFAULT_CAP["max_decisions"])
     m.add_argument("--greedy", action="store_true")
     f = sub.add_parser("fit")
     f.add_argument("dir")
@@ -415,6 +446,7 @@ def main(argv=None):
     f.add_argument("--boot", type=int, default=200)
     f.add_argument("--split", choices=["holdout", "train"], default="holdout")
     f.add_argument("--greedy", action="store_true")
+    f.add_argument("--max-decisions", type=int, default=DEFAULT_CAP["max_decisions"])
     u = sub.add_parser("auto", help="HF のチェックポイントを取り、まだの辺を打ち、Elo を出し直す（何度呼んでもよい）")
     u.add_argument("--hf-repo", default="sakazaki-r/iar-ckpt")
     u.add_argument("--hf-prefix", required=True, help="例 gravy/gravy-main1/run")
@@ -427,23 +459,29 @@ def main(argv=None):
     u.add_argument("--torch-threads", type=int, default=0)
     u.add_argument("--budget-sec", type=float, default=90.0, help="この秒数を超えたら新しい対戦を始めない")
     u.add_argument("--greedy", action="store_true")
+    u.add_argument("--max-decisions", type=int, default=DEFAULT_CAP["max_decisions"])
+    for sp in (m, f, u):   # 打ち切りの取り決め（既定は学習と同じ: 50 ラウンド、ライフの多い席の勝ち）
+        add_cap_args(sp)
+        sp.set_defaults(max_rounds=DEFAULT_CAP["max_rounds"], cap_win="life")
     a = ap.parse_args(argv)
+    cap = norm_cap(dict(max_decisions=a.max_decisions, max_rounds=a.max_rounds, life_win=a.cap_win == "life"))
     if getattr(a, "torch_threads", 0) > 0:
         torch.set_num_threads(a.torch_threads)
     if a.cmd == "auto":
         res = auto(a.hf_repo, a.hf_prefix, a.work, a.opps_meta, a.pairs, a.threads, a.budget_sec, anchors=tuple(a.anchors),
-                   greedy=a.greedy, split=a.split)
+                   greedy=a.greedy, split=a.split, cap=cap)
         for p in res["players"]:
             print(f"{p['name']}: {p['elo']:+.0f} [{p['lo']:+.0f}, {p['hi']:+.0f}]", file=sys.stderr)
         print(f"チェックポイント {len(res['ckpts'])} 個、辺 {len(res['matches'])} 本（{res['total_games']} 局）、残り {res['left']} 本、"
               f"残差の最大 |z| {res['max_abs_z']:.1f}", file=sys.stderr)
         return res
     if a.cmd == "match":
-        r = run_match(a.a, a.b, a.out, a.opps_meta, a.pairs, a.rep, a.threads, a.max_decisions, a.greedy, split=a.split)
+        r = run_match(a.a, a.b, a.out, a.opps_meta, a.pairs, a.rep, a.threads, None, a.greedy, split=a.split, cap=cap)
         print(f"{r['a']} 対 {r['b']}: {r['score']:.3f} ± {r['se']:.3f}（{r['games']} 局、勝 {r['wins']} 分 {r['draws']} 負 {r['losses']}、"
               f"平均 {r['avg_len']:.0f} 判断・{r['avg_turns']:.1f} ターン、打ち切り {r['trunc']}、{r['sec']} 秒）", file=sys.stderr)
         return r
-    res = fit(load_matches(a.dir, a.greedy, a.split), a.boot)
+    res = fit(load_matches(a.dir, a.greedy, a.split, cap), a.boot)
+    res["cap"] = cap
     if a.out:
         with open(a.out, "w") as fo:
             json.dump(res, fo, ensure_ascii=False, indent=1)

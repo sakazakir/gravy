@@ -21,7 +21,7 @@ import warnings
 import numpy as np
 import torch
 
-from .envs import action_table, dims, make_env, obs_scale_vector
+from .envs import action_table, add_cap_args, cap_kwargs, dims, make_env, obs_scale_vector
 from .evaluate import RANDOM, play_match
 from .league import League
 from .model import Agent, net_from_config
@@ -33,7 +33,11 @@ def build_parser():
     ap.add_argument("--env", default="toy")
     ap.add_argument("--decks", nargs="+", default=None, help="gravy: デッキ JSON のパス（1 つなら両席、2 つなら席 0・席 1）")
     ap.add_argument("--max-decisions", type=int, default=None,
-                    help="gravy: 1 局の判断の数の上限（超えたら引き分けで打ち切り。既定 2000）")
+                    help="gravy: 1 局の判断の数の上限（超えたら打ち切り。既定 2000）")
+    add_cap_args(ap)
+    ap.add_argument("--fresh-env", action="store_true",
+                    help="--resume のとき、チェックポイントの対局の途中の状態を戻さず、全局を最初から始める"
+                         "（打ち切りの取り決めやエンジンを変えて続きを回すとき。状態のバイト列は版が違うと読めない）")
     # 学習用デッキの分布（gravy。train/deck_dist.py）
     ap.add_argument("--deck-pool", default=None, help="gravy: 基本のリストのディレクトリ（か 1 ファイル）。自分側はここから入れ替える")
     ap.add_argument("--opp-pool", default=None, help="gravy: 相手のリストのディレクトリ（か 1 ファイル）。そのまま・等確率で使う")
@@ -209,11 +213,15 @@ def train(args) -> dict:
             raise FileNotFoundError(f"{args.out} にチェックポイントが無い")
         ck = torch.load(path, map_location="cpu", weights_only=False)
         # 形に関わる設定はチェックポイントのものを使う（反復の上限・出力先・表示などは今の引数）
+        # threads は結果に影響しない（局ごとの種で決まる）。max_hours・fresh_env は「今回の実行の」設定。
         keep_now = {"iters", "out", "resume", "quiet", "eval_every", "ckpt_every", "keep", "keep_age", "warn_gap", "device",
-                    "torch_threads", "threads", "eval_envs"}  # threads は結果に影響しない（局ごとの種で決まる）
+                    "torch_threads", "threads", "eval_envs", "max_hours", "fresh_env"}
+        # 打ち切りの取り決めは、続きを回すときに引数で明示すればそれを使い、無ければチェックポイントのもの
+        explicit = {"max_decisions", "max_rounds", "cap_win"}
         for k, v in ck["args"].items():
-            if k not in keep_now and hasattr(args, k):
-                setattr(args, k, v)
+            if k in keep_now or not hasattr(args, k) or (k in explicit and getattr(args, k) is not None):
+                continue
+            setattr(args, k, v)
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
@@ -231,7 +239,7 @@ def train(args) -> dict:
     agent = Agent(net, dev, amp=args.amp, compile=args.compile)
     cfg = ppo_config(args)
     opt = make_optimizer(agent, cfg)
-    env = make_env(args.env, args.envs, args.threads, args.seed, args.decks, args.max_decisions)
+    env = make_env(args.env, args.envs, args.threads, args.seed, args.decks, **cap_kwargs(args))
     dist = None
     if ck is not None and ck.get("deck_dist") is not None:
         from .deck_dist import DeckDistribution
@@ -264,7 +272,8 @@ def train(args) -> dict:
     if ck:
         agent.net.load_state_dict(ck["model"])
         opt.load_state_dict(ck["opt"])
-        env.set_state(ck["env_state"])
+        if not args.fresh_env:
+            env.set_state(ck["env_state"])
         if ck.get("league") is not None:  # --ckpt-no-league で保存したものは空から溜め直す
             league.load_state_dict(ck["league"])
         torch.set_rng_state(ck["rng_torch"])
@@ -276,14 +285,14 @@ def train(args) -> dict:
     if dist is not None:
         every = max(args.deck_every, 1)
         n_pool = dist.apply(env, start - ((start - 1) % every))
-        if not ck:
+        if not ck or args.fresh_env:
             env.reset()  # 最初の局から分布のデッキで
         if not args.quiet:
             print(f"学習用デッキの分布（席 {dist.seats}）: 基本 {len(dist.bases)}・相手 {len(dist.opps)}（mixed の重み {dist.opp_frac}）・"
                   f"変種 {dist.n_variants}（入れ替え 0..{dist.swap_max}、装備 {dist.gear_swap}）→ 集合 {n_pool} 個", file=sys.stderr)
     buf = RolloutBuffer(cfg.n_steps, args.envs, obs_dim, cobs_dim, n_actions, dev)
     col = Collector(env, agent, buf, league)
-    eval_env = (make_env(args.env, args.eval_envs, args.threads, args.seed + 999_983, args.decks, args.max_decisions)
+    eval_env = (make_env(args.env, args.eval_envs, args.threads, args.seed + 999_983, args.decks, **cap_kwargs(args))
                 if args.eval_every > 0 else None)
     log_path = os.path.join(args.out, "log.jsonl")
     if not ck and os.path.exists(log_path):

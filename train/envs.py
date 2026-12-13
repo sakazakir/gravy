@@ -37,17 +37,38 @@ def env_class(kind: str):
     return getattr(g, ENV_KINDS[kind])
 
 
-def make_env(kind: str, n_envs: int, n_threads: int = 1, seed: int = 0, decks=None, max_decisions=None):
-    """decks（デッキ JSON のパス 1 つか [席0, 席1]）と max_decisions は gravy だけ（None なら既定）。"""
+def make_env(kind: str, n_envs: int, n_threads: int = 1, seed: int = 0, decks=None, max_decisions=None,
+             max_rounds=None, life_win=None):
+    """decks（デッキ JSON のパス 1 つか [席0, 席1]）と max_decisions は gravy だけ（None なら既定）。
+    max_rounds（ラウンドの上限。両者がその回数のターンを終えたら打ち切り）と life_win（打ち切りの局をライフの多い席の
+    勝ちにする。既定は引き分け）も gravy だけ。"""
     kw = {}
     if kind in CONFIGURABLE:
         if decks:
             kw["decks"] = list(decks) if not isinstance(decks, str) else decks
         if max_decisions:
             kw["max_decisions"] = int(max_decisions)
-    elif decks or max_decisions:
-        raise ValueError(f"環境 {kind!r} は decks / max_decisions を取らない")
+        if max_rounds:
+            kw["max_rounds"] = int(max_rounds)
+        if life_win:
+            kw["life_win"] = True
+    elif decks or max_decisions or max_rounds or life_win:
+        raise ValueError(f"環境 {kind!r} は decks / max_decisions / max_rounds / life_win を取らない")
     return env_class(kind)(n_envs, n_threads, seed, **kw)
+
+
+def cap_kwargs(args) -> dict:
+    """argparse の結果から打ち切りの取り決め（make_env の引数）を取り出す。無い属性は既定。"""
+    return dict(max_decisions=getattr(args, "max_decisions", None), max_rounds=getattr(args, "max_rounds", None) or 0,
+                life_win=(getattr(args, "cap_win", None) or "draw") == "life")
+
+
+def add_cap_args(ap):
+    """打ち切りの取り決めの引数（学習・評価・表示で同じ名前）。"""
+    ap.add_argument("--max-rounds", type=int, default=None,
+                    help="ラウンドの上限（gravy。無し・0 = 上限なし）。両者がこの回数のターンを終えたら打ち切る")
+    ap.add_argument("--cap-win", choices=["draw", "life"], default=None,
+                    help="打ち切りの局の結果（gravy）: draw = 引き分け（既定）、life = ライフの多い席の勝ち（同じなら引き分け）")
 
 
 def obs_scale_vector(kind: str, default: float = 0.125):

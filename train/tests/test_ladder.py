@@ -100,3 +100,25 @@ def test_play_ab_rows_are_complete_and_paired():
     # A の得点は席で符号を直す
     s = ladder.score_a(dict(result=np.array([1, 1, -1, 0]), a_seat=np.array([0, 1, 1, 0])))
     assert s.tolist() == [1.0, 0.0, 1.0, 0.5]
+
+
+def test_cap_rule_is_passed_and_kept_apart(tmp_path):
+    # 打ち切りの取り決め（ラウンドの上限・ライフの多い席の勝ち）が対局に効き、取り決めの違う結果は別のファイル・別の Elo になる
+    decks, c, o, _, _ = ladder.deck_pairs(META, 3, 1)
+    cap = ladder.norm_cap(dict(max_rounds=3, life_win=True), 100000)
+    r_life = ladder.play_ab(RANDOM, RANDOM, decks, c, o, seed=5, threads=2, cap=cap)
+    r_draw = ladder.play_ab(RANDOM, RANDOM, decks, c, o, seed=5, threads=2, cap=dict(cap, life_win=False))
+    assert r_life["turns"].max() <= 3 and r_life["trunc"].sum() >= 10
+    assert (r_draw["result"][r_draw["trunc"] > 0] == 0).all()
+    assert (r_life["result"] != 0).sum() > (r_draw["result"] != 0).sum()
+    assert ladder.cap_tag(None) == "" and ladder.cap_tag(cap) == "_R3L" and ladder.cap_tag(ladder.DEFAULT_CAP) == "_R50L"
+    assert ladder.match_path("d", "a.pt", "b.pt", "holdout", 0, False, cap) != ladder.match_path("d", "a.pt", "b.pt", "holdout")
+    # load_matches は取り決めで選り分ける
+    import json
+    base = dict(a="x", b="y", greedy=False, split="holdout")
+    for name, cp in (("m_1.json", None), ("m_2.json", cap)):
+        rec = dict(base) if cp is None else dict(base, cap=cp)
+        with open(tmp_path / name, "w") as f:
+            json.dump(rec, f)
+    assert len(ladder.load_matches(str(tmp_path))) == 1 and len(ladder.load_matches(str(tmp_path), cap=cap)) == 1
+    assert ladder.load_matches(str(tmp_path), cap=cap)[0]["cap"]["max_rounds"] == 3

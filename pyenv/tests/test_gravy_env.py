@@ -134,6 +134,33 @@ def test_truncation():
     assert (lens[(dones == 1)] == 30).sum() >= tr
 
 
+def test_round_cap_life_win():
+    # ラウンドの上限: 同じ種なら、決め方（引き分け / ライフの多い席の勝ち）が違っても同じ手で同じ長さの局になる
+    def play(**kw):
+        e = E(128, 2, 4, max_decisions=100000, max_rounds=3, **kw)
+        hist = run(e, 400)
+        dones = np.stack([h[4] for h in hist])
+        res = np.stack([h[5] for h in hist])
+        lens = np.stack([h[6] for h in hist])
+        return e, dones, res, lens
+
+    e0, d0, r0, l0 = play()
+    e1, d1, r1, l1 = play(life_win=True)
+    np.testing.assert_array_equal(d0, d1)
+    np.testing.assert_array_equal(l0, l1)
+    assert d0.sum() > 128
+    tr = int(e0.truncated_counts().sum())
+    assert tr > 0.9 * d0.sum() and tr == int(e1.truncated_counts().sum())
+    assert e0.last_turns()[e0.episode_counts() > 0].max() <= 3
+    # 引き分けの決め方では打ち切りは全部 0。ライフの決め方では同じ局の一部に勝敗が付き、残り（同点）は 0 のまま
+    assert (r0[d0 == 1] == 0).sum() >= tr
+    nz = (r1[d1 == 1] != 0).sum()
+    assert nz > 0.2 * tr
+    assert ((r0 != 0) & (r1 != r0)).sum() == 0  # 上限の前に決着した局は変わらない
+    with pytest.raises(ValueError):
+        E(2, 1, 0, max_round=3)
+
+
 def test_state_roundtrip():
     e = E(50, 2, 5)
     run(e, 77)

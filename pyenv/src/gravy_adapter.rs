@@ -7,6 +7,11 @@
 //!   マスクの書き込みと次の手の照合に使い回す（1 手で `legal()` を余分に呼ばない）。
 //! - 打ち切り: 判断の数（この局で step_auto を呼んだ回数。両席の合計）が `max_decisions` に達したら引き分け（result 0）。
 //!   無作為の方策ではデッキが尽きて終わらない局がある（Talishar は山札切れで終局しない）ため。
+//!   `max_rounds`（0 = なし）を置くと、両者が同じ回数（max_rounds 回）のターンを終えた所でも打ち切る
+//!   （ラウンド = Talishar の CurrentTurn = `Game::turn_no`。判断の数と違って方策からも見え、引き延ばせない）。
+//!   `life_win` を立てると、打ち切りの局はライフの多い席の勝ち（同じなら引き分け）。公式の大会規定の、決勝ラウンドで
+//!   時間切れになったときの決め方（ライフの多いヒーローの勝ち）と同じ。立てなければ今までどおり引き分け。
+//!   どちらも Talishar のルールの外（学習・評価のための取り決め）なので、エンジン本体ではなくこのラッパーに置く。
 //! - 状態は POD（`Game` も `ActionList` も固定長）。`VecCore::save_state` はバイト列をそのまま写す。
 //!   設定（デッキ）は状態に入れない（再開するときは同じ設定で VecEnv を作る）。
 
@@ -213,6 +218,10 @@ pub struct GravyCfg {
     /// 先攻: false = 局の種から、true = (種の番号 + 何局目か) の偶奇
     pub alternate_first: bool,
     pub max_decisions: u32,
+    /// ラウンドの上限（0 = なし）。両者が max_rounds 回のターンを終えた所で打ち切る
+    pub max_rounds: u32,
+    /// 打ち切りの局をライフの多い席の勝ちにする（同じなら引き分け）。false は引き分け
+    pub life_win: bool,
     pub deck_paths: [String; 2],
 }
 
@@ -239,6 +248,8 @@ impl GravyCfg {
             assign: Default::default(),
             alternate_first: false,
             max_decisions,
+            max_rounds: 0,
+            life_win: false,
             deck_paths: Default::default(),
         })
     }
@@ -324,6 +335,8 @@ pub struct GravyEnv {
     /// この局で step_auto を呼んだ回数
     pub decisions: u32,
     pub truncated: bool,
+    /// 打ち切りの局の結果（0 = 席 0 の勝ち、1 = 席 1 の勝ち、2 = 引き分け）。truncated のときだけ意味がある
+    pub trunc_winner: u8,
     /// 今の局の席 0・席 1 のデッキの ID（集合の `ids`）
     pub deck_ids: [i32; 2],
 }
@@ -345,6 +358,14 @@ impl GravyEnv {
         }
     }
 
+    /// ラウンドの上限に達したか: 両者が max_rounds 回のターンを終えた（先攻は ラウンド 0..max_rounds-1、後攻は 1..max_rounds）。
+    /// turn_no は先攻のターンの終わりに増えるので、turn_no == max_rounds で手番が先攻に戻った所がその時点。
+    #[inline]
+    fn rounds_up(&self, cfg: &GravyCfg) -> bool {
+        let t = self.g.turn_no as u32;
+        cfg.max_rounds > 0 && (t > cfg.max_rounds || (t == cfg.max_rounds && self.g.main == self.g.first))
+    }
+
     /// 合法手を [{"index": 行動番号, "action": 正規化した入力}] の JSON 文字列に（show_game 用。対局の経路の外）。
     fn legal_json(&self) -> String {
         let parts: Vec<String> = self
@@ -364,7 +385,7 @@ impl EnvCore for GravyEnv {
     type Cfg = GravyCfg;
 
     fn blank(cfg: &GravyCfg) -> Self {
-        GravyEnv { g: Game::new(&cfg.base, 0), legal: ActionList::default(), decisions: 0, truncated: false, deck_ids: [0; 2] }
+        GravyEnv { g: Game::new(&cfg.base, 0), legal: ActionList::default(), decisions: 0, truncated: false, trunc_winner: 2, deck_ids: [0; 2] }
     }
 
     fn reset(&mut self, cfg: &GravyCfg, seed: u64) {
@@ -408,6 +429,7 @@ impl EnvCore for GravyEnv {
         self.g.main = first;
         self.decisions = 0;
         self.truncated = false;
+        self.trunc_winner = 2;
         self.advance();
     }
 
@@ -453,7 +475,7 @@ impl EnvCore for GravyEnv {
     fn winner(&self) -> Option<u8> {
         match self.g.winner() {
             Some(w) => Some(w),
-            None if self.truncated => Some(2),
+            None if self.truncated => Some(self.trunc_winner),
             None => None,
         }
     }
@@ -478,8 +500,16 @@ impl EnvCore for GravyEnv {
         self.g.step(a);
         self.decisions += 1;
         self.advance();
-        if !self.g.is_over() && self.decisions >= cfg.max_decisions {
+        if !self.g.is_over() && (self.decisions >= cfg.max_decisions || self.rounds_up(cfg)) {
             self.truncated = true;
+            let (l0, l1) = (self.g.p[0].life, self.g.p[1].life);
+            self.trunc_winner = if !cfg.life_win || l0 == l1 {
+                2
+            } else if l0 > l1 {
+                0
+            } else {
+                1
+            };
             self.legal.clear();
         }
     }
@@ -559,6 +589,73 @@ mod tests {
             }
         }
         assert!(trunc < 30, "打ち切り {trunc}/60");
+    }
+
+    /// ラウンドの上限: 両者が同じ回数のターンを終えた所で初めて打ち切り、life_win ならライフの多い席の勝ち（同じなら引き分け）。
+    #[test]
+    fn round_cap_and_life_win() {
+        const R: u32 = 4;
+        let mut cfg = GravyCfg::from_paths(&[DEFAULT_DECK.to_string()], 100_000).unwrap();
+        cfg.max_rounds = R;
+        let up = |e: &GravyEnv| {
+            let t = e.g.turn_no as u32;
+            t > R || (t == R && e.g.main == e.g.first)
+        };
+        for life_win in [true, false] {
+            cfg.life_win = life_win;
+            let (mut by_life, mut ties, mut natural) = (0, 0, 0);
+            let mut m = vec![0u8; ENGINE_N_ACTIONS];
+            let (mut o, mut c) = (vec![0u8; obs::OBS_DIM], vec![0u8; obs::COBS_DIM]);
+            for s in 0..300u64 {
+                let mut e = GravyEnv::blank(&cfg);
+                e.reset(&cfg, s);
+                let mut rng = (s + 5) | 1;
+                // 手番の入れ替わりを数える（自動で進んだターンは見えないので、下限）
+                let (mut turns, mut last_main) = ([0u32; 2], e.g.main);
+                while e.winner().is_none() {
+                    assert!(!up(&e), "上限に達した局面で判断を求めない（種 {s}）");
+                    e.write_obs(&mut o, &mut c, &mut m);
+                    let a = pick_uniform(&m, &mut rng);
+                    e.step_auto(&cfg, a);
+                    if e.g.main != last_main {
+                        turns[last_main as usize] += 1;
+                        last_main = e.g.main;
+                    }
+                }
+                if !e.truncated() {
+                    natural += 1;
+                    continue;
+                }
+                assert!(up(&e), "打ち切りはラウンドの上限だけ（判断の上限は遠い。種 {s}）");
+                assert!(turns[0] <= R && turns[1] <= R, "どちらの席も {R} 回を超えるターンをしていない: {turns:?}（種 {s}）");
+                let (l0, l1) = (e.g.p[0].life, e.g.p[1].life);
+                let want = if !life_win || l0 == l1 {
+                    2
+                } else if l0 > l1 {
+                    0
+                } else {
+                    1
+                };
+                assert_eq!(e.winner(), Some(want), "ライフ {l0}/{l1}（種 {s}）");
+                if want == 2 {
+                    ties += 1;
+                } else {
+                    by_life += 1;
+                }
+            }
+            assert!(natural < 30, "{R} ラウンドで終わる無作為の局は少ない: {natural}");
+            if life_win {
+                // 無作為の 4 ラウンドではまだ誰も削れていない局（40/40）も多い。勝敗の付く局がまとまって出ることだけ見る
+                assert!(by_life > 100 && ties > 0, "勝敗 {by_life}・同点 {ties}");
+            } else {
+                assert_eq!(by_life, 0);
+            }
+        }
+        // max_rounds = 0（既定）は上限なし
+        let cfg0 = GravyCfg::from_paths(&[DEFAULT_DECK.to_string()], 400).unwrap();
+        assert!(cfg0.max_rounds == 0 && !cfg0.life_win);
+        let (d, w, _) = run_one(&cfg0, 1, 3);
+        assert!(w.is_some() && d <= 400);
     }
 
     #[test]

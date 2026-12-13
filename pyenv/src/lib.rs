@@ -4,7 +4,8 @@
 //! - `ToyVecEnv`     : おもちゃのゲーム（観測 14、critic 追加 6、行動 13）
 //! - `ToyBigVecEnv`  : 同じゲームを本物の大きさ（観測 600、行動 400）に広げた版（配管の計測用）
 //! - `GravyVecEnv`   : 本物のエンジン（engine/。観測は engine/src/obs.rs、行動は Action::index()）。
-//!   追加の引数 `decks`（デッキ JSON のパス 1 つか 2 つ）、`max_decisions`（判断の数の上限。超えたら引き分けで打ち切り）
+//!   追加の引数 `decks`（デッキ JSON のパス 1 つか 2 つ）、`max_decisions`（判断の数の上限。超えたら引き分けで打ち切り）、
+//!   `max_rounds`（ラウンドの上限。0 = なし）、`life_win`（打ち切りの局をライフの多い席の勝ちにする）
 //!
 //! 使い方は `pyenv/README.md`。
 
@@ -43,6 +44,8 @@ mod py {
             use crate::gravy_adapter::*;
             let mut decks: Vec<String> = vec![DEFAULT_DECK.to_string()];
             let mut maxd = DEFAULT_MAX_DECISIONS;
+            let mut max_rounds: u32 = 0;
+            let mut life_win = false;
             if let Some(k) = kw {
                 for (key, v) in k.iter() {
                     let key: String = key.extract()?;
@@ -54,11 +57,18 @@ mod py {
                             decks = if let Ok(s) = v.extract::<String>() { vec![s] } else { v.extract::<Vec<String>>()? };
                         }
                         "max_decisions" => maxd = v.extract()?,
-                        _ => return Err(PyValueError::new_err(format!("知らない引数 {key}（decks, max_decisions）"))),
+                        "max_rounds" => max_rounds = v.extract()?,
+                        "life_win" => life_win = v.extract()?,
+                        _ => {
+                            return Err(PyValueError::new_err(format!("知らない引数 {key}（decks, max_decisions, max_rounds, life_win）")))
+                        }
                     }
                 }
             }
-            GravyCfg::from_paths(&decks, maxd).map_err(PyValueError::new_err)
+            let mut c = GravyCfg::from_paths(&decks, maxd).map_err(PyValueError::new_err)?;
+            c.max_rounds = max_rounds;
+            c.life_win = life_win;
+            Ok(c)
         }
     }
 
