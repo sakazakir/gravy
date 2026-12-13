@@ -311,39 +311,7 @@ fn discard_hand(g: &mut Game, p: u8, i: usize) -> u8 {
     c
 }
 
-/// 手札の i 枚目をデッキの一番下へ（非公開。REMOVEMYHAND → ADDBOTDECK、GameLogic.php:727-735,1176-1181）。
-/// K4（Crown of Providence）も同じ名前の関数を持つ（マージのときに 1 つにする）。
-/// 既知情報: 相手にはどのカードか分からないので、手札にあると知られていたカードは「どこかにある」へ、
-/// 下の公開の区間は新しい（知られていない）1 枚の上になるので「デッキのどこかにある」へ移す（持ち主だけが知る底は追跡しない）。
-pub fn put_hand_card_on_bottom(g: &mut Game, p: u8, i: usize) -> u8 {
-    let pl = p as usize;
-    if i >= g.p[pl].hand.len() {
-        return 0;
-    }
-    let c = g.p[pl].hand.remove(i);
-    let len_before = g.p[pl].deck.len();
-    {
-        let pp = &mut g.p[pl];
-        let k = &mut pp.kn;
-        let top = k.top_pub as usize;
-        let bot = k.bot_pub as usize;
-        for j in len_before.saturating_sub(bot)..len_before {
-            if j >= top && k.kdeck.len() < 16 {
-                k.kdeck.push(pp.deck.c[j]);
-            }
-        }
-        k.bot_pub = 0;
-        for j in 0..k.khand.len() {
-            if k.khid.len() < 16 {
-                let x = k.khand.c[j];
-                k.khid.push(x);
-            }
-        }
-        k.khand.clear();
-    }
-    g.p[pl].deck.push(c);
-    c
-}
+use super::v11_k4::put_hand_card_on_bottom;
 
 fn k1_prompt(g: &mut Game, phase: u8, card: u8) -> Ret {
     g.phase = phase;

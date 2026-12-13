@@ -257,32 +257,16 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
 }
 
 // ======================= 手札・アーセナルをデッキの底へ（非公開） =======================
-/// 隠れたカード（手札・裏向きのアーセナル）を非公開でデッキの底へ置いた**後**の既知情報。
-/// 相手はどのカードが手札を離れたか分からないので「手札にあると知られている」は「どこかにある」へ移し、
+/// 隠れたカード（手札・裏向きのアーセナル）を非公開でデッキの底へ置いた**後**の既知情報（know.rs の 2 つをまとめて呼ぶ）。
+/// 相手はどのカードが手札（か裏向きのアーセナル）を離れたか分からないので「手札にあると知られている」は「どこかにある」へ移し、
 /// 底の既知の区間は 1 枚目が分からなくなるので「デッキのどこかにある」へ移す。
 fn kn_hidden_to_bottom(g: &mut Game, p: u8) {
-    let pl = &mut g.p[p as usize];
-    let len = pl.deck.len();
-    let k = &mut pl.kn;
-    // 置いたカード（一番下）を除く、既知だった下の区間
-    let nb = (k.bot_pub as usize).min(len.saturating_sub(1));
-    for j in 0..nb {
-        let c = pl.deck.c[len - 2 - j];
-        // 上の既知の区間と重なっている所は上として残るので重ねて数えない
-        if len - 2 - j >= k.top_pub as usize && k.kdeck.len() < 16 {
-            k.kdeck.push(c);
-        }
-    }
-    k.bot_pub = 0;
-    for j in 0..k.khand.len() {
-        if k.khid.len() < 16 {
-            k.khid.push(k.khand.c[j]);
-        }
-    }
-    k.khand.clear();
+    g.kn_bottom_private(p);
+    g.kn_hand_private_left(p);
 }
 
-/// 手札の i 枚目をデッキの底へ（非公開。ログ「A card was put on the bottom of the deck.」だけ）。K1 の Sink Below と同じ動き。
+/// 手札の i 枚目をデッキの底へ（非公開。ログ「A card was put on the bottom of the deck.」だけ。REMOVEMYHAND → ADDBOTDECK、
+/// GameLogic.php:727-735,1176-1181）。K1 の Sink Below もこれを使う。
 pub fn put_hand_card_on_bottom(g: &mut Game, p: u8, i: usize) -> u8 {
     let pl = p as usize;
     if i >= g.p[pl].hand.len() {

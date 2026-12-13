@@ -42,6 +42,28 @@ def git_head() -> str:
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
 
 
+SRC_PREFIX = "gravy-src"               # --src-ref のコードの置き場所（OUT_REPO の中。<sha>.tar.gz）
+
+
+def src_sha(ref: str) -> str:
+    return subprocess.check_output(["git", "rev-parse", f"{ref}^{{commit}}"], cwd=REPO_ROOT, text=True).strip()
+
+
+def upload_src(sha: str) -> str:
+    """手元の git のコミットを tar.gz にして HF（OUT_REPO の gravy-src/<sha>.tar.gz）に置き、repo の中のパスを返す。
+    private のリポジトリでも台に GitHub の鍵を渡さずに済み、push していないコミットでも起動できる（scripts/tbox.py と同じ考え方）。
+    同じコミットが既にあれば上げ直さない。"""
+    path = f"{SRC_PREFIX}/{sha}.tar.gz"
+    if any(f == path for f in hfread.list_files(OUT_REPO, SRC_PREFIX)):
+        return path
+    data = subprocess.check_output(["git", "archive", "--format=tar.gz", sha], cwd=REPO_ROOT)
+    from huggingface_hub import CommitOperationAdd, HfApi
+    HfApi(token=os.environ[hfread.TOKEN_ENV]).create_commit(
+        repo_id=OUT_REPO, repo_type="dataset", commit_message=f"gravy src {sha[:10]}",
+        operations=[CommitOperationAdd(path_in_repo=path, path_or_fileobj=data)])
+    return path
+
+
 def commit_on_github(repo: str, sha: str) -> bool | None:
     """そのコミットを GitHub から取れるか（無料の読み取り）。分からなければ None。"""
     try:
@@ -95,6 +117,8 @@ def pod_env(a, offer: dict, plan: dict, commit: str, name: str) -> dict:
         env.update(OUT_REPO=OUT_REPO, CKPT_REPO=CKPT_REPO, CKPT_PREFIX=f"gravy/{a.ckpt_run or name}", HF_TOKEN=tok)
     if a.github_token_env and os.environ.get(a.github_token_env):
         env["GH_TOKEN"] = os.environ[a.github_token_env]
+    if getattr(a, "src_ref", None):
+        env.update(SRC_HF_REPO=OUT_REPO, SRC_HF_PATH=f"{SRC_PREFIX}/{commit}.tar.gz")
     return env
 
 
@@ -198,6 +222,9 @@ def main(argv=None) -> int:
     p.add_argument("--monthly-cap-usd", type=float, default=600.0,
                    help="pods.json（iar-simu と共有）の今月の合計（実績＋動いている台の上限）＋今回の上限がこれを超えたら起動しない")
     p.add_argument("--commit", default=None, help="既定は手元の HEAD（GitHub に push 済みであること）")
+    p.add_argument("--src-ref", default=None,
+                   help="手元の git の ref（HEAD・ブランチ・sha）を tar.gz にして HF 経由で台へ渡す（GitHub から取らない。"
+                        "private のリポジトリ・push していないコミット向け。HF_TOKEN が要る）")
     p.add_argument("--repo", default=DEFAULT_REPO)
     p.add_argument("--image", default=DEFAULT_IMAGE)
     p.add_argument("--name", default=None, help="台の名前（label）。既定 gravy-<月日-時分>")
@@ -223,7 +250,9 @@ def main(argv=None) -> int:
     name = a.name or time.strftime("gravy-%m%d-%H%M")
     if not name.startswith("gravy"):
         name = "gravy-" + name
-    commit = a.commit or git_head()
+    if a.src_ref and a.commit:
+        p.error("--src-ref と --commit は同時に渡さない")
+    commit = src_sha(a.src_ref) if a.src_ref else (a.commit or git_head())
     if not re.fullmatch(r"[0-9a-f]{7,40}", commit):
         print(f"--commit は sha で渡す: {commit!r}", file=sys.stderr)
         return 2
@@ -260,7 +289,12 @@ def main(argv=None) -> int:
     print(f"cmd: {a.cmd}")
     if "HF_TOKEN" not in env:
         print("注意: HF_TOKEN が無いので、結果もチェックポイントも外へ逃がせない（台が消えると全部消える）。本番では必ず設定する", file=sys.stderr)
-    on_gh = commit_on_github(a.repo, commit)
+    if a.src_ref and "HF_TOKEN" not in env:
+        print("--src-ref は HF_TOKEN が要る（コードを HF 経由で渡すため）", file=sys.stderr)
+        return 3
+    on_gh = True if a.src_ref else commit_on_github(a.repo, commit)
+    if a.src_ref:
+        print(f"コードは HF 経由（{OUT_REPO}/{SRC_PREFIX}/{commit[:10]}….tar.gz。起動のときに上げる）")
     if on_gh is False:
         print(f"注意: {commit[:10]} は GitHub の {a.repo} に無い（push してから起動する）", file=sys.stderr)
     if a.dry_run:
@@ -280,6 +314,8 @@ def main(argv=None) -> int:
     if spent + a.budget > a.monthly_cap_usd:
         print(f"月間上限を超えるので起動しない（--budget を {max(0.0, a.monthly_cap_usd - spent):.2f} 以下に）", file=sys.stderr)
         return 5
+    if a.src_ref:
+        upload_src(commit)
     attempt = 0
     while True:
         def body_for(o):

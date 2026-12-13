@@ -122,12 +122,30 @@ impl Game {
 
     /// デッキの一番上に 1 枚置いた**後**に呼ぶ（v1.1 以降のカード用）。public: 全員がそのカードを知っている、
     /// own: 持ち主が知っている（public なら own も真とみなす）。
+    /// 非公開で置くとき、全員が知っていた上の区間は分からない 1 枚の下になって位置を表せなくなるので、
+    /// 「デッキのどこかにある」（kdeck）へ移す（下の既知の区間と重なる位置は下として残るので重ねて数えない）。
+    /// 持ち主はその区間を引き続き知っている（top_own に含める）。
     pub fn kn_put_top(&mut self, p: u8, public: bool, own: bool) {
         let pl = &mut self.p[p as usize];
         let len = pl.deck.len();
         let top = pl.deck.c[0];
         let k = &mut pl.kn;
-        k.top_pub = if public { (k.top_pub + 1).min(len as u8) } else { 0 };
+        if public {
+            k.top_pub = (k.top_pub + 1).min(len as u8);
+        } else if k.top_pub > 0 {
+            // 置く前の上の区間は、今の添字 1..=top_pub
+            let t = (k.top_pub as usize).min(len - 1);
+            let b0 = len - (k.bot_pub as usize).min(len);
+            for j in 1..=t {
+                if j < b0 {
+                    push_lossy(&mut k.kdeck, pl.deck.c[j]);
+                }
+            }
+            let m = t.max(k.top_own as usize).min(KTOP).min(len - 1);
+            k.ktop[..m].copy_from_slice(&pl.deck.c[1..1 + m]);
+            k.top_own = m as u8;
+            k.top_pub = 0;
+        }
         if public || own {
             let n = (k.top_own as usize).min(KTOP - 1);
             k.ktop.copy_within(0..n, 1);
@@ -139,6 +157,63 @@ impl Game {
         if (k.bot_pub as usize) >= len {
             k.bot_pub = (len - 1) as u8;
         }
+    }
+
+    /// デッキの一番上（添字 0）から c を**非公開で**取り出した**後**に呼ぶ（OPT: 持ち主だけが見て、必ずデッキへ戻す）。
+    /// 相手に分かるのは「上から 1 枚取った」ことだけなので、位置の分からない既知（kdeck・khid）をカードの種類で触らない
+    /// （触ると、隠れたカードが何だったかが相手の観測に漏れる。v1.1 レビュー k2 重大）。
+    /// 全員が知っている位置のカードだったら、戻る位置（上か下か、その中の順）は相手に分からないので
+    /// 「デッキのどこかにある」（kdeck）へ移す。戻すまでの間は `kn_check` が選択肢に置いたカードもデッキとして数える。
+    pub fn kn_deck_top_taken_private(&mut self, p: u8, c: u8) {
+        let pl = &mut self.p[p as usize];
+        let len_before = pl.deck.len() + 1;
+        let k = &mut pl.kn;
+        let was_pub = k.is_pub_pos(0, len_before);
+        if k.top_pub > 0 {
+            k.top_pub -= 1;
+        }
+        if k.top_own > 0 {
+            let n = k.top_own as usize;
+            k.ktop.copy_within(1..n, 0);
+            k.ktop[n - 1] = 0;
+            k.top_own -= 1;
+        }
+        if (k.bot_pub as usize) >= len_before {
+            k.bot_pub -= 1;
+        }
+        if was_pub {
+            push_lossy(&mut k.kdeck, c);
+        }
+    }
+
+    /// 隠れたカードを**非公開で**デッキの一番下に置いた**後**に呼ぶ（Sink Below・Crown of Providence・OPT の下）。
+    /// 下の既知の区間は、分からない 1 枚の上にずれて位置を表せなくなるので「デッキのどこかにある」（kdeck）へ移す。
+    /// 上の既知の区間と重なる位置は上として残るので重ねて数えない（持ち主だけが知る底は追跡しない）。
+    pub fn kn_bottom_private(&mut self, p: u8) {
+        let pl = &mut self.p[p as usize];
+        let len = pl.deck.len();
+        let k = &mut pl.kn;
+        // 置いたカード（添字 len-1）を除く、既知だった下の区間は添字 len-1-nb .. len-1
+        let nb = (k.bot_pub as usize).min(len.saturating_sub(1));
+        for j in (len - 1 - nb)..(len.saturating_sub(1)) {
+            if j >= k.top_pub as usize {
+                push_lossy(&mut k.kdeck, pl.deck.c[j]);
+            }
+        }
+        k.bot_pub = 0;
+    }
+
+    /// 手札か裏向きのアーセナルから 1 枚が**非公開で**離れた（デッキの底へ）。相手はどのカードが離れたか分からないので、
+    /// 「手札にあると知られている」カードは「どこかにある」（khid）へ移す。
+    /// 裏向きのアーセナルから離れたときも同じ: 手札と裏向きのアーセナルは 1 つの区域として追跡しているので、離れた 1 枚が
+    /// 既知のカードかもしれない（残すと不変量が壊れ、離れたカードの種類で分ければ漏れになる。v1.1 レビュー k4 軽微2 は直さない）。
+    pub fn kn_hand_private_left(&mut self, p: u8) {
+        let k = &mut self.p[p as usize].kn;
+        for j in 0..k.khand.len() {
+            let c = k.khand.c[j];
+            push_lossy(&mut k.khid, c);
+        }
+        k.khand.clear();
     }
 
     /// 上から n 枚を全員に公開する（カードはデッキに残る）。
@@ -249,6 +324,14 @@ impl Game {
             let mut cd = [0i32; 256];
             for &c in pl.deck.as_slice() {
                 cd[c as usize] += 1;
+            }
+            // OPT で見ている間のカードはデッキから取り除かれて選択肢にある（必ずデッキへ戻る）ので、デッキとして数える
+            if self.phase == PH_OPT && self.current as usize == p {
+                for o in &self.opts[..self.n_opts as usize] {
+                    if o.zone == crate::cards::v11_k2::Z_OPT {
+                        cd[(o.idx & 0x7f) as usize] += 1;
+                    }
+                }
             }
             let mut bad = None;
             self.kn_for_each_known_deck(p as u8, |c| {

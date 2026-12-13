@@ -242,8 +242,9 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             g.n_opts = 0;
             for _ in 0..n {
                 let c = g.p[pl].deck.remove(0);
-                // 既知情報: デッキの上から出たものとして扱う（デッキに戻すまで隠れたまま。下限としては正しい）
-                g.kn_deck_removed(p, 0, c, false);
+                // 既知情報: 非公開で取り出す。相手に分かるのは枚数だけなので、kdeck・khid をカードの種類で触らない
+                // （`kn_deck_removed(.., false)` は公開ゾーンへ出たときの経路で、見たカードが相手の観測に漏れる）
+                g.kn_deck_top_taken_private(p, c);
                 push_opt(g, Z_OPT, c as usize);
             }
             if n == 0 {
@@ -266,25 +267,16 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 _ => (seen, n),
             };
             g.n_opts = 0;
-            // Deck::Opt: 上の列を上に（先頭が一番上）、下の列を順に下へ
+            // Deck::Opt: 上の列を上に（先頭が一番上）、下の列を順に下へ。
+            // 既知情報: どちらも非公開（相手に分かるのは上・下の枚数だけ、Talishar のログ）。持ち主は上に置いたカードを知る。
+            // 全員が知っていた上・下の区間は、分からないカードが間に入って位置を表せなくなるので「デッキのどこかにある」へ移す
             for i in (0..split).rev() {
                 g.p[pl].deck.insert(0, c[i]);
-                g.kn_put_top(p, false, true); // 持ち主だけが知る
+                g.kn_put_top(p, false, true);
             }
-            if split < n {
-                // 下に置いたものは非公開。下の既知の区間は 1 枚以上ずれて「デッキにある」だけが分かる
-                let k = g.p[pl].kn.bot_pub as usize;
-                let len = g.p[pl].deck.len();
-                for j in len - k.min(len)..len {
-                    let x = g.p[pl].deck.c[j];
-                    if g.p[pl].kn.kdeck.len() < 16 {
-                        g.p[pl].kn.kdeck.push(x);
-                    }
-                }
-                g.p[pl].kn.bot_pub = 0;
-                for &x in &c[split..n] {
-                    g.p[pl].deck.push(x);
-                }
+            for &x in &c[split..n] {
+                g.p[pl].deck.push(x);
+                g.kn_bottom_private(p);
             }
             Ret::Static(last)
         }

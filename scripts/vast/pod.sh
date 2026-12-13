@@ -78,10 +78,12 @@ step() {   # step 名前 コマンド…: 残り時間で timeout をかけ、�
     st "failed" "setup $name rc=$rc"; exit 1
   fi
 }
-retry() { local i; for i in 1 2 3; do "$@" && return 0; sleep 5; done; return 1; }
+# 3 回まで繰り返す。step は timeout で包むので、シェルの関数ではなく台本のファイルにする（関数だと timeout が実行できず rc=127 になる）
+RETRY="$W/retry.sh"
+printf '%s\n' '#!/bin/bash' 'for i in 1 2 3; do "$@" && exit 0; sleep 5; done; exit 1' > "$RETRY"; chmod +x "$RETRY"
 if [ "${GV_TEST_SKIP_SETUP:-}" != 1 ]; then
 st "setup" "pip"
-step pip_hf retry pip install -q --no-cache-dir huggingface_hub
+step pip_hf "$RETRY" pip install -q --no-cache-dir huggingface_hub
 if [ -n "${HF_TOKEN:-}" ] && { [ -n "${OUT_REPO:-}" ] || [ -n "${CKPT_REPO:-}" ]; }; then
   ( exec python3 "$W/sync.py" loop "$OUT" "$POD" ) </dev/null >> "$W/sync.txt" 2>&1 &
   echo $! > "$W/sync.pid"
@@ -97,13 +99,27 @@ if ! command -v cargo >/dev/null; then
 fi
 export PATH="$HOME/.cargo/bin:$PATH"
 st "setup" "clone"
-# 公開リポジトリなら鍵は要らない。GH_TOKEN があれば git の設定（台の中だけ）で渡し、URL・ログには出さない
-if [ -n "${GH_TOKEN:-}" ]; then git config --global "http.https://github.com/.extraheader" "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"; fi
-if [ ! -d "$SRC/.git" ]; then step clone retry git clone -q --filter=blob:none --no-checkout "https://github.com/$REPO.git" "$SRC"; fi
-cd "$SRC"
-step checkout bash -c "git checkout -q '$COMMIT' 2>/dev/null || { git fetch -q origin '$COMMIT' && git checkout -q '$COMMIT'; }"
+if [ -n "${SRC_HF_PATH:-}" ]; then
+  # コードは HF の tar.gz から（launch.py --src-ref）。private のリポジトリでも GitHub の鍵を台に渡さず、push していないコミットでも動く
+  export SRC_DIR="$SRC"
+  step src "$RETRY" python3 -c 'import os, tarfile
+from huggingface_hub import hf_hub_download
+p = hf_hub_download(os.environ["SRC_HF_REPO"], os.environ["SRC_HF_PATH"], repo_type="dataset", token=os.environ["HF_TOKEN"])
+d = os.environ["SRC_DIR"]
+os.makedirs(d, exist_ok=True)
+with tarfile.open(p) as t:
+    t.extractall(d)
+print("src", os.environ["SRC_HF_PATH"], len(os.listdir(d)), "entries")'
+  cd "$SRC"
+else
+  # 公開リポジトリなら鍵は要らない。GH_TOKEN があれば git の設定（台の中だけ）で渡し、URL・ログには出さない
+  if [ -n "${GH_TOKEN:-}" ]; then git config --global "http.https://github.com/.extraheader" "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"; fi
+  if [ ! -d "$SRC/.git" ]; then step clone "$RETRY" git clone -q --filter=blob:none --no-checkout "https://github.com/$REPO.git" "$SRC"; fi
+  cd "$SRC"
+  step checkout bash -c "git checkout -q '$COMMIT' 2>/dev/null || { git fetch -q origin '$COMMIT' && git checkout -q '$COMMIT'; }"
+fi
 st "setup" "pip_deps"
-step pip_deps retry pip install -q --no-cache-dir "numpy>=2.0" "pytest>=8.0" ${PIP_EXTRA:-}
+step pip_deps "$RETRY" pip install -q --no-cache-dir "numpy>=2.0" "pytest>=8.0" ${PIP_EXTRA:-}
 st "setup" "build"
 export CARGO_BUILD_JOBS=${VCPUS:-$(nproc)}
 step build python3 pyenv/build.py
