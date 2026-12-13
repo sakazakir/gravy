@@ -1,0 +1,7 @@
+# Python 側（pyenv の VecEnv のテスト、train/ の学習）。Rust の gravy_py は `python3 pyenv/build.py` でビルドする（cargo が要る）。
+# CPU だけの機械では torch を CPU 版の索引から入れると軽い:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# GPU の機械では、その CUDA に合う torch を入れる（https://pytorch.org の案内）。
+numpy>=2.0
+torch>=2.4
+pytest>=8.0

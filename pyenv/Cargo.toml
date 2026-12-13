@@ -1,0 +1,28 @@
+[package]
+name = "gravy_py"
+version = "0.1.0"
+edition = "2021"
+
+# Python のモジュール gravy_py（PyO3）。ビルドは `python3 pyenv/build.py`（cargo build --release して .so を pyenv/ に置く）。
+# Rust だけのテストは `cd pyenv && cargo test --release --no-default-features`（libpython にリンクしない）。
+
+[lib]
+name = "gravy_py"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["python"]
+python = ["dep:pyo3", "dep:numpy", "pyo3/extension-module"]
+
+[dependencies]
+rayon = "1.10"
+gravy_engine = { path = "../engine" }
+pyo3 = { version = "0.30", optional = true }
+numpy = { version = "0.30", optional = true }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+debug = 1

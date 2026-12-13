@@ -1,0 +1,105 @@
+//! 無作為の方策で N 局を流し、毎手の不変量を確かめる。
+//! 使い方: selfplay [局数=1000] [seed=1] [デッキ JSON=../data/decks/gravy_best_1207.json]
+//! 不変量: カードの保存（各プレイヤーのカード総数が一定）、ライフ・資源・AP の範囲、終局前の合法手が空でない、
+//! 合法手の行動番号（`Action::index`）が互いに重ならない（重なるとマスクで区別できない）、ゾーン・Ally が上限を超えて
+//! 捨てていない（`Game::overflowed`）、手数の上限内に終わる。違反したら局と手順を出して非 0 で終わる。
+
+use gravy_engine::game::*;
+use gravy_engine::types::*;
+use gravy_engine::{Config, Game};
+use std::time::Instant;
+
+const STEP_CAP: u32 = 6000;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let n: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1000);
+    let seed0: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1);
+    let path = args.get(3).cloned().unwrap_or_else(|| "../data/decks/gravy_best_1207.json".to_string());
+    let deck = std::fs::read_to_string(&path).expect("deck json");
+    let t0 = Instant::now();
+    let mut total_steps = 0u64;
+    let mut wins = [0u64; 3];
+    let mut capped = 0u64;
+    let mut capped_decked = 0u64; // 打ち切りのうち、どちらかの山札が尽きていたもの
+    let mut l = ActionList::default();
+    for gi in 0..n {
+        let seed = seed0.wrapping_add(gi);
+        let cfg = Config::from_deck_json(&deck, seed).unwrap();
+        let mut g = Game::new(&cfg, seed);
+        let mut rng = Rng::new(seed ^ 0xABCDEF);
+        let base = [g.card_count(0), g.card_count(1)];
+        let mut hist: Vec<Action> = Vec::new();
+        let mut fail: Option<String> = None;
+        let mut steps = 0u32;
+        while !g.is_over() {
+            g.legal(&mut l);
+            if l.is_empty() {
+                fail = Some(format!("合法手が空: phase {}", phase_name(g.phase)));
+                break;
+            }
+            let ls = l.as_slice();
+            if let Some(i) = (0..ls.len()).find(|&i| ls[..i].iter().any(|b| b.index() == ls[i].index())) {
+                fail = Some(format!("合法手の行動番号が重なる: {:?} の番号 {}", ls[i], ls[i].index()));
+                break;
+            }
+            let a = l.a[rng.below(l.len())];
+            hist.push(a);
+            g.step(a);
+            steps += 1;
+            if steps >= STEP_CAP {
+                if capped == capped_decked && std::env::var("SHOW_CAPPED").is_ok() && !g.p.iter().any(|p| p.deck.is_empty()) {
+                    let s: Vec<String> = hist.iter().map(|a| a.index().to_string()).collect();
+                    eprintln!("打ち切り seed {seed}: {}", s.join(","));
+                }
+                capped += 1;
+                if g.p.iter().any(|p| p.deck.is_empty()) {
+                    capped_decked += 1;
+                }
+                break;
+            }
+            for k in 0..2 {
+                let c = g.card_count(k);
+                let (tip, gy) = gravy_engine::cards::in_transit(&g, k as u8);
+                let c = c + tip;
+                if c != base[k] && c != base[k] + gy {
+                    fail = Some(format!("カードの数 p{} {} → {}", k + 1, base[k], c));
+                }
+                let p = &g.p[k];
+                if p.life > 40 || p.res < 0 || p.res > 30 {
+                    fail = Some(format!("範囲外 p{} life {} res {}", k + 1, p.life, p.res));
+                }
+            }
+            if g.overflowed() {
+                fail = Some("ゾーンか Ally が上限を超えた（Game::overflowed）".to_string());
+            }
+            if g.ap < 0 || g.ap > 20 {
+                fail = Some(format!("AP 範囲外 {}", g.ap));
+            }
+            if fail.is_some() {
+                break;
+            }
+        }
+        if let Some(f) = fail {
+            eprintln!("局 {gi}（seed {seed}）手 {steps}: {f}");
+            let s: Vec<String> = hist.iter().map(|a| a.index().to_string()).collect();
+            eprintln!("手順（Action::index）: {}", s.join(","));
+            std::process::exit(1);
+        }
+        total_steps += steps as u64;
+        match g.winner() {
+            Some(w) => wins[w as usize] += 1,
+            None => {}
+        }
+    }
+    let dt = t0.elapsed().as_secs_f64();
+    println!(
+        "{n} 局 OK: 手数 {total_steps}（平均 {:.1}/局）、上限打ち切り {capped}（うち山札切れ {capped_decked}）、勝ち p1 {} p2 {} 引き分け {}、{:.2} 秒（{:.0} ns/手）",
+        total_steps as f64 / n as f64,
+        wins[0],
+        wins[1],
+        wins[2],
+        dt,
+        dt * 1e9 / total_steps.max(1) as f64
+    );
+}

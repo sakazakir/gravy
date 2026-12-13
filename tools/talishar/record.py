@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Talishar（PHP、正解）で無作為対局を進め、判断点ごとに「合法な入力・選んだ入力・状態」を JSONL に記録する。
+
+使い方:
+  python3 tools/talishar/record.py --deck data/decks/gravy_best_1207.json --games 8 --seed0 100 --out traces/ --jobs 2
+  python3 tools/talishar/record.py --games 1 --seed0 7 --out /tmp/x --check 1.0   # 全判断点で列挙を検査
+
+- 開始局面は make_scenario.py と同じ（seed でデッキを切り、先攻も seed で決める）。
+- 入力は runner.php の {"legal":true}（legal.php）が返す一覧からだけ選ぶ。選び方は seed つきの重みつき無作為。
+- --check P: 確率 P の判断点で列挙を検査する。(a) 一覧の入力はすべて受け付けられる、(b) 一覧に無い候補
+  （同じゾーンの他のカード、パスなど）は受け付けられない。runner の {"probe":[...]} で 1 つずつ試し、
+  試すたびに状態を書き戻す。結果は trace の各行の "check" と、終わりの集計に出る。
+- 形式は docs/TALISHAR_PROTOCOL.md の「trace の形式」。1 局 1 ファイル（<out>/g<seed>.jsonl）。
+"""
+import argparse
+import json
+import os
+import random
+import subprocess
+import sys
+from concurrent.futures import ProcessPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+from make_scenario import scenario  # noqa: E402
+
+PRIORITY = {"M", "A", "D", "B", "P", "INSTANT", "ARS", "PDECK"}
+# 一覧に無いが Talishar が受け付ける入力のうち、仕様で数えないもの（docs/TALISHAR_PROTOCOL.md「数えない入力」）
+EXCLUDED_PASS_PROMPTS = {"YESNO", "DOCRANK", "BUTTONINPUT", "CHOOSEARCANE", "CHOOSENUMBER", "CHOOSETRIGGERS", "PDECK",
+                         "ORDERTRIGGERS"}
+
+
+def talishar_commit(tal):
+    try:
+        return subprocess.check_output(["git", "-C", tal, "rev-parse", "HEAD"], text=True).strip()
+    except Exception:
+        return "unknown"
+
+
+class Talishar:
+    """runner.php --serve の常駐プロセス。1 行送って 1 行受け取る。"""
+
+    def __init__(self, sc, tal):
+        self.p = subprocess.Popen(["php", os.path.join(HERE, "runner.php"), tal, "--serve"], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.first = self.send(sc)
+
+    def send(self, obj):
+        self.p.stdin.write(json.dumps(obj) + "\n")
+        self.p.stdin.flush()
+        line = self.p.stdout.readline()
+        if not line:
+            raise RuntimeError("runner.php が終了した")
+        return json.loads(line)
+
+    def step_norm(self, n):
+        """正規化入力で 1 手進める（runner.php が生の入力に直す）。返り値に "raw" が付く。"""
+        return self.send({"n": n})
+
+    def close(self):
+        try:
+            self.p.stdin.write("\n")
+            self.p.stdin.close()
+            self.p.wait(timeout=10)
+        except Exception:
+            self.p.kill()
+
+
+def choose(rng, phase, legal):
+    """重みつき無作為。行動できるときは多めに行動し、パスばかりの対局にしない。"""
+    acts = [i for i, x in enumerate(legal) if x["n"]["t"] != "pass"]
+    passes = [i for i, x in enumerate(legal) if x["n"]["t"] == "pass"]
+    if not acts:
+        return passes[0]
+    if not passes:
+        return rng.choice(acts)
+    if phase == "B":
+        p_act = 0.35          # ブロックは時々（1 枚ずつ聞かれるので、続けて足す確率は下がっていく）
+    elif phase in PRIORITY:
+        p_act = 0.8
+    else:
+        p_act = 0.6           # 「選ばない」もときどき選ぶ
+    if rng.random() >= p_act:
+        return passes[0]
+    w = [weight(legal[i]["n"]) for i in acts]
+    return rng.choices(acts, weights=w)[0]
+
+
+# 行動の重み。何度でも起動できる能力（Compass など）ばかり選んで対局が長くならないように、カードのプレイを重くする。
+# Gravy の能力は Gold を壊すので軽くする（Gold が残らないと Tip the Barkeep などの分岐が出ない）。
+TYPE_WEIGHT = {"play": 3.0, "ally": 2.0, "item": 1.5, "block": 1.0, "ability": 1.0}
+CARD_WEIGHT = {"compass_of_sunken_depths": 0.3, "gravy_bones_shipwrecked_looter": 0.4}
+
+
+def weight(n):
+    return TYPE_WEIGHT.get(n["t"], 1.0) * CARD_WEIGHT.get(n.get("card"), 1.0)
+
+
+def check_point(t, legal, cands, phase):
+    """(a)(b) の検査。結果の辞書を返す（問題が無ければ bad は空）。"""
+    listed = {json.dumps(x["n"], sort_keys=True) for x in legal}
+    listed_raw = {json.dumps(x["r"], sort_keys=True) for x in legal}
+    others = []
+    seen = set()
+    for c in cands:
+        k = json.dumps(c["n"], sort_keys=True)
+        if k in listed or k in seen or json.dumps(c["r"], sort_keys=True) in listed_raw:
+            continue
+        seen.add(k)
+        others.append(c)
+    raws = [x["r"] for x in legal] + [c["r"] for c in others]
+    res = t.send({"probe": raws})["probe"]
+    bad = []
+    excluded = []
+    for x, r in zip(legal, res[:len(legal)]):
+        if not r["ok"] or not r.get("alive", True):
+            bad.append({"kind": "listed_rejected", "n": x["n"], "r": x["r"], "error": r["error"]})
+    for c, r in zip(others, res[len(legal):]):
+        if r["ok"] and not r.get("same_as_null"):
+            if c.get("shortcut"):
+                excluded.append({"kind": "resolution_shortcut", "n": c["n"]})
+            elif not r.get("alive", True):
+                excluded.append({"kind": "dead_end", "n": c["n"]})
+            elif c["n"]["t"] == "pass" and phase in EXCLUDED_PASS_PROMPTS:
+                excluded.append({"kind": "pass_shortcut", "n": c["n"]})
+            else:
+                bad.append({"kind": "unlisted_accepted", "n": c["n"], "r": c["r"], "phase_after": r["phase"]})
+    return {"listed": len(legal), "unlisted": len(others), "bad": bad, "excluded": excluded}
+
+
+def play_game(args_tuple):
+    seed, deck, out, tal, max_moves, check_p = args_tuple
+    rng = random.Random(seed * 7919 + 1)
+    sc = scenario(deck, deck, seed)
+    t = Talishar(sc, tal)
+    commit = talishar_commit(tal)
+    path = os.path.join(out, f"g{seed}.jsonl")
+    stats = {"seed": seed, "moves": 0, "winner": 0, "errors": [], "check_points": 0, "check_bad": 0, "excluded": 0}
+    with open(path, "w") as f:
+        f.write(json.dumps({"v": 1, "talishar_commit": commit, "seed": seed, "scenario": sc}) + "\n")
+        k = 0
+        while True:
+            do_check = check_p > 0 and rng.random() < check_p
+            q = t.send({"legal": True, "candidates": do_check})
+            state, legal = q["state"], q["legal"]
+            if state["winner"] != 0 or state["phase"] == "OVER" or not legal:
+                f.write(json.dumps({"k": k, "state": state, "legal": [], "input": None}) + "\n")
+                stats["winner"] = state["winner"]
+                if not legal and state["winner"] == 0:
+                    stats["errors"].append({"k": k, "error": "no legal input", "phase": state["phase"]})
+                break
+            if k >= max_moves:
+                # 打ち切り（両者のデッキが尽きてパスを続けるなど、Talishar は終局しないことがある）。最終行に印を付ける。
+                f.write(json.dumps({"k": k, "state": state, "legal": [x["n"] for x in legal], "input": None, "stop": "max_moves"}) + "\n")
+                stats["errors"].append({"k": k, "error": "max_moves"})
+                break
+            rec = {"k": k, "state": state, "legal": [x["n"] for x in legal]}
+            if q.get("unsettled"):
+                rec["unsettled"] = True   # Talishar の自動処理が途中で止まっている（PROTOCOL「自動処理の 10 回の上限」）
+                stats["unsettled"] = stats.get("unsettled", 0) + 1
+            if do_check:
+                c = check_point(t, legal, q["candidates"], state["phase"])
+                stats["check_points"] += 1
+                stats["check_bad"] += len(c["bad"])
+                stats["excluded"] += len(c["excluded"])
+                rec["check"] = c
+            i = choose(rng, state["phase"], legal)
+            rec["input"] = legal[i]["n"]
+            rec["raw"] = legal[i]["r"]
+            res = t.send(legal[i]["r"])
+            rec["log"] = res.get("log", [])
+            # Talishar が乱数を使ったか（シャッフル・無作為の効果）。シャッフルはログの行で誰のデッキかを見る。
+            sh = sorted({int(l.split("Player ")[1][0]) for l in rec["log"] if "deck was shuffled" in l and "Player " in l})
+            if sh:
+                rec["shuffled"] = sh
+            if res.get("rand"):
+                rec["rand"] = True
+            if "error" in res:
+                rec["error"] = res["error"]
+                stats["errors"].append({"k": k, "error": res["error"], "input": rec["input"], "phase": state["phase"]})
+                f.write(json.dumps(rec) + "\n")
+                break
+            f.write(json.dumps(rec) + "\n")
+            k += 1
+        stats["moves"] = k
+    t.close()
+    return stats
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--deck", default=os.path.join(ROOT, "data/decks/gravy_best_1207.json"))
+    ap.add_argument("--games", type=int, default=8)
+    ap.add_argument("--seed0", type=int, default=100)
+    ap.add_argument("--out", default=os.path.join(ROOT, "traces"))
+    ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--talishar", default="/tmp/Talishar")
+    ap.add_argument("--max-moves", type=int, default=4000)
+    ap.add_argument("--check", type=float, default=0.0, help="列挙を検査する判断点の割合（0〜1）")
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    jobs = [(s, a.deck, a.out, a.talishar, a.max_moves, a.check) for s in range(a.seed0, a.seed0 + a.games)]
+    if a.jobs > 1:
+        with ProcessPoolExecutor(a.jobs) as ex:
+            results = list(ex.map(play_game, jobs))
+    else:
+        results = [play_game(j) for j in jobs]
+    done = sum(1 for r in results if r["winner"] != 0)
+    for r in results:
+        line = f"g{r['seed']}: moves={r['moves']} winner={r['winner']}"
+        if a.check:
+            line += f" checked={r['check_points']} bad={r['check_bad']} excluded={r['excluded']}"
+        if r["errors"]:
+            line += f" errors={json.dumps(r['errors'])[:300]}"
+        print(line)
+    print(f"終局 {done}/{len(results)}、平均手数 {sum(r['moves'] for r in results) / max(1, len(results)):.1f}")
+    if any(r["errors"] for r in results) or any(r["check_bad"] for r in results):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

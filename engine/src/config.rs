@@ -1,0 +1,262 @@
+//! 開始局面の設定（デッキ JSON・runner.php のシナリオ JSON から）と、デッキ順の上書き・決定化の入口。
+//! 設定の読み込みは対局の経路の外なので serde_json を使う（1 手の処理では使わない）。
+
+use crate::cards_gen::*;
+use crate::game::*;
+use crate::types::*;
+use serde_json::Value;
+
+#[derive(Clone, Debug, Default)]
+pub struct SideConfig {
+    pub hero: u8,
+    pub equip: Vec<u8>,
+    pub deck: Vec<u8>, // 先頭が一番上
+    pub hand: Vec<u8>,
+    pub life: Option<i16>,
+    /// 局面を作るための項目（runner.php の「Rig the zones」と同じ意味。シナリオ JSON だけ）。
+    /// 墓地（置く順。AddGraveyard を通すので Gravy の「青が墓地に置かれた」の効果は付く。今ターンの数は 0 に戻す）
+    pub grave: Vec<u8>,
+    /// 表向きのアーセナル（Gravy は 1 枠なので最後の 1 枚が残る）
+    pub arsenal: Vec<u8>,
+    /// 場の Ally（出た順。出たばかりではなく、使える状態で置く）
+    pub allies: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Config {
+    pub p: [SideConfig; 2],
+    pub first: u8, // 0/1（Talishar の 1/2 から 1 引いた値）
+    pub turn: u16,
+}
+
+fn ids(v: &Value) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    if let Some(a) = v.as_array() {
+        for x in a {
+            let s = x.as_str().ok_or("card id must be a string")?;
+            out.push(card_by_id(s).ok_or_else(|| format!("unknown card {s}"))?);
+        }
+    }
+    Ok(out)
+}
+
+impl Config {
+    /// runner.php に渡すシナリオ（make_scenario.py の出力）から。
+    pub fn from_scenario_json(s: &str) -> Result<Config, String> {
+        let v: Value = serde_json::from_str(s).map_err(|e| e.to_string())?;
+        let mut c = Config::default();
+        for (k, key) in ["p1", "p2"].iter().enumerate() {
+            let d = &v[*key];
+            let hero = d["hero"].as_str().ok_or("hero")?;
+            c.p[k].hero = card_by_id(hero).ok_or_else(|| format!("unknown hero {hero}"))?;
+            c.p[k].equip = ids(&d["equip"])?;
+            c.p[k].deck = ids(&d["deck"])?;
+            c.p[k].hand = ids(&d["hand"])?;
+            c.p[k].life = d["life"].as_i64().map(|x| x as i16);
+            c.p[k].grave = ids(&d["grave"])?;
+            c.p[k].arsenal = ids(&d["arsenal"])?;
+            c.p[k].allies = ids(&d["allies"])?;
+            // runner.php は読むがエンジンがまだ置けないゾーン。黙って無視すると両者が違う局面から始まるのでエラーにする
+            for key in ["banish", "auras", "items"] {
+                if d[key].as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+                    return Err(format!("scenario zone '{key}' is not supported by the engine yet"));
+                }
+            }
+        }
+        c.first = (v["first"].as_u64().unwrap_or(1) as u8).clamp(1, 2) - 1;
+        c.turn = v["turn"].as_u64().unwrap_or(0) as u16;
+        // 場の Ally は MAX_ALLY - 1 体まで（攻撃対象の行動番号 A_TARGET は 1+スロットを 4 ビットで持ち、スロット 15 がヒーローと
+        // 衝突する: PR #1 レビュー 重大3）。黙って動かさずエラーにする
+        for k in 0..2 {
+            if c.p[k].allies.len() > MAX_ALLY - 1 {
+                return Err(format!("scenario p{}: {} allies on the field (the engine supports at most {})", k + 1, c.p[k].allies.len(), MAX_ALLY - 1));
+            }
+        }
+        Ok(c)
+    }
+
+    /// デッキ JSON（data/decks/*.json）を両者に使い、seed で切り混ぜる（Python の make_scenario とは乱数が違う）。
+    pub fn from_deck_json(s: &str, seed: u64) -> Result<Config, String> {
+        let v: Value = serde_json::from_str(s).map_err(|e| e.to_string())?;
+        let hero = card_by_id(v["hero"].as_str().ok_or("hero")?).ok_or("unknown hero")?;
+        let equip = ids(&v["equip"])?;
+        let mut cards = Vec::new();
+        if let Some(m) = v["deck"].as_object() {
+            for (name, n) in m {
+                let id = card_by_id(name).ok_or_else(|| format!("unknown card {name}"))?;
+                for _ in 0..n.as_u64().unwrap_or(0) {
+                    cards.push(id);
+                }
+            }
+        }
+        // デッキの Ally カードは MAX_ALLY - 1 枚まで（全部が場に出ても攻撃対象の行動番号が衝突しない: PR #1 レビュー 重大3）
+        let n_ally = cards.iter().filter(|&&id| ci(id).sub == SUB_ALLY).count();
+        if n_ally > MAX_ALLY - 1 {
+            return Err(format!("deck has {n_ally} ally cards (the engine supports at most {})", MAX_ALLY - 1));
+        }
+        let mut rng = Rng::new(seed);
+        let mut c = Config::default();
+        for k in 0..2 {
+            let mut d = cards.clone();
+            for i in (1..d.len()).rev() {
+                let j = rng.below(i + 1);
+                d.swap(i, j);
+            }
+            c.p[k] = SideConfig { hero, equip: equip.clone(), hand: d[..4].to_vec(), deck: d[4..].to_vec(), life: None, ..Default::default() };
+        }
+        c.first = (rng.next() & 1) as u8;
+        Ok(c)
+    }
+}
+
+impl Game {
+    /// 開始局面（Talishar の開始後と同じ: first の M、AP 1、ターン 0）。
+    pub fn new(c: &Config, seed: u64) -> Game {
+        let mut g = Game {
+            p: [Player::default(); 2],
+            phase: PH_M,
+            turn2: 0,
+            current: c.first,
+            main: c.first,
+            first: c.first,
+            ap: 1,
+            turn_no: c.turn,
+            winner: 0,
+            uid_ctr: 0,
+            layers: [Layer::default(); MAX_LAYERS],
+            n_layers: 0,
+            layer_prio: [true, true],
+            layer_resolved: false,
+            dq: [Frame::default(); MAX_DQ],
+            n_dq: 0,
+            dq_active: false,
+            dq_saved_phase: 0,
+            dq_saved_turn2: 0,
+            dqvar: [Lr::Empty; 2],
+            opts: [Opt::default(); MAX_OPTS],
+            n_opts: 0,
+            prompt_card: 0,
+            pend_card: 0,
+            pend_from: 0,
+            pend_idx: 0,
+            pend_ability: AB_NONE,
+            pend_target: 0,
+            pend_target_uid: 0,
+            pend_paid: 0,
+            chain: [ChainCard::default(); MAX_CHAIN],
+            n_chain: 0,
+            past: [ChainCard::default(); MAX_PAST],
+            n_past: 0,
+            links: 0,
+            attack_target_ally: 0,
+            chain_target_set: false,
+            cc_target_idx: 0,
+            cc_go_again: false,
+            cc_damage: 0,
+            cc_pow: 0,
+            cc_attack_from: 0,
+            cc_hit_gold: 0,
+            cc_ga: false,
+            cc_hook: false,
+            cc_hit_seq: 0,
+            cc_hit_n: 0,
+            cc_leyline: 0,
+            cc_fearless: 0,
+            eff: [Effect::default(); MAX_EFF],
+            n_eff: 0,
+            eff_cc: [Effect::default(); 4],
+            n_eff_cc: 0,
+            ab_idx: [AB_NONE, AB_NONE],
+            pending_naa: [0, 0],
+            ctx: 0,
+            rng: Rng::new(seed),
+            steps: 0,
+        };
+        for k in 0..2 {
+            let s = &c.p[k];
+            let pl = &mut g.p[k];
+            pl.life = s.life.unwrap_or(ci(s.hero).ally_health as i16);
+            pl.chr[0] = Equip { card: s.hero, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false };
+            for (i, &e) in s.equip.iter().enumerate().take(5) {
+                pl.chr[i + 1] = Equip { card: e, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false };
+            }
+            pl.n_chr = 1 + s.equip.len().min(5) as u8;
+            for &x in &s.hand {
+                pl.hand.push(x);
+            }
+            for &x in &s.deck {
+                pl.deck.push(x);
+            }
+        }
+        // 局面を作る項目（runner.php の「Rig the zones」と同じ順: プレイヤーごとに 墓地 → アーセナル → Ally）。
+        // runner は置いた後にクラス状態（今ターンの数）を元に戻し、層を空にする。効果（currentTurnEffects）は戻さない。
+        for k in 0..2 {
+            let s = &c.p[k];
+            for &x in &s.grave {
+                g.add_graveyard(x, k as u8, false);
+            }
+            g.p[k].allies_to_grave = 0;
+            for &x in &s.arsenal {
+                g.p[k].arsenal = x;
+                g.p[k].arsenal_up = true;
+            }
+            for &x in &s.allies {
+                let uid = g.new_uid();
+                g.p[k].add_ally(Ally { card: x, status: 2, life: ci(x).ally_health, tapped: false, uid });
+            }
+        }
+        g.n_layers = 0;
+        g
+    }
+
+    /// デッキを切り混ぜる（SHUFFLEDECK）。乱数は状態の中の Rng。
+    pub fn shuffle_deck(&mut self, p: u8) {
+        let d = &mut self.p[p as usize].deck;
+        let n = d.len();
+        for i in (1..n).rev() {
+            let j = self.rng.below(i + 1);
+            d.c.swap(i, j);
+        }
+    }
+
+    /// 切り混ぜの後のデッキ順を外から上書きする（Talishar の記録の再生・照合用）。枚数が違えば false。
+    pub fn set_deck_order(&mut self, p: u8, order: &[u8]) -> bool {
+        let d = &mut self.p[p as usize].deck;
+        if order.len() != d.len() {
+            return false;
+        }
+        let mut a = d.as_slice().to_vec();
+        let mut b = order.to_vec();
+        a.sort_unstable();
+        b.sort_unstable();
+        if a != b {
+            return false;
+        }
+        d.c[..order.len()].copy_from_slice(order);
+        true
+    }
+
+    /// 決定化の入口（viewer から見えない情報を作り直す）: 相手の手札とデッキを合わせて切り混ぜ、同じ枚数を配り直し、
+    /// 自分のデッキも切り混ぜる。いまは入口だけで、公開情報（見たデッキの上など）の追跡はしていない（TODO.md）。
+    pub fn determinize(&mut self, viewer: u8, seed: u64) {
+        let mut rng = Rng::new(seed);
+        let o = (1 - viewer) as usize;
+        let nh = self.p[o].hand.len();
+        let nd = self.p[o].deck.len();
+        let mut buf = [0u8; MAX_HAND + MAX_DECK];
+        buf[..nh].copy_from_slice(self.p[o].hand.as_slice());
+        buf[nh..nh + nd].copy_from_slice(self.p[o].deck.as_slice());
+        let n = nh + nd;
+        for i in (1..n).rev() {
+            let j = rng.below(i + 1);
+            buf.swap(i, j);
+        }
+        self.p[o].hand.c[..nh].copy_from_slice(&buf[..nh]);
+        self.p[o].deck.c[..nd].copy_from_slice(&buf[nh..n]);
+        let d = &mut self.p[viewer as usize].deck;
+        for i in (1..d.len()).rev() {
+            let j = rng.below(i + 1);
+            d.c.swap(i, j);
+        }
+    }
+}

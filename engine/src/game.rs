@@ -1,0 +1,534 @@
+//! 対局の状態（固定長の POD）と、ゾーン操作の小さな関数。
+//! 並び・駒の意味は Talishar の配列（Constants.php の *Pieces のコメント）に合わせる。
+
+use crate::cards_gen::*;
+use crate::types::*;
+
+pub const MAX_HAND: usize = 24;
+pub const MAX_DECK: usize = 64;
+pub const MAX_GRAVE: usize = 72;
+pub const MAX_ALLY: usize = 16; // デッキの Ally は 15 枚
+pub const MAX_LAYERS: usize = 16;
+pub const MAX_DQ: usize = 48;
+pub const MAX_EFF: usize = 24;
+pub const MAX_CHAIN: usize = 12;
+pub const MAX_PAST: usize = 40;
+pub const MAX_OPTS: usize = 160; // 両方の墓地（各 MAX_GRAVE）を並べても溢れない大きさ
+
+/// 墓地のカードの裏向きの印（カード ID の最上位ビット）。
+pub const FACE_DOWN: u8 = 0x80;
+
+/// どこからプレイ・ブロックしたか（Talishar の $from）。
+pub const F_NONE: u8 = 0;
+pub const F_HAND: u8 = 1;
+pub const F_ARS: u8 = 2;
+pub const F_GY: u8 = 3;
+pub const F_EQUIP: u8 = 4; // ヒーロー・装備（idx = スロット）
+pub const F_PLAY: u8 = 5; // 場の Ally・アイテム（idx = スロット）
+pub const F_DECK: u8 = 6;
+
+/// 装備（ヒーロー含む）1 枠。Talishar の CharacterPieces の一部。
+#[derive(Clone, Copy, Default)]
+pub struct Equip {
+    pub card: u8,
+    pub status: u8, // 2 使える、1 使用済み、0 破壊
+    pub def_counters: i8,
+    pub uses: u8,
+    pub on_chain: bool,
+    pub tapped: bool,
+}
+
+/// Ally 1 体。Talishar の AllyPieces の一部。
+#[derive(Clone, Copy, Default)]
+pub struct Ally {
+    pub card: u8,
+    pub status: u8, // 2 使える、1 使用済み
+    pub life: i8,
+    pub tapped: bool,
+    pub uid: u16,
+}
+
+/// 今ターンの効果（Talishar の currentTurnEffects）。
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Effect {
+    pub id: u8,
+    pub player: u8,
+    pub uid: u16,
+    /// 今の攻撃に当たっている（IsCombatEffectActive）。リンクの終わりの CleanUpCombatEffects で消える
+    /// （NetworkingLibraries.php:2274-2297）。それまでは currentTurnEffects に残る
+    pub active: bool,
+}
+
+pub const E_GRAVY: u8 = 1; // 今ターン青が墓地に置かれた（watery grave を墓地からプレイ可）
+pub const E_AVAST: u8 = 2; // Avast Ye!: 次の Pirate の Ally の攻撃に go again と「ヒット時 Gold」
+pub const E_HOOK: u8 = 3; // Gold-Baited Hook: 次の Pirate の攻撃に「ヒット時 Gold を奪う、なければ作る」
+pub const E_LEYLINE: u8 = 4; // Prismatic Leyline
+pub const E_BOOTS: u8 = 5; // Mage Master Boots
+pub const E_GOLDKISS: u8 = 6; // Goldkiss Rum: 次のアクションに go again
+pub const E_GOLDKISS_PREV: u8 = 7; // Goldkiss Rum: Pirate でないヒーローはアンタップできない（Gravy は Pirate なので意味なし）
+pub const E_JITTERY: u8 = 8; // Jittery Bones の go again
+pub const E_CHUM: u8 = 9; // Chum: 相手（player）はこの Ally（uid）を攻撃対象にしなければならない
+pub const E_ANKA: u8 = 10; // Anka: player が次に引いたとき 1 枚捨てる
+pub const E_SAWBONES: u8 = 11; // Sawbones: 次のダメージを 1 軽減
+pub const E_FEARLESS: u8 = 12; // Fearless Confrontation: 攻撃 -1、dominate を失う
+pub const E_CARRION: u8 = 13; // Carrion Crown（効果の印）
+pub const E_LEY_Y: u8 = 14; // Prismatic Leyline: 次の黄の攻撃 +2（E_LEYLINE は赤 +1）
+pub const E_LEY_B: u8 = 15; // Prismatic Leyline: 次の青の攻撃 +3
+
+/// 層（Talishar の layers）。添字 0 が一番上（次に解決）。
+#[derive(Clone, Copy, Default)]
+pub struct Layer {
+    pub kind: u8,
+    pub player: u8,
+    pub card: u8,
+    pub from: u8,
+    pub idx: u8, // プレイ元の添字（装備スロット、Ally スロット、アイテム位置）
+    pub ability: u8, // 能力の種類（BTN_*）や誘発の引数
+    pub uid: u16,
+    /// 攻撃対象（0 ならヒーロー、それ以外は相手 Ally の uid）。Talishar は層ごとに対象を持つ
+    pub target: u16,
+}
+
+pub const LK_CARD: u8 = 1;
+pub const LK_TRIGGER: u8 = 2;
+pub const LK_PRETRIGGER: u8 = 3;
+pub const LK_ENDTURN: u8 = 4;
+pub const LK_RESUMETURN: u8 = 5;
+pub const LK_FINALIZE: u8 = 6; // FINALIZECHAINLINK
+pub const LK_RESOLUTION: u8 = 7; // RESOLUTIONSTEP
+pub const LK_ATTACKSTEP: u8 = 8;
+pub const LK_DEFENDSTEP: u8 = 9;
+pub const LK_STARTTURN: u8 = 10;
+pub const LK_ENDPHASE: u8 = 11;
+pub const LK_ABILITY: u8 = 12; // CONVERTLAYERTOABILITY 後の層（Fearless Confrontation の能力）
+pub const LK_CLOSESTEP: u8 = 13; // CLOSESTEP（CloseCombatChain が積む。解決は FinalizeChainLink(true)）
+
+/// 能力の選択がない／まだ決まっていない（Layer.ability、pend_ability）。
+pub const AB_NONE: u8 = 255;
+
+/// コンバットチェインのカード（Talishar の combatChain / chainLinks の 1 枚）。
+#[derive(Clone, Copy, Default)]
+pub struct ChainCard {
+    pub card: u8,
+    pub player: u8,
+    pub from: u8,
+    pub idx: u8,
+    pub pow_mod: i8,
+    pub def_mod: i8,
+    pub still_on_chain: bool, // 解決済みのリンク: まだチェインに残っている（チェインが閉じると墓地へ）
+    pub link: u8,
+}
+
+/// 決定キュー（Talishar の decisionQueue）の 1 項目 = 継続のフレーム。
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Frame {
+    pub op: u8,
+    pub player: u8,
+    pub p: u16,
+    pub sub: bool,
+}
+
+/// 決定キューの「直前の結果」（Talishar の $lastResult）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Lr {
+    #[default]
+    Empty,
+    Pass,
+    Yes,
+    No,
+    Invalid, // "-1"
+    Mz(u8, u8), // ゾーン, 添字
+    Num(i16),
+    Card(u8),
+}
+
+/// 選択肢 1 つ（Talishar の MZ 文字列 "MYHAND-2" など）。
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Opt {
+    pub zone: u8,
+    pub idx: u8,
+}
+
+/// フェイズ（Talishar の $turn[0]）。
+pub const PH_M: u8 = 0;
+pub const PH_P: u8 = 1;
+pub const PH_B: u8 = 2;
+pub const PH_A: u8 = 3;
+pub const PH_D: u8 = 4;
+pub const PH_INSTANT: u8 = 5;
+pub const PH_ARS: u8 = 6;
+pub const PH_PDECK: u8 = 7;
+pub const PH_OVER: u8 = 8;
+pub const PH_ENDPHASE: u8 = 9;
+pub const PH_YESNO: u8 = 10;
+pub const PH_OK: u8 = 11;
+pub const PH_CHOOSEMZ: u8 = 12; // CHOOSEMULTIZONE
+pub const PH_MAYCHOOSEMZ: u8 = 13; // MAYCHOOSEMULTIZONE
+pub const PH_CHOOSEHAND: u8 = 14;
+pub const PH_MAYCHOOSEHAND: u8 = 15;
+pub const PH_BUTTON: u8 = 16; // BUTTONINPUT
+pub const PH_CHOOSEDECK: u8 = 17;
+pub const PH_ORDERTRIG: u8 = 18;
+pub const PH_STARTTURN: u8 = 19;
+pub const PH_MAYCHOOSEDECK: u8 = 20;
+
+pub fn phase_name(p: u8) -> &'static str {
+    match p {
+        PH_M => "M",
+        PH_P => "P",
+        PH_B => "B",
+        PH_A => "A",
+        PH_D => "D",
+        PH_INSTANT => "INSTANT",
+        PH_ARS => "ARS",
+        PH_PDECK => "PDECK",
+        PH_OVER => "OVER",
+        PH_ENDPHASE => "ENDPHASE",
+        PH_YESNO => "YESNO",
+        PH_OK => "OK",
+        PH_CHOOSEMZ => "CHOOSEMULTIZONE",
+        PH_MAYCHOOSEMZ => "MAYCHOOSEMULTIZONE",
+        PH_CHOOSEHAND => "CHOOSEHAND",
+        PH_MAYCHOOSEHAND => "MAYCHOOSEHAND",
+        PH_BUTTON => "BUTTONINPUT",
+        PH_CHOOSEDECK => "CHOOSEDECK",
+        PH_ORDERTRIG => "ORDERTRIGGERS",
+        PH_STARTTURN => "STARTTURN",
+        PH_MAYCHOOSEDECK => "MAYCHOOSEDECK",
+        _ => "?",
+    }
+}
+
+/// 1 プレイヤーの状態。
+#[derive(Clone, Copy, Default)]
+pub struct Player {
+    pub life: i16,
+    pub hand: Zone<MAX_HAND>,
+    pub deck: Zone<MAX_DECK>, // 添字 0 が一番上（Talishar と同じ）
+    pub grave: Zone<MAX_GRAVE>, // FACE_DOWN ビットつき
+    pub pitch: Zone<16>,
+    pub banish: Zone<8>,
+    pub arsenal: u8,
+    pub arsenal_up: bool,
+    pub chr: [Equip; 6],
+    pub n_chr: u8,
+    pub items: Zone<40>,
+    pub auras: Zone<6>,
+    pub allies: [Ally; MAX_ALLY],
+    pub n_allies: u8,
+    pub res: i8,  // resources[0]（浮いている資源）
+    pub need: i8, // resources[1]（支払い中のコスト）
+    // ターンのカウンター（Talishar の class state のうち必要なもの）
+    pub gold_created: u8,   // CS_NumGoldCreated
+    pub allies_to_grave: u8, // CS_NumAllyPutInGraveyard
+    pub wg_played: u8,      // CS_NumWateryGrave（墓地から watery grave をプレイした回数）
+    pub next_naa_ga: bool,  // CS_NextNAACardGoAgain
+    pub actions_played: u8, // CS_NumActionsPlayed
+    pub cards_played: u8,
+    /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
+    /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
+    pub card_adj: i8,
+    /// add_ally が MAX_ALLY を超えて捨てた印（release でも残す。Game::overflowed）
+    pub ally_over: bool,
+}
+
+/// 対局全体。`Copy` の POD（ヒープなし）。
+#[derive(Clone, Copy)]
+pub struct Game {
+    pub p: [Player; 2],
+    pub phase: u8,
+    pub turn2: u8, // $turn[2] の意味のある値（A/D の交互、P の前のフェイズ）
+    pub current: u8,
+    pub main: u8,
+    pub first: u8,
+    pub ap: i8,
+    pub turn_no: u16,
+    pub winner: u8, // 0 なし、1/2 勝者（Talishar と同じ番号）
+    pub uid_ctr: u16,
+    // 層
+    pub layers: [Layer; MAX_LAYERS],
+    pub n_layers: u8,
+    pub layer_prio: [bool; 2],
+    pub layer_resolved: bool, // CS_LayerResolved（main）
+    // 決定キュー
+    pub dq: [Frame; MAX_DQ],
+    pub n_dq: u8,
+    pub dq_active: bool,
+    pub dq_saved_phase: u8,
+    pub dq_saved_turn2: u8,
+    pub dqvar: [Lr; 2],
+    pub opts: [Opt; MAX_OPTS],
+    pub n_opts: u8,
+    pub prompt_card: u8, // 選択の文脈になっているカード（自動選択の判定と照合用）
+    // 支払い中のプレイ（Talishar の turn[3..7] と RESUMEPAYING/RESUMEPLAY の引数）
+    pub pend_card: u8,
+    pub pend_from: u8,
+    pub pend_idx: u8,
+    pub pend_ability: u8,
+    pub pend_target: u8, // 攻撃対象: 0 ヒーロー、1+uid 下位 8 ビット…ではなく Ally の uid を別に持つ
+    pub pend_target_uid: u16,
+    pub pend_paid: i8,
+    // コンバットチェイン
+    pub chain: [ChainCard; MAX_CHAIN],
+    pub n_chain: u8,
+    pub past: [ChainCard; MAX_PAST],
+    pub n_past: u8,
+    pub links: u8,
+    pub attack_target_ally: u16, // 0 ならヒーロー、それ以外は相手の Ally の uid
+    pub chain_target_set: bool,
+    /// CCS_AttackTarget の Ally の添字（対象を決めた時点。後で Ally が減っても変えない）。照合用
+    pub cc_target_idx: u8,
+    pub cc_go_again: bool, // CCS_CurrentAttackGainedGoAgain
+    pub cc_damage: i16,    // CCS_DamageDealt
+    pub cc_pow: i8,        // 攻撃自体へのパワー修整（Murderous Rabble など）
+    pub cc_attack_from: u8,
+    pub cc_hit_gold: u8,    // Avast Ye! の「ヒット時 Gold」の数
+    pub cc_ga: bool,        // 攻撃時に効果で go again を得た（Avast、Goldkiss、Jittery）
+    pub cc_hook: bool,      // Hook の「ヒット時 Gold を奪う」を持つ
+    /// Avast（0）・Hook（1）のヒット時の効果を今ターンの効果の並び順に記録したビット列（LSB が先頭）と長さ。
+    /// ヒット時の誘発は効果を後ろから見て積む（NetworkingLibraries.php:2044-2050）ので、その順を再現する
+    pub cc_hit_seq: u8,
+    pub cc_hit_n: u8,
+    pub cc_leyline: i8,     // Leyline のパワー
+    pub cc_fearless: i8,    // Fearless のパワー減
+    // 今ターンの効果
+    pub eff: [Effect; MAX_EFF],
+    pub n_eff: u8,
+    /// currentTurnEffectsFromCombat: 層のステップ・チェイン中に「次の攻撃」の効果を足すと、今のリンクが終わる
+    /// （FinalizeChainLink の CopyCurrentTurnEffectsFromCombat）まで効果に入らない（CardLogic.php:76-81,203-219）
+    pub eff_cc: [Effect; 4],
+    pub n_eff_cc: u8,
+    /// CS_AbilityIndex（能力の種類 "I,AA" の添字。AB_NONE が "-"）。ボタンの選択と層の解決で書かれ、ターンの終わりに戻る
+    pub ab_idx: [u8; 2],
+    pub pending_naa: [u8; 2], // 解決ステップ中に出そうとした手札のアクション（StorePendingNAA）
+    /// $EffectContext（効果の元）。0 = "-"、1..=127 カード、CTX_EFFECT|効果 ID = 今ターンの効果の名前、CTX_WATERYGRAVE。
+    /// 自動選択の判定（AI/PlayerMacros.php:351-380 の「Gravy Bones が元で選択肢が全部同じカード」）に使う
+    pub ctx: u8,
+    pub rng: Rng,
+    pub steps: u32,
+}
+
+pub const CTX_EFFECT: u8 = 0x80;
+pub const CTX_WATERYGRAVE: u8 = 0xFE;
+
+#[inline]
+pub fn ci(c: u8) -> &'static CardInfo {
+    &CARDS[(c & 0x7f) as usize]
+}
+
+/// 色（1 赤、2 黄、3 青、0 なし）。Talishar の ColorContains はピッチ値で決まる。
+#[inline]
+pub fn color(c: u8) -> i8 {
+    let p = ci(c).pitch;
+    if (1..=3).contains(&p) {
+        p
+    } else {
+        0
+    }
+}
+
+impl Player {
+    #[inline]
+    pub fn allies(&self) -> &[Ally] {
+        &self.allies[..self.n_allies as usize]
+    }
+    pub fn ally_index_uid(&self, uid: u16) -> Option<usize> {
+        self.allies().iter().position(|a| a.uid == uid)
+    }
+    pub fn remove_ally(&mut self, i: usize) -> Ally {
+        let a = self.allies[i];
+        let n = self.n_allies as usize;
+        self.allies.copy_within(i + 1..n, i);
+        self.allies[n - 1] = Ally::default();
+        self.n_allies -= 1;
+        a
+    }
+    pub fn add_ally(&mut self, a: Ally) {
+        let n = self.n_allies as usize;
+        if n < MAX_ALLY {
+            self.allies[n] = a;
+            self.n_allies += 1;
+        } else {
+            self.ally_over = true;
+        }
+    }
+    /// どれかのゾーン・Ally が上限を超えて捨てた（Talishar と別の局面になっている）か。
+    pub fn overflowed(&self) -> bool {
+        self.ally_over || self.hand.over || self.deck.over || self.grave.over || self.pitch.over || self.banish.over || self.items.over || self.auras.over
+    }
+    pub fn count_gold(&self) -> usize {
+        self.items.count(GOLD)
+    }
+    pub fn chr_slot(&self, card: u8) -> Option<usize> {
+        self.chr[..self.n_chr as usize].iter().position(|e| e.card == card)
+    }
+    pub fn hero(&self) -> u8 {
+        self.chr[0].card
+    }
+}
+
+impl Game {
+    #[inline]
+    pub fn opp(p: u8) -> u8 {
+        1 - p
+    }
+    #[inline]
+    pub fn def(&self) -> u8 {
+        1 - self.main
+    }
+    pub fn new_uid(&mut self) -> u16 {
+        self.uid_ctr = self.uid_ctr.wrapping_add(1);
+        if self.uid_ctr == 0 {
+            self.uid_ctr = 1;
+        }
+        self.uid_ctr
+    }
+
+    // ---------------- 今ターンの効果 ----------------
+    pub fn add_effect(&mut self, id: u8, player: u8, uid: u16) {
+        let n = self.n_eff as usize;
+        if n < MAX_EFF {
+            self.eff[n] = Effect { id, player, uid, active: false };
+            self.n_eff += 1;
+        }
+    }
+    #[inline]
+    pub fn has_effect(&self, id: u8, player: u8) -> bool {
+        self.eff[..self.n_eff as usize].iter().any(|e| e.id == id && e.player == player)
+    }
+    pub fn find_effect(&self, id: u8, player: u8) -> Option<usize> {
+        self.eff[..self.n_eff as usize].iter().position(|e| e.id == id && e.player == player)
+    }
+    pub fn remove_effect_at(&mut self, i: usize) {
+        let n = self.n_eff as usize;
+        self.eff.copy_within(i + 1..n, i);
+        self.n_eff -= 1;
+    }
+    pub fn remove_effect(&mut self, id: u8, player: u8) -> bool {
+        if let Some(i) = self.find_effect(id, player) {
+            self.remove_effect_at(i);
+            true
+        } else {
+            false
+        }
+    }
+
+    // ---------------- ゾーン ----------------
+    /// 墓地に置く（Talishar の AddGraveyard）。Gravy の「青が墓地に置かれた」と Back Alley の誘発もここ。
+    pub fn add_graveyard(&mut self, card: u8, player: u8, from_deck_by_effect: bool) {
+        let pl = player as usize;
+        let hero = self.p[pl].hero();
+        if hero == GRAVY_BONES_SHIPWRECKED_LOOTER && color(card) == 3 && !self.has_effect(E_GRAVY, player) {
+            self.add_effect(E_GRAVY, player, 0);
+        }
+        if from_deck_by_effect && card == BACK_ALLEY_BREAKLINE_BLUE {
+            // OBKCards: back_alley_breakline の BackAlleyTrigger（効果でデッキから表向きでゾーンへ置かれた）
+            self.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
+        }
+        let info = ci(card);
+        if info.ty == TY_TOKEN {
+            return;
+        }
+        if info.sub == SUB_ALLY {
+            self.p[pl].allies_to_grave += 1;
+        }
+        self.p[pl].grave.push(card);
+    }
+
+    /// デッキの上から 1 枚引く（Talishar の Draw）。引けなければ何もしない。
+    pub fn draw(&mut self, player: u8, main_phase: bool) -> u8 {
+        let pl = player as usize;
+        if self.p[pl].deck.is_empty() {
+            return 0;
+        }
+        let c = self.p[pl].deck.remove(0);
+        self.p[pl].hand.push(c);
+        if main_phase {
+            // Anka: 相手が次に引いたとき 1 枚捨てる（CoreLogic.php:4189-4197）
+            // 効果は後ろから全部見る（1 つごとに誘発を 1 つ積んで効果を消す）
+            let mut i = self.n_eff as usize;
+            while i > 0 {
+                i -= 1;
+                if self.eff[i].id == E_ANKA && self.eff[i].player == player {
+                    self.add_layer(Layer { kind: LK_TRIGGER, player, card: ANKA_DRAG_UNDER_YELLOW, ..Default::default() });
+                    self.remove_effect_at(i);
+                }
+            }
+        }
+        c
+    }
+
+    /// コントロールを得る（MZOP GAINCONTROL → StealItem、ItemAbilities.php:292-298）。Gold なら受け取った側の
+    /// CS_NumGoldCreated が増える（Tip the Barkeep で渡された Gold も。trace g1003 #49）。
+    pub fn steal_item(&mut self, card: u8, dest: u8) {
+        let dl = dest as usize;
+        self.p[dl].items.push(card);
+        if card == GOLD {
+            self.p[dl].gold_created = self.p[dl].gold_created.saturating_add(1);
+            self.undestroy_hook(dest);
+        }
+    }
+
+    /// アイテムを場に出す（PutItemIntoPlayForPlayer）。
+    pub fn put_item(&mut self, card: u8, player: u8, n: u8) {
+        let pl = player as usize;
+        for _ in 0..n {
+            self.p[pl].items.push(card);
+        }
+        if card == GOLD {
+            self.p[pl].gold_created = self.p[pl].gold_created.saturating_add(n);
+            self.undestroy_hook(player);
+        }
+    }
+
+    /// Hook が破壊予定でも Gold を作れば戻す（UndestroyHook）。このエンジンでは終了時の判定でカウンタを見るので何もしない。
+    fn undestroy_hook(&mut self, _player: u8) {}
+
+    // ---------------- 層 ----------------
+    /// どちらかのプレイヤーのゾーン・Ally が上限を超えて捨てたか（Player::overflowed。selfplay・lockstep の不変量）。
+    pub fn overflowed(&self) -> bool {
+        self.p[0].overflowed() || self.p[1].overflowed()
+    }
+
+    pub fn add_layer(&mut self, mut l: Layer) {
+        // Talishar の AddLayer: TRIGGER は PRETRIGGER として一番上に入る
+        if l.kind == LK_TRIGGER {
+            l.kind = LK_PRETRIGGER;
+        }
+        if l.uid == 0 {
+            l.uid = self.new_uid();
+        }
+        let n = self.n_layers as usize;
+        if n >= MAX_LAYERS {
+            debug_assert!(false, "layers overflow");
+            return;
+        }
+        self.layers.copy_within(0..n, 1);
+        self.layers[0] = l;
+        self.n_layers += 1;
+    }
+    /// 一番下に入れる（PrependLayer）。
+    pub fn prepend_layer(&mut self, l: Layer) {
+        let n = self.n_layers as usize;
+        if n < MAX_LAYERS {
+            self.layers[n] = l;
+            self.n_layers += 1;
+        }
+    }
+    pub fn pop_layer(&mut self) -> Layer {
+        let l = self.layers[0];
+        let n = self.n_layers as usize;
+        self.layers.copy_within(1..n, 0);
+        self.n_layers -= 1;
+        l
+    }
+    pub fn layers(&self) -> &[Layer] {
+        &self.layers[..self.n_layers as usize]
+    }
+    pub fn search_layer(&self, kind: u8) -> Option<usize> {
+        self.layers().iter().position(|l| l.kind == kind)
+    }
+    pub fn is_resolution_step(&self) -> bool {
+        self.search_layer(LK_RESOLUTION).is_some()
+    }
+}

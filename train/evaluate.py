@@ -1,0 +1,136 @@
+"""2 つの方策の対戦（席を入れ替えて同数）と、無作為の方策との対戦。
+
+    python3 -m train.evaluate runs/x/ckpt_000100.pt random --games 4096
+    python3 -m train.evaluate runs/x/ckpt_000100.pt runs/x/ckpt_000050.pt
+
+局 i では方策 A が席 i%2、方策 B が反対の席を持つ。各局で最初の g 局だけ数える（短い局に偏らない。席の数も同じ）。
+勝ち=1、引き分け=0.5 で A の得点率と 95% 区間（Wilson）を出す。
+"""
+from __future__ import annotations
+
+import argparse
+import math
+
+import numpy as np
+import torch
+
+from .envs import make_env
+from .model import Agent
+from .ppo import EnvViews
+
+RANDOM = "random"
+
+
+def wilson(score: float, n: int, z: float = 1.96):
+    if n == 0:
+        return float("nan"), float("nan")
+    p = score / n
+    den = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / den
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
+    return c - h, c + h
+
+
+@torch.inference_mode()
+def play_match(env, pol_a, pol_b, games_per_env: int = 1, greedy: bool = False, seed: int = 0, max_steps: int = 100000) -> dict:
+    """pol_a / pol_b は Agent か "random"。env は作りたての VecEnv（reset して使う）。"""
+    env.reset()
+    v = EnvViews(env)
+    n = env.n_envs
+    a_seat = (torch.arange(n) % 2).to(torch.uint8)
+    counted = torch.zeros(n, dtype=torch.int64)
+    score = torch.zeros(n, dtype=torch.float64)
+    wins = torch.zeros(n, dtype=torch.int64)
+    draws = torch.zeros(n, dtype=torch.int64)
+    lens = []
+    turns = []
+    has_turns = hasattr(env, "last_turns")
+    acts = np.zeros(n, dtype=np.int64)
+    rnd = np.zeros(n, dtype=np.int64)
+    step = 0
+
+    def choose(pol, dev_obs, dev_mask):
+        if pol == RANDOM:
+            return None
+        o = dev_obs.to(pol.device)
+        m = dev_mask.to(pol.device)
+        a, _ = pol.act(o, m, greedy=greedy)
+        return a.cpu()
+
+    while int(counted.min()) < games_per_env and step < max_steps:
+        need_rand = pol_a == RANDOM or pol_b == RANDOM
+        if need_rand:
+            env.random_actions(rnd, seed * 1_000_003 + step)
+        aa = choose(pol_a, v.obs, v.mask)
+        ab = choose(pol_b, v.obs, v.mask)
+        ta = torch.from_numpy(rnd) if aa is None else aa
+        tb = torch.from_numpy(rnd) if ab is None else ab
+        a_turn = v.seat == a_seat
+        acts[:] = torch.where(a_turn, ta, tb).numpy()
+        env.step(acts)
+        step += 1
+        d = v.done.bool() & (counted < games_per_env)
+        if bool(d.any()):
+            r0 = v.result.to(torch.float64)
+            ra = torch.where(a_seat == 0, r0, -r0)
+            score += torch.where(d, (ra + 1) / 2, 0.0)
+            wins += (d & (ra > 0)).long()
+            draws += (d & (ra == 0)).long()
+            counted += d.long()
+            lens.append(v.ep_len[d].double())
+            if has_turns:
+                turns.append(torch.from_numpy(env.last_turns().astype(np.float64))[d])
+    total = int(counted.sum())
+    sc = float(score.sum())
+    lo, hi = wilson(sc, total)
+    lens_t = torch.cat(lens) if lens else torch.zeros(1)
+    turns_t = torch.cat(turns) if turns else torch.zeros(1)
+    return dict(games=total, score=sc / max(total, 1), ci95=(lo, hi), wins=int(wins.sum()), draws=int(draws.sum()),
+                avg_len=float(lens_t.mean()), avg_turns=float(turns_t.mean()), med_len=float(lens_t.median()),
+                med_turns=float(turns_t.median()), steps=step)
+
+
+def load_agent(path: str, device="cpu") -> Agent:
+    from .model import net_from_config
+
+    ck = torch.load(path, map_location="cpu", weights_only=False)
+    net = net_from_config(ck["net_config"])
+    net.load_state_dict(ck["model"])
+    net.eval()
+    return Agent(net, device)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("a")
+    ap.add_argument("b", help='チェックポイントか "random"')
+    ap.add_argument("--env", default=None, help="既定はチェックポイントの環境の種類")
+    ap.add_argument("--envs", type=int, default=2048)
+    ap.add_argument("--games-per-env", type=int, default=2)
+    ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--greedy", action="store_true")
+    ap.add_argument("--seed", type=int, default=12345)
+    ap.add_argument("--decks", nargs="+", default=None, help="gravy: 既定はチェックポイントの設定")
+    ap.add_argument("--max-decisions", type=int, default=None)
+    args = ap.parse_args(argv)
+    kind = args.env
+    decks, maxd = args.decks, args.max_decisions
+    pols = []
+    for p in (args.a, args.b):
+        if p == RANDOM:
+            pols.append(RANDOM)
+        else:
+            pols.append(load_agent(p))
+            ck_args = torch.load(p, map_location="cpu", weights_only=False)["args"]
+            if kind is None:
+                kind = ck_args["env"]
+            decks = decks or ck_args.get("decks")
+            maxd = maxd or ck_args.get("max_decisions")
+    env = make_env(kind or "toy", args.envs, args.threads, args.seed, decks, maxd)
+    r = play_match(env, pols[0], pols[1], args.games_per_env, args.greedy, args.seed)
+    print(f"A の得点率 {r['score']:.4f}  95%区間 [{r['ci95'][0]:.4f}, {r['ci95'][1]:.4f}]  "
+          f"{r['games']} 局（勝 {r['wins']}、分 {r['draws']}）平均 {r['avg_len']:.1f} 判断・{r['avg_turns']:.1f} ラウンド（中央値 {r['med_len']:.0f} 判断・{r['med_turns']:.0f} ラウンド）")
+
+
+if __name__ == "__main__":
+    main()
