@@ -436,6 +436,32 @@ def cmd_record(a):
     sys.exit(0 if rc == "0" else 1)
 
 
+FUZZ_SETUP = ("(command -v cargo >/dev/null || [ -x $HOME/.cargo/bin/cargo ] || (curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal)) && "
+              "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/root/cargo-target && "
+              "(python3 -c 'import torch' 2>/dev/null || python3 -m pip install -q --break-system-packages --root-user-action=ignore "
+              "torch --index-url https://download.pytorch.org/whl/cpu) && "
+              "(cd engine && cargo build --release -q -j \"$VCPUS\" --bin policy_serve) && ")
+
+
+def cmd_fuzz(a):
+    """policy_fuzz.py（方策の手で Talishar とエンジンを照合）を箱の全スレッドで回し、結果を --out に取ってくる。
+    rust・CPU 版 torch が無ければ job の中で入れる（初回だけ約 1〜2 分。ビルドは /root/cargo-target を job 間で使い回す）。"""
+    a.put = list(a.put or []) + [f"{a.ckpt}:ckpt.pt"]
+    extra = " ".join(shlex.quote(x) for x in a.rest)
+    cmd = (FUZZ_SETUP + f'python3 tools/talishar/policy_fuzz.py --ckpt ckpt.pt --engine /root/cargo-target/release/policy_serve '
+           f'--games {a.games} --seed0 {a.seed0} --jobs "${{JOBS:-$VCPUS}}" --out out/fuzz --talishar "$TALISHAR_DIR" {extra}')
+    if a.jobs:
+        cmd = f"JOBS={a.jobs}; " + cmd
+    t0 = time.time()
+    jid = submit(a, cmd)
+    rc = wait_job(a.box, jid, a.timeout + 600, 15, 3000)
+    if rc is None:
+        sys.exit(f"終わらない（job {jid}）。wait / get で後から取れる")
+    get_out(a.box, jid, a.out)
+    print(f"fuzz {a.games} 局: 投入から受け取りまで {(time.time() - t0) / 60:.1f} 分（rc={rc}）")
+    sys.exit(0 if rc == "0" else 1)
+
+
 # ---------------- 箱の中 ----------------
 class Worker:
     def __init__(self):
@@ -666,7 +692,7 @@ def main(argv=None):
     lg = sp.add_parser("logs")
     lg.add_argument("--box", required=True)
     lg.add_argument("--tail", type=int, default=80)
-    for name in ("run", "record"):
+    for name in ("run", "record", "fuzz"):
         r = sp.add_parser(name)
         r.add_argument("--box", required=True)
         r.add_argument("--repo", default=os.getcwd(), help="コードを取る手元の git（既定: 今のディレクトリ）")
@@ -678,11 +704,13 @@ def main(argv=None):
         if name == "run":
             r.add_argument("--cmd", required=True)
         else:
+            if name == "fuzz":
+                r.add_argument("--ckpt", required=True, help="手元のチェックポイント（job には ckpt.pt で渡る）")
             r.add_argument("--games", type=int, required=True)
             r.add_argument("--seed0", type=int, required=True)
             r.add_argument("--jobs", type=int, default=0, help="並列数（既定: 箱のスレッド数）")
-            r.add_argument("--out", required=True, help="g*.jsonl を置く手元のディレクトリ")
-            r.add_argument("rest", nargs=argparse.REMAINDER, help="-- の後は record.py にそのまま渡す")
+            r.add_argument("--out", required=True, help="結果（record は g*.jsonl、fuzz は g*.json・mismatch_*.json）を置く手元のディレクトリ")
+            r.add_argument("rest", nargs=argparse.REMAINDER, help="-- の後は record.py / policy_fuzz.py にそのまま渡す")
     w = sp.add_parser("wait")
     w.add_argument("--box", required=True)
     w.add_argument("id")
@@ -695,7 +723,7 @@ def main(argv=None):
     g.add_argument("--out", required=True)
     sp.add_parser("worker")
     a = ap.parse_args(argv)
-    if a.action == "record" and a.rest[:1] == ["--"]:
+    if a.action in ("record", "fuzz") and a.rest[:1] == ["--"]:
         a.rest = a.rest[1:]
     if a.action == "worker":
         return Worker().main()
