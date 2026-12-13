@@ -27,7 +27,7 @@ env.step(a)                                  # GIL を放して全局を 1 手�
 - `truncated_counts()`（局ごとの打ち切りの累計）、`last_turns()`（局ごとの最後に終わった局のラウンド数）、`describe(i)`（局 i の説明の JSON）。
   この 3 つは統計・表示用で、`get_state` には入らない。
 
-ファイル: `src/core.rs`（`EnvCore` トレイトと `VecCore`）、`src/toy.rs`（おもちゃのゲーム）、`src/lib.rs`（Python のクラス）、
+ファイル: `src/core.rs`（`EnvCore`・`DeckCfg` トレイトと `VecCore`）、`src/toy.rs`（おもちゃのゲーム）、`src/lib.rs`（Python のクラス）、
 `src/gravy_adapter.rs`（本物のエンジンのアダプタ）、`build.py`（pyenv/src と ../engine/src のどちらが変わっても作り直す）。
 
 ## GravyVecEnv（本物のエンジン）
@@ -47,6 +47,35 @@ json.loads(env.describe(0))      # {"seat","phase","turn","main","life","hand","
 - **打ち切り**: その局の判断の数（両席の step の合計）が `max_decisions`（既定 2000）に達したら引き分け（result 0）。
   無作為の方策ではデッキが尽きて終わらない局がある（Talishar は山札切れで終局しない）。打ち切りの数は `truncated_counts()`。
 - 設定（デッキ）は状態に入らない。`set_state` は同じ設定で作った VecEnv に対して使う。
+
+### 局ごとのデッキ（デッキ評価・探索・学習用デッキの分布）
+
+```python
+env.set_deck_pool(0, [json_text_or_path, ...], weights=[...], ids=[...])  # 席 0 の集合（-1 なら両席）。次の reset から効く
+env.set_deck_pool(1, [opp_json])                     # 席 1 は別の集合
+env.set_deck_assign(0, idx_int32)                    # 局 i の席 0 を集合の idx[i] に固定（-1 はその局だけ重みで選ぶ）。None で外す
+env.set_first_mode("alternate")                      # 先攻 = (種の番号 + 何局目か) の偶奇（既定 "seed" = 局の種から）
+env.set_seed_slots(slots_uint64)                     # 局ごとの種の番号（既定 = 局の番号）。同じ番号の局は同じ種の系列（対比較）
+env.reset()
+env.deck_id      # (n, 2) int32: done の局は「終わった局」の、それ以外は今の局の (席 0, 席 1) のデッキの ID（ids、既定は添字）
+env.first        # (n,) u8: 同じく先攻の席
+env.deck_pool_ids(0)                                 # 集合の ID の一覧
+env.action_cards(actions)                            # 各局で actions[i] を選んだら動く札の ID（装備・Ally のスロット、アーセナル、攻撃対象も札に）。統計用
+gravy_py.gravy_validate_deck(text)                   # 集合に入れるときと同じ検査（違反なら ValueError）
+gravy_py.gravy_card_ids()                            # エンジンのカード ID → Talishar の ID（0 は ""）
+gravy_py.gravy_action_table()                        # (N_ACTIONS, 3) int32: 行動番号ごとの (種類 A_*, ゾーン or -1, カード ID or -1)。仮（A1 の action_table() に置き換える）
+gravy_py.gravy_phase_names()                         # 観測の phase の one-hot の並び
+```
+
+- 選び方: reset のたびに、局の種から作った乱数（切り混ぜとは別の系列）で席ごとに独立に、重みに比例して 1 つ選ぶ。
+  スレッド数・n_envs に依らない（テストあり）。重みは合計 2^40 の整数に丸めた累積和の二分探索（偏り 2^-24 未満）。
+- デッキは集合を作るときに開始時の `Player`（POD）にしておき、reset ではそれを写して切り混ぜるだけ（1 手の経路で確保なし）。
+  計測（4,096 局、無作為の手）で集合の有無による速さの差は見えなかった（step 1 スレッド 0.53〜0.59 M 判断/秒、共有 CPU）。
+- 差し替えは次の reset から効く。進行中の局は元のデッキのまま（その局の deck_id も元のまま）。固定が新しい集合の範囲を超えるなら外れる。
+- 検査（Rust、`parse_side`）: 知らないカード（エンジンの Config のエラー）、ヒーローの種類、装備の種類・部位の重複・5 つまで、
+  メインに装備/ヒーロー/トークン、メインの枚数（`min_cards`（既定 60）以上・エンジンの MAX_DECK 以下）、同じカード 3 枚まで。
+  Legendary はエンジンのカード表に印が無いので `train/decks.py`（data/cards.json）が確かめる。失敗したら集合は変わらない。
+- 状態に `deck_ids` を足したので、この版より前の `get_state` のバイト列は `set_state` できない（大きさが違う）。
 
 ### 観測（engine/src/obs.rs、版 1、方策 1454・critic 追加 338）
 手番の席を me、相手を op とする（席の番号そのものは入れない。席を入れ替えた局面は同じ観測になる。テストあり）。値は u8 に切り詰め、

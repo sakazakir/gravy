@@ -203,7 +203,8 @@ def summarize(col: dict, seat_names=("席0", "席1")) -> dict:
             other[f"{cat}:{c}"] += v
     tt, ta, tal, tb, tbal = col["tgt"]
     pt = col["per_turn"]
-    first_win = float(np.mean([(1 if (r > 0) == (f == 0) else 0) for f, r, *_ in G if r != 0])) if ng else float("nan")
+    fw = [(1 if (r > 0) == (f == 0) else 0) for f, r, *_ in G if r != 0]
+    first_win = float(np.mean(fw)) if fw else float("nan")
     rounds = G[:, 2] if ng else np.zeros(0)
     out = dict(
         games=ng, steps=col["steps"], cards=table,

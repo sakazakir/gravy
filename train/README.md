@@ -22,11 +22,22 @@ python3 -m train.bench env --env gravy --ns 4096 16384 --threads 1 2
 python3 -m train.bench train --env gravy --envs 4096 --steps 32 --width 256 --depth 2 --amp --minibatch 16384
 ```
 
+```bash
+# デッキ探索とプレイの分析（下の「デッキ」「対局を読む」の節）
+python3 -m train.decks check data/decks/*.json                                       # 合法性
+python3 -m train.decks text data/decks/gravy_best_1207.json                          # Fabrary に貼れるテキスト
+python3 -m train.deck_eval runs/g1/ckpt_000080.pt --cands a.json b.json --opps data/decks/gravy_best_1207.json --games 128 --pairs --out /tmp/ev
+python3 -m train.deck_search runs/g1/ckpt_000080.pt --n-cands 96 --games1 16 --top 8 --games2 64 --games3 256 --onecard 6 --out runs/search1
+python3 -m train.play_stats runs/g1/ckpt_000080.pt --envs 256 --games-per-env 2 --out /tmp/stats
+python3 -m train.run --env gravy --out runs/g2 --deck-pool data/decks/base --opp-pool data/decks/human --swap-max 3 --gear-swap 0.1 --head shared ...
+```
+
 主な引数（`python3 -m train.run -h`）: `--env`（toy / toy_big / gravy）、`--decks`（gravy: デッキ JSON のパス。1 つなら両席、2 つなら席 0・席 1）、
 `--max-decisions`（gravy: 1 局の判断の数の上限。超えたら引き分けで打ち切り。既定 2000）、`--envs`（N）、`--steps`（T）、`--threads`（VecEnv のスレッド）、`--torch-threads`、
 `--width/--depth`（方策）、`--v-width/--v-depth`（価値。既定は方策と同じ）、`--amp`（bf16 の autocast）、`--compile`、
 `--epochs --minibatch --clip --ent-coef --vf-coef --lr --gamma --lam`、`--league-frac --league-size --snapshot-every`、
-`--eval-every --ckpt-every --keep`、`--device`（既定は cuda があれば cuda）。
+`--eval-every --ckpt-every --keep`、`--device`（既定は cuda があれば cuda）、
+`--head linear|shared`・`--card-dim`（方策の頭。下）、学習用デッキの分布 `--deck-pool --opp-pool --swap-max --gear-swap --deck-variants --opp-frac --swap-pool --deck-every`（下）。
 
 ログは `<out>/log.jsonl` に 1 反復 1 行: `wall`（実時間）、`t_env`（VecEnv の step）、`t_infer`（方策の推論）、`t_value`（ロールアウト後の価値）、
 `t_gae`、`t_update`、`t_eval`、`t_ckpt`、`t_league`、`t_unaccounted`（実時間 − 内訳の合計。実時間の 10% を超えると警告）、
@@ -47,8 +58,13 @@ python3 -m train.bench train --env gravy --envs 4096 --steps 32 --width 256 --de
 | `league.py` | 過去の自分のプール |
 | `evaluate.py` | 2 つの方策の対戦、無作為との対戦、Wilson の 95% 区間 |
 | `run.py` | 学習の本体（ログ、時間の内訳、保存と再開） |
-| `show_game.py` | 学習した方策の対局を 1 局、判断ごとに 1 行で書き出す |
-| `bench.py` | 速さの計測 |
+| `show_game.py` | 学習した方策の対局を 1 局、判断ごとに 1 行で書き出す（上位 3 手・価値、最後にターンごとの要約） |
+| `bench.py` | 速さの計測（`mlp --heads linear shared --table gravy|synth` で方策の頭の比較） |
+| `decks.py` | デッキの表現・読み書き・合法性（Legendary を含む）・入れ替え・近傍・距離・Fabrary のテキスト |
+| `deck_dist.py` | 学習用デッキの分布（自分側の入れ替え＋相手のリスト） |
+| `deck_eval.py` | デッキ評価（候補 × 相手、Wilson 区間、縮小推定、先攻後攻、対比較） |
+| `deck_search.py` | デッキ探索（近傍 → リッジ → 決勝 → 最終確認、onecard での符号の確認） |
+| `play_stats.py` | 多数局のプレイの統計（Markdown/JSON） |
 | `tests/` | GAE（参照実装との一致、MC、繋ぎ、零和の打ち切り）、マスク、保存→再開、リーグ、評価、学習して無作為に勝つ、gravy の配管（test_gravy.py） |
 
 ## 設計
@@ -193,3 +209,58 @@ VecEnv（`python3 -m train.bench env --env gravy`。無作為の手、1 手 = �
 - デッキの上の既知情報（Compass で見た・Saltwater Swell / Murderous Rabble で公開された上のカード）は観測に無い（pyenv/README.md の案）。
 - 学習の前の fuzz（DESIGN.md 4 章、96 局）はまだ。
 - 対局（CPU）と更新（GPU）を重ねる構成、VecEnv からロールアウトのバッファへの直接の書き込みはまだ。
+
+## デッキ（局ごとのデッキ・評価・探索・学習用の分布）
+
+VecEnv は局ごとに席ごとのデッキを集合から選べる（`pyenv/README.md` の「局ごとのデッキ」）。デッキは `data/decks/*.json` の形
+（`hero`・`equip`・`deck`（カード ID → 枚数））で、`train/decks.py` が読み書き・検査・入れ替えをする。カードの属性は `data/cards.json`、
+実装済みのカードはエンジン（`gravy_card_ids()`）から取る（Python に表を書かない。プールが 70 枚に増えてもそのまま使える）。
+
+### 評価（`deck_eval.py`）
+- 候補 C 個 × 相手 O 個 × 組ごとに `--games` 局。VecEnv 1 つに全部流す: 局 i は組と複製番号を持ち、席 0 = 候補・席 1 = 相手に固定、
+  各局でちょうど `--games-per-env`（偶数）局を数え、先攻は交互（どの組も先攻・後攻が同数）。両席とも同じ方策。
+- 種の番号を (相手, 複製) にしてあるので、どの 2 つの候補も同じ相手・同じ切り混ぜ・同じ先攻で比べる（共通の乱数）。
+  `--pairs` で基準（`--ref`）との対の差と 95% 区間、「良い / 悪い / 差なし」を出す。方策のサンプリングの乱数は共通にしていない。
+- 出力: 得点率（勝 1・分 0.5）と Wilson の 95% 区間、縮小推定（経験ベイズ: τ² = 観測の分散 − 平均の誤差²）の順位、先攻・後攻別、
+  相手ごとの内訳、平均ラウンド、打ち切りの割合（JSON と Markdown）。同じ seed・局数・スレッド数で同じ結果（確認済み）。
+- 速さ（参考、共有 CPU・torch 2 スレッド・幅 256×2）: 384 局（約 1,400 判断/局）で 14 秒。
+
+### 探索（`deck_search.py`）
+1. 第 1 段: 基本のリスト＋1..kmax 枚入れ替えの近傍 `--n-cands` 個を `--games1` 局ずつ。カードの枚数の差でリッジ回帰（重み = 局数、
+   標準誤差はサンドイッチ）。メインの枚数が一定なので係数は「平均的な 1 枚に対する価値」で、入れ替え −Y +X の予測は b_X − b_Y。
+2. 第 2 段: 回帰の予測（`--rank-by reg`）の上位 `--top` 個＋基本を新しい seed で `--games2` 局。縮小推定で 1 位を選ぶ。
+3. 第 3 段: 1 位と基本を別の seed（`--confirm-opps` で別の相手も）で `--games3` 局の対比較。区間が 0 をまたげば基本のまま。
+- `--onecard K`: 回帰の係数の差の符号を、1 枚入れ替えの直接の対比較で確かめる（`onecard.md`）。
+- 出力: `stage{1,2,3}.{json,md}`、`card_values.csv`、`best.json`、`best_fabrary.txt`（Fabrary の取り込みの形は推測。要確認）、`summary.md`。
+- v1 のプール（メイン 22 種がすべて基本のリストに入っていて、3 枚未満の札は 3 種だけ）では探索の幅がほとんど無い。
+  道具の確認として v1 で回した結果（ckpt 120 反復の方策、近傍 48・16 局 → 上位 6・64 局 → 256 局、onecard 6 個 × 256 局、約 3 分）:
+  回帰の符号と直接比較の符号は、直接比較で区間が 0 をまたがなかった 3 個すべてで一致（またいだ 3 個では 1 個一致）。
+  例: −Chum +Fearless は回帰 −9.8%pt・直接 −13.9 [−22.2, −5.6]%pt。最終確認は「差なし」（+3.5 [−4.6, +11.7]）。
+
+### 学習用デッキの分布（`deck_dist.py`、`run.py --deck-pool`）
+- 自分側: `--deck-pool`（基本のリストのディレクトリか 1 ファイル）から 1 つ選び、0..`--swap-max` 枚を入れ替え（一様）、確率
+  `--gear-swap` で装備を 1 部位入れ替える。`--deck-variants` 個を等確率。入れ替え候補は `--swap-pool`（無ければ実装済みのメイン全部）。
+- 相手側: `--opp-pool` のリストをそのまま（人間のリストを相手として使う。教師にはしない）。重みの合計 `--opp-frac`（既定 0.5）。
+- 自己対戦では両席が同じ混合分布から独立に引く。`--deck-every` 反復ごとに (seed, 反復) の乱数で作り直す（再開しても同じ列）。
+- チェックポイントの `deck_dist` に設定とデッキの中身を保存し、再開ではそれを使う（ファイルが消えても同じ。テストあり）。
+- ログ: `deck_games`、`deck_distinct`、`variant_vs_opp_score`（自分側の変種から見た相手のリストへの得点率）、`t_decks`。
+- deck_id はデッキの中身の hash（28 ビット）なので、反復をまたいで同じデッキは同じ番号。
+
+### 方策の頭（`--head shared`）
+- `logit(種類, カード) = q_種類(h) · e_カード + b_行動`。種類は行動表の (kind, zone)（A_CHOOSE はゾーンごと）、e は種類の間で共有。
+  カードに結び付かない行動（パス、はい/いいえ、ボタン、スロット、並び、効果）は普通の線形。行動表は `envs.action_table`
+  （gravy は `gravy_action_table()`、エンジンに `action_table()` ができればそれを優先して使う）。
+- 速さ（CPU 2 スレッド、幅 256×2、バッチ 4,096、他の負荷が大きく ±30% はぶれる）: 今の 528 行動で 推論 linear 74〜99k/s・
+  shared 58〜77k/s、更新 16〜19k/s・17〜18k/s（ほぼ同じ）。カード上限 128 の仮の表（1,776 行動、観測 1,500）で 推論 29〜31k/s・
+  15〜32k/s、更新 6〜11k/s・7〜9k/s（params は shared が 1.14M・linear 1.46M）。
+- 学習が壊れないこと: おもちゃで 12 反復で無作為に 0.9 超（テスト）。v1 の Gravy で shared＋学習用デッキの分布（基本 1・相手 1、
+  入れ替え 0..3）が 20 反復で無作為に 0.86、40 反復で 0.98（linear・分布なしは 0.82 / 0.996。CPU、N=1024、T=32）。
+
+## 対局を読む（ゴール 2）
+- `show_game.py`: 各判断で選んだ手と確率、価値（critic、手番の席から見た −1..1。隠れ情報込み）、方策の上位 3 手と確率。
+  終局の後にターンごとの要約（ライフと差、出した Ally、作った Gold（下限）、ブロックの数、ターンの持ち主がプレイした札）。
+- `play_stats.py`: 多数局（VecEnv）で、カードごとのプレイ（手札・墓地から・アーセナルから）/ピッチ/ブロック/アーセナルの割合、
+  1 ターンの判断の数、攻撃対象で Ally を選んだ割合（ヒーローも選べた選択の中でも）、装備・ヒーローの能力・Ally の起動・アイテムの回数、
+  Gold を作った数（下限）、先攻の勝率、ラウンド数の分布。行動の意味は行動表・フェイズの名前・`action_cards` から（Python に番号を書かない）。
+- 例（120 反復の方策の自己対戦 128 局）: 攻撃対象を選べる場面の 98.8% で Ally を狙う、Compass の能力は 1 局 72 回（≒ 毎ターン）、
+  Gravy Bones の能力は 1 局 0.1 回、Avast Ye! は 96% がアーセナル、Blood in the Water は 87% がピッチ。
