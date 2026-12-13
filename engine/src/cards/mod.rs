@@ -1096,10 +1096,11 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             prompt(g, PH_MAYCHOOSEMZ, GOLDEN_TIPPLE_BLUE)
         }
         OP_C_JITTERY_OPTS => {
-            // 手札の全部と MYDECK-0。デッキが空でも MYDECK-0 は出る（SEAShared.php:414-430、CardLogic.php:3884-3895）。
-            // Jittery Bones は手札もデッキも空なら何もしない（play_ability 側で判定）。
+            // 手札の全部と MYDECK-0。Blood in the Water はデッキが空でも MYDECK-0 を足す（CardLogic.php:3884-3895）。
+            // Jittery Bones はデッキが空なら足さない（SEAShared.php:425-428）。手札もデッキも空なら何もしない（play_ability 側で判定）。
             let nh = g.p[pl].hand.len();
-            set_opts(g, (0..nh).map(|i| Opt { zone: Z_MYHAND, idx: i as u8 }).chain(Some(Opt { zone: Z_MYDECK, idx: 0 })));
+            let deck = f.p as u8 == BLOOD_IN_THE_WATER_RED || !g.p[pl].deck.is_empty();
+            set_opts(g, (0..nh).map(|i| Opt { zone: Z_MYHAND, idx: i as u8 }).chain(deck.then_some(Opt { zone: Z_MYDECK, idx: 0 })));
             prompt(g, PH_MAYCHOOSEMZ, f.p as u8)
         }
         OP_C_JITTERY_DO => {
