@@ -14,6 +14,10 @@
 - 第 2 段（final）: 上位 top 個＋基本のリストを新しい seed で games2 局ずつ。基本との対比較（同じ種）と縮小推定の順位。
 - 第 3 段（confirm）: 決勝の 1 位と基本のリストを、別の seed（と --confirm-opps があれば別の相手）で games3 局ずつ対比較。
   区間が 0 をまたげば「差なし」（基本のリストのまま）。
+- 相手のリスト（ユーザーの決定 2026-12-13）: 既定はミラー用の data/decks/mirror_1207/（メタ data/decks_meta/mirror_1207.json）。
+  **第 1・2 段は train の側だけ**（重みつき）、**第 3 段（最終確認・報告の数字）は holdout の側だけ**（重みつき）で測る。
+  holdout は探索の途中で見ない（第 1・2 段の選択に使わない）。--opps / --opp-dir を渡したときはそれを使い（等確率）、
+  第 3 段は --confirm-opps（無ければ同じ相手）。
 - 出力（--out）: stage1.json/md、card_values.csv（札・係数・標準誤差）、stage2.json/md、stage3.json/md、
   best.json（エンジンに渡せるデッキ）、best_fabrary.txt（Fabrary に貼れるテキスト）、summary.md。
 """
@@ -67,7 +71,7 @@ def stage_md(title, sm):
 
 
 def onecard(policy, base: dict, swaps: list[tuple[str, str]], opps: list[dict], games: int, seed: int, threads: int,
-            max_decisions) -> list[dict]:
+            max_decisions, opp_weights=None) -> list[dict]:
     """1 枚入れ替え（−Y +X）を基本のリストと直接比べる（同じ種の対比較）。戻り値は入れ替えごとの差と区間。"""
     cands = [dict(base, name="base")]
     for x, y in swaps:
@@ -78,7 +82,7 @@ def onecard(policy, base: dict, swaps: list[tuple[str, str]], opps: list[dict], 
         d["deck"][x] = d["deck"].get(x, 0) + 1
         d["name"] = f"-{y} +{x}"
         cands.append(d)
-    sm = evaluate(policy, cands, opps, games, seed, threads, max_decisions, ref=0)
+    sm = evaluate(policy, cands, opps, games, seed, threads, max_decisions, ref=0, opp_weights=opp_weights)
     out = []
     for k, (x, y) in enumerate(swaps):
         p = sm["pairs"][k + 1]
@@ -88,7 +92,9 @@ def onecard(policy, base: dict, swaps: list[tuple[str, str]], opps: list[dict], 
 
 def search(policy, base: dict, opps: list[dict], candidates: list[str], db: D.CardDB, n_cands=64, kmax=3, games1=16,
            top=8, games2=64, games3=256, seed=1, threads=2, max_decisions=None, lam=1.0, rank_by="reg",
-           confirm_opps=None, out=None, log=print) -> dict:
+           confirm_opps=None, out=None, log=print, opp_weights=None, confirm_weights=None) -> dict:
+    """opps・opp_weights は第 1・2 段の相手（train の側）、confirm_opps・confirm_weights は第 3 段の相手（holdout の側。
+    None なら opps と同じ）。重みが None なら等確率。"""
     rng = np.random.default_rng(seed)
     base = D.normalize(base)
     base["name"] = "base"
@@ -98,7 +104,7 @@ def search(policy, base: dict, opps: list[dict], candidates: list[str], db: D.Ca
     cands = [base] + D.sample_neighbors(base, n_cands, kmax, candidates, rng, db)
     for x in cands:
         D.check(x, db)
-    s1 = evaluate(policy, cands, opps, games1, seed * 7 + 1, threads, max_decisions, ref=0)
+    s1 = evaluate(policy, cands, opps, games1, seed * 7 + 1, threads, max_decisions, ref=0, opp_weights=opp_weights)
     sc = np.array([x["score"] for x in s1["cands"]])
     gm = np.array([x["games"] for x in s1["cands"]])
     cards, b, se, pred = card_values(cands, sc, gm, base, lam)
@@ -111,14 +117,15 @@ def search(policy, base: dict, opps: list[dict], candidates: list[str], db: D.Ca
     # 第 2 段
     t0 = time.perf_counter()
     fin = [base] + [cands[i] for i in rank1]
-    s2 = evaluate(policy, fin, opps, games2, seed * 7 + 2, threads, max_decisions, ref=0)
+    s2 = evaluate(policy, fin, opps, games2, seed * 7 + 2, threads, max_decisions, ref=0, opp_weights=opp_weights)
     best2 = max(range(1, len(fin)), key=lambda k: s2["cands"][k]["shrunk"]) if len(fin) > 1 else 0
     res["stage2"] = dict(seconds=time.perf_counter() - t0, best=best2, names=[x["name"] for x in fin])
     log(f"第 2 段: {len(fin)} デッキ × {games2} 局（{s2['seconds']:.1f} 秒）。1 位 {fin[best2]['name']}")
     # 第 3 段
     t0 = time.perf_counter()
-    copps = confirm_opps or opps
-    s3 = evaluate(policy, [base, fin[best2]], copps, games3, seed * 7 + 3, threads, max_decisions, ref=0)
+    copps, cw = (confirm_opps, confirm_weights) if confirm_opps else (opps, opp_weights)
+    s3 = evaluate(policy, [base, fin[best2]], copps, games3, seed * 7 + 3, threads, max_decisions, ref=0, opp_weights=cw)
+    res["confirm_opps"] = [x.get("name", "") for x in copps]
     p = s3["pairs"][1]
     adopt = p["verdict"] == "良い"
     best = fin[best2] if adopt else base
@@ -163,7 +170,13 @@ def main(argv=None):
     ap.add_argument("--base", default=D.DEFAULT_DECK)
     ap.add_argument("--opps", nargs="*", default=[])
     ap.add_argument("--opp-dir", nargs="*", default=[])
-    ap.add_argument("--confirm-opps", nargs="*", default=[], help="第 3 段の相手（既定は --opps と同じ）")
+    ap.add_argument("--confirm-opps", nargs="*", default=[], help="第 3 段の相手（--opps のとき。既定は --opps と同じ）")
+    ap.add_argument("--opps-meta", default=None,
+                    help="相手のリストのメタファイル（--opps / --opp-dir が無ければ data/decks_meta/mirror_1207.json）")
+    ap.add_argument("--opps-split", choices=["train", "all"], default="train",
+                    help="第 1・2 段の相手の側（holdout は最終確認用なので選べない）")
+    ap.add_argument("--confirm-split", choices=["holdout", "train", "all"], default="holdout",
+                    help="第 3 段（最終確認）の相手の側（既定 holdout）")
     ap.add_argument("--pool", default=None, help="入れ替え候補のプールのファイル（既定は cards.json の実装済みのメイン全部）")
     ap.add_argument("--n-cands", type=int, default=64)
     ap.add_argument("--kmax", type=int, default=3)
@@ -185,20 +198,33 @@ def main(argv=None):
     torch.set_num_threads(a.torch_threads)
     db = D.CardDB.load()
     base = D.load(a.base)
-    opps = load_decks(a.opps, a.opp_dir) or [D.load(D.DEFAULT_DECK)]
-    copps = load_decks(a.confirm_opps) or None
+    from .deck_dist import DEFAULT_OPPS_META, check_opps, load_opps_meta
+
+    ow = cw = None
+    if a.opps or a.opp_dir:
+        if a.opps_meta:
+            raise SystemExit("--opps-meta と --opps / --opp-dir は同時に使えない")
+        opps = load_decks(a.opps, a.opp_dir)
+        copps = load_decks(a.confirm_opps) or None
+    else:
+        meta = a.opps_meta or DEFAULT_OPPS_META
+        opps, ow = load_opps_meta(meta, a.opps_split)
+        copps, cw = load_opps_meta(meta, a.confirm_split)
+    check_opps(opps, db, "第 1・2 段の相手のリスト")
+    if copps:
+        check_opps(copps, db, "第 3 段の相手のリスト")
     pol = RANDOM if a.policy == RANDOM else load_agent(a.policy)
     maxd = a.max_decisions or _ckpt_args(a.policy).get("max_decisions")
     log = lambda s: print(s, file=sys.stderr, flush=True)  # noqa: E731
     res = search(pol, base, opps, db.main_pool(a.pool), db, a.n_cands, a.kmax, a.games1, a.top, a.games2, a.games3, a.seed,
-                 a.threads, maxd, a.ridge, a.rank_by, copps, a.out, log)
+                 a.threads, maxd, a.ridge, a.rank_by, copps, a.out, log, ow, cw)
     if a.onecard > 0:
         res["onecard"] = check_onecard(pol, D.normalize(base), res["card_values"], opps, a.onecard, a.games_onecard,
-                                       a.seed * 7 + 5, a.threads, maxd, db, a.out, log)
+                                       a.seed * 7 + 5, a.threads, maxd, db, a.out, log, ow)
     print(json.dumps({k: res[k] for k in ("stage1", "stage2", "stage3")}, ensure_ascii=False)[:2000])
 
 
-def check_onecard(pol, base, values, opps, k, games, seed, threads, maxd, db, out=None, log=print):
+def check_onecard(pol, base, values, opps, k, games, seed, threads, maxd, db, out=None, log=print, opp_weights=None):
     """回帰の係数の差 b_X − b_Y の符号と、直接の対比較（−Y +X）の符号を比べる。入れ替えは上位 X・下位 Y の組から合法なものを k 個。"""
     vals = {r["card"]: r["value"] for r in values}
     hi = [r["card"] for r in values]
@@ -213,7 +239,7 @@ def check_onecard(pol, base, values, opps, k, games, seed, threads, maxd, db, ou
                 swaps.append((x, y))
             elif base["deck"].get(x, 0) > 0 and D.can_add(base, y, db):
                 swaps.append((y, x))
-    rows, sm = onecard(pol, base, swaps, opps, games, seed, threads, maxd)
+    rows, sm = onecard(pol, base, swaps, opps, games, seed, threads, maxd, opp_weights)
     agree = 0
     decided = 0
     for r in rows:

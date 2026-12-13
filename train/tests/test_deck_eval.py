@@ -86,3 +86,41 @@ def test_search_smoke(tmp_path):
         assert (tmp_path / "s" / f).exists(), f
     best = D.load(str(tmp_path / "s" / "best.json"))
     assert D.validate(best, DB) == []
+
+
+def test_weighted_summary_synthetic():
+    """相手の重みつきの成績: 相手ごとの得点率の重みつき平均。対比較の差も相手ごとの差の重みつき平均。"""
+    from train.deck_eval import summarize
+
+    # 候補 2 × 相手 2 × 4 局。候補 0 は相手 0 に全勝・相手 1 に全敗、候補 1 は全部引き分け
+    rows = []
+    for c in range(2):
+        for o in range(2):
+            for r in range(4):
+                res = (1 if o == 0 else -1) if c == 0 else 0
+                rows.append((c, o, r // 2, r % 2, r % 2, res))
+    rec = {k: np.array([x[i] for x in rows]) for i, k in enumerate(("cand", "opp", "rep", "ep", "first", "result"))}
+    rec.update(len=np.ones(len(rows), np.int64), turns=np.ones(len(rows), np.int64), trunc=np.zeros(len(rows), np.int64))
+    cs = [dict(BASE, name="a"), dict(BASE, name="b")]
+    sm = summarize(rec, cs, [BASE, BASE], ref=1, opp_weights=[0.75, 0.25])
+    assert abs(sm["cands"][0]["score"] - 0.75) < 1e-12 and sm["cands"][0]["score_unweighted"] == 0.5
+    assert abs(sm["cands"][1]["score"] - 0.5) < 1e-12
+    assert abs(sm["pairs"][0]["diff"] - (0.75 * 0.5 + 0.25 * -0.5)) < 1e-12
+    sm0 = summarize(rec, cs, [BASE, BASE], ref=1)  # 重みなしは今までどおり
+    assert sm0["cands"][0]["score"] == 0.5 and "opp_weights" not in sm0
+
+
+def test_search_with_meta_confirms_on_holdout(tmp_path):
+    """deck_search の既定の流れ: 第 1・2 段は train の側、第 3 段（最終確認）は holdout の側だけ。"""
+    from train import deck_search
+    from train.tests import mini_meta
+
+    meta = mini_meta.make(tmp_path)
+    out = tmp_path / "s"
+    deck_search.main(["random", "--opps-meta", meta, "--n-cands", "4", "--kmax", "1", "--games1", "2", "--top", "2",
+                      "--games2", "2", "--games3", "2", "--max-decisions", "120", "--threads", "2", "--out", str(out)])
+    s1 = json.load(open(out / "stage1.json"))
+    s3 = json.load(open(out / "stage3.json"))
+    assert s1["opp_names"] == ["m01", "m02", "s001"] and len(s1["opp_weights"]) == 3
+    assert s3["opp_names"] == ["m03", "s002"] and abs(s3["opp_weights"][0] - 0.75) < 1e-9
+    assert json.load(open(out / "search.json"))["confirm_opps"] == ["m03", "s002"]

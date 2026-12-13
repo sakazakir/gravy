@@ -138,3 +138,30 @@ def test_compile_matches_eager(tmp_path):
                           "--compile"])
     for k in ("loss_pg", "loss_v", "entropy"):
         assert abs(a[k] - b[k]) < 1e-4 * max(1.0, abs(a[k])), k
+
+
+def test_resume_rejects_other_engine_shape():
+    """再開の検査: 観測の版・観測の次元・critic の次元・行動数のどれかが違うチェックポイントははっきりしたエラーで止める。"""
+    import pytest
+
+    now = dict(obs_version=2, obs_dim=10, cobs_dim=3, n_actions=50)
+    run.check_compat(dict(now), now)
+    for k, v in (("obs_version", 1), ("obs_dim", 9), ("cobs_dim", 4), ("n_actions", 49)):
+        with pytest.raises(ValueError, match=k):
+            run.check_compat(dict(now, **{k: v}), now)
+
+
+def test_prune_keeps_young_checkpoints(tmp_path):
+    """--keep を超えても、書いてから --keep-age 秒たっていないものは消さない（Vast の退避が取りこぼさない）。"""
+    import time as _t
+
+    for i in range(6):
+        p = tmp_path / f"ckpt_{i:06d}.pt"
+        p.write_bytes(b"x")
+        os.utime(p, (_t.time() - 1000 + i * 100, _t.time() - 1000 + i * 100))  # 0..5 は 1000..500 秒前
+    run.prune(str(tmp_path), 2, keep_age=750, now=_t.time())
+    left = sorted(f.name for f in tmp_path.iterdir())
+    # 新しい 2 個（4, 5）と、750 秒たっていない 3（700 秒前）が残る。0..2 は消える
+    assert left == ["ckpt_000003.pt", "ckpt_000004.pt", "ckpt_000005.pt"]
+    run.prune(str(tmp_path), 0, keep_age=0)  # keep 0 は全部残す
+    assert len(list(tmp_path.iterdir())) == 3
