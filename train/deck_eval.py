@@ -130,7 +130,10 @@ def shrink(b: np.ndarray, se: np.ndarray):
 
 
 def _score(res):
-    return (res + 1) / 2  # 席 0（候補）から見た 勝 1・分 0.5・負 0
+    # 席 0（候補）から見た 勝 1・分 0.5・負 0。
+    # TODO: --draw-value（引き分けは両席とも損）で学習した方策でデッキを比べるときは、引き分けを学習と同じ重み
+    #       （−1/3 なら 1/3）で数える物差しを選べるようにする。今は出力の draws（引き分けの数）と打ち切りの割合を一緒に読む。
+    return (res + 1) / 2
 
 
 def _stat(s: np.ndarray) -> dict:
