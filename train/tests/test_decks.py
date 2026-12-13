@@ -1,0 +1,101 @@
+"""train/decks.py: 読み書き、合法性（Legendary を含む）、入れ替え、近傍、距離、Fabrary のテキスト、エンジンの検査との一致。"""
+import json
+
+import numpy as np
+import pytest
+
+from train import decks as D
+from train.envs import _import_gravy_py
+
+DB = D.CardDB.load()
+BASE = D.load(D.DEFAULT_DECK)
+
+
+def test_roundtrip_and_key():
+    s = D.dumps(BASE)
+    assert D.loads(s) == BASE
+    assert D.key(D.loads(s)) == D.key(BASE)
+    x = json.loads(s)
+    x["name"] = "other"
+    assert D.key(x) == D.key(BASE)
+    assert D.n_main(BASE) == 60
+    assert DB.implemented is not None and "gravy_bones_shipwrecked_looter" in DB.implemented
+
+
+def test_validate_base_and_errors():
+    assert D.validate(BASE, DB) == []
+    leg = "riches_of_tropal_dhani_yellow"
+    assert DB.legendary(leg)
+    x = json.loads(D.dumps(BASE))
+    x["deck"][leg] = 2
+    x["deck"]["avast_ye_blue"] -= 1
+    e = D.validate(x, DB)
+    assert len(e) == 1 and "Legendary" in e[0]
+    x = json.loads(D.dumps(BASE))
+    x["deck"]["avast_ye_blue"] = 4
+    assert any("4 枚" in m for m in D.validate(x, DB))
+    x = json.loads(D.dumps(BASE))
+    x["deck"]["avast_ye_blue"] = 2
+    assert any("59 枚" in m for m in D.validate(x, DB))
+    x = json.loads(D.dumps(BASE))
+    x["equip"].append("carrion_crown")
+    assert any("部位" in m for m in D.validate(x, DB))
+    x = json.loads(D.dumps(BASE))
+    x["deck"]["gold"] = 1
+    assert any("メインに入れられない" in m for m in D.validate(x, DB))
+    # cards.json にあってエンジンに無いカードは「未実装」
+    db2 = D.CardDB(dict(DB.info), set(DB.implemented) - {"avast_ye_blue"})
+    assert any("未実装" in m for m in D.validate(BASE, db2))
+    with pytest.raises(ValueError):
+        D.check(x, DB)
+
+
+def test_engine_check_agrees():
+    g = _import_gravy_py()
+    rng = np.random.default_rng(0)
+    cands = DB.main_pool()
+    for _ in range(30):
+        x = D.swap(BASE, int(rng.integers(1, 4)), cands, rng, DB)
+        assert D.validate(x, DB) == []
+        g.gravy_validate_deck(D.dumps(x))  # エンジンも受け取る
+
+
+def test_swap_neighbors_distance():
+    rng = np.random.default_rng(1)
+    cands = DB.main_pool()
+    assert len(cands) == 22
+    for k in (1, 2, 3):
+        x = D.swap(BASE, k, cands, rng, DB)
+        assert D.n_main(x) == 60
+        assert 1 <= D.distance(BASE, x) <= k
+        assert D.is_legal(x, DB)
+    nb = D.neighbors1(BASE, cands, DB)
+    # 基本のリストは 3 枚の札が多いので、足せるのは 3 枚未満の札だけ
+    addable = [c for c in cands if BASE["deck"].get(c, 0) < DB.max_copies(c)]
+    assert len(nb) == sum(1 for a in BASE["deck"] for b in addable if b != a)
+    assert all(D.distance(BASE, y) == 1 and D.is_legal(y, DB) for y in nb)
+    assert len({D.key(y) for y in nb}) == len(nb)
+    s = D.sample_neighbors(BASE, 40, 3, cands, rng, DB)
+    assert len(s) == 40 and len({D.key(y) for y in s}) == 40
+    assert all(1 <= D.distance(BASE, y) <= 3 for y in s)
+    assert D.distance(BASE, BASE) == 0 and D.diff_text(BASE, BASE) == "(同じ)"
+
+
+def test_gear_swap_keeps_slots():
+    rng = np.random.default_rng(2)
+    pool = {"Head": ["carrion_crown", "x_head"], "Chest": ["dead_threads"]}
+    db = D.CardDB(dict(DB.info, x_head=dict(DB.info["carrion_crown"], id="x_head")), None)
+    y = D.gear_swap(BASE, pool, rng)
+    assert "x_head" in y["equip"] and "carrion_crown" not in y["equip"]
+    assert D.validate(y, db) == []
+    assert D.distance(BASE, y) == 1
+
+
+def test_fabrary_text():
+    t = D.fabrary_text(BASE, DB)
+    assert "Hero: Gravy Bones, Shipwrecked Looter" in t
+    assert "3x Anka, Drag Under (yellow)" in t
+    assert "1x Riches of Trōpal-Dhani (yellow)" in t
+    assert "1x Carrion Crown" in t
+    n = sum(int(line.split("x ", 1)[0]) for line in t.split("Deck cards\n")[1].splitlines() if line)
+    assert n == 60
