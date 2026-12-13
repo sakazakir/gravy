@@ -93,6 +93,10 @@ class Collector:
         ep_lens = []
         stats_res = []  # league の局の 学習側から見た結果
         sp_res = []  # 自己対戦の局の 席 0 から見た結果
+        ep_sum = 0  # 終わった局の判断の数の合計（ep_len は終わっていない局で 0）
+        turns_sum = 0
+        has_turns = hasattr(env, "last_turns")
+        tr0 = int(env.truncated_counts().sum()) if hasattr(env, "truncated_counts") else 0
         for t in range(b.T):
             t0 = time.perf_counter()
             self._to_dev(v.obs, b.obs[t])
@@ -114,6 +118,10 @@ class Collector:
             t1 = time.perf_counter()
             env.step(self.actions_np)
             t2 = time.perf_counter()
+            if bool(v.done.any()):
+                ep_sum += int(v.ep_len.sum())
+                if has_turns:
+                    turns_sum += int((torch.from_numpy(env.last_turns()).long() * v.done.long()).sum())
             self._to_dev(v.done, b.done[t])
             self._to_dev(v.result, b.result[t])
             t_inf += t1 - t0
@@ -136,10 +144,14 @@ class Collector:
         else:
             league_games, league_score = 0, 0.0
         first_seat = float(((res[d] + 1) / 2).mean()) if n_done else float("nan")
+        draws = int((res[d] == 0).sum())
+        tr1 = int(env.truncated_counts().sum()) if hasattr(env, "truncated_counts") else 0
         t_stat = time.perf_counter() - t0
         return dict(
             t_env=t_env, t_inf=t_inf, t_stat=t_stat, games=n_done, steps=b.T * b.N,
             league_games=league_games, league_score=league_score, seat0_score=first_seat,
+            avg_ep_len=(ep_sum / n_done) if n_done else None, avg_turns=(turns_sum / n_done) if n_done else None,
+            draws=draws, truncated=tr1 - tr0,
         )
 
     @torch.inference_mode()

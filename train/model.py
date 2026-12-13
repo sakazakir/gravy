@@ -1,6 +1,7 @@
 """方策と価値の MLP（トークン列・Transformer なし）。
 
-- 入力は u8 の観測。デバイス上で float にして `obs_scale` を掛ける（固定の正規化。学習で変わらない）。
+- 入力は u8 の観測。デバイス上で float にして係数を掛ける（固定の正規化。学習で変わらない）。係数は `scale`（次元ごと。
+  gravy は obs_layout の 1/最大値）があればそれ、無ければ一律 `obs_scale`。
 - 方策は観測だけを見て N_ACTIONS 個の logits を出し、非合法な行動は MASK_VALUE で塞ぐ。
 - 価値（critic）は 観測＋critic 用の追加（相手の手札など隠れ情報）を見る別の MLP。値は「手番の席から見た勝敗の期待値」（-1..1）。
 - AMP（autocast）と torch.compile は `Agent` の引数で切り替える。
@@ -43,14 +44,22 @@ class PolicyValue(nn.Module):
         v_width: int | None = None,
         v_depth: int | None = None,
         obs_scale: float = 0.125,
+        scale: list | None = None,
+        obs_version: int | None = None,
     ):
         super().__init__()
         self.obs_dim, self.cobs_dim, self.n_actions = obs_dim, cobs_dim, n_actions
         self.config = dict(
             obs_dim=obs_dim, cobs_dim=cobs_dim, n_actions=n_actions, width=width, depth=depth,
-            v_width=v_width, v_depth=v_depth, obs_scale=obs_scale,
+            v_width=v_width, v_depth=v_depth, obs_scale=obs_scale, scale=scale, obs_version=obs_version,
         )
-        self.register_buffer("scale", torch.full((obs_dim + cobs_dim,), float(obs_scale)), persistent=True)
+        if scale is not None:
+            if len(scale) != obs_dim + cobs_dim:
+                raise ValueError(f"scale の長さ {len(scale)} != obs_dim + cobs_dim {obs_dim + cobs_dim}")
+            sc = torch.tensor(scale, dtype=torch.float32)
+        else:
+            sc = torch.full((obs_dim + cobs_dim,), float(obs_scale))
+        self.register_buffer("scale", sc, persistent=True)
         self.pi = mlp(obs_dim, width, depth, n_actions, out_gain=0.01)
         self.v = mlp(obs_dim + cobs_dim, v_width or width, v_depth or depth, 1, out_gain=1.0)
 

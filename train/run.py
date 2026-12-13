@@ -21,7 +21,7 @@ import warnings
 import numpy as np
 import torch
 
-from .envs import dims, make_env
+from .envs import dims, make_env, obs_scale_vector
 from .evaluate import RANDOM, play_match
 from .league import League
 from .model import Agent, net_from_config
@@ -31,6 +31,9 @@ from .ppo import Collector, PPOConfig, RolloutBuffer, compute_advantages, make_o
 def build_parser():
     ap = argparse.ArgumentParser(description="Gravy の 2 席自己対戦 PPO")
     ap.add_argument("--env", default="toy")
+    ap.add_argument("--decks", nargs="+", default=None, help="gravy: デッキ JSON のパス（1 つなら両席、2 つなら席 0・席 1）")
+    ap.add_argument("--max-decisions", type=int, default=None,
+                    help="gravy: 1 局の判断の数の上限（超えたら引き分けで打ち切り。既定 2000）")
     ap.add_argument("--envs", type=int, default=4096)
     ap.add_argument("--threads", type=int, default=2, help="VecEnv のスレッド数")
     ap.add_argument("--torch-threads", type=int, default=0, help="0 なら torch の既定")
@@ -42,7 +45,7 @@ def build_parser():
     ap.add_argument("--depth", type=int, default=2)
     ap.add_argument("--v-width", type=int, default=None)
     ap.add_argument("--v-depth", type=int, default=None)
-    ap.add_argument("--obs-scale", type=float, default=0.125)
+    ap.add_argument("--obs-scale", type=float, default=0.125, help="観測の係数（区間の表が無い環境だけ。gravy は 1/最大値の目安）")
     ap.add_argument("--amp", action="store_true")
     ap.add_argument("--compile", action="store_true")
     # PPO
@@ -72,6 +75,14 @@ def build_parser():
     ap.add_argument("--warn-gap", type=float, default=0.10, help="計っていない時間が実時間のこの割合を超えたら警告")
     ap.add_argument("--quiet", action="store_true")
     return ap
+
+
+def obs_version(kind: str):
+    if kind != "gravy":
+        return None
+    from .envs import _import_gravy_py
+
+    return int(_import_gravy_py().GRAVY_OBS_VERSION)
 
 
 def ppo_config(a) -> PPOConfig:
@@ -160,14 +171,17 @@ def train(args) -> dict:
 
     obs_dim, cobs_dim, n_actions = dims(args.env)
     net_config = dict(obs_dim=obs_dim, cobs_dim=cobs_dim, n_actions=n_actions, width=args.width, depth=args.depth,
-                      v_width=args.v_width, v_depth=args.v_depth, obs_scale=args.obs_scale)
+                      v_width=args.v_width, v_depth=args.v_depth, obs_scale=args.obs_scale,
+                      scale=obs_scale_vector(args.env), obs_version=obs_version(args.env))
     if ck:
+        if ck["net_config"].get("obs_version") != net_config["obs_version"] or ck["net_config"]["obs_dim"] != obs_dim:
+            raise ValueError(f"観測の版が違う: チェックポイント {ck['net_config'].get('obs_version')} / 今 {net_config['obs_version']}")
         net_config = ck["net_config"]
     net = net_from_config(net_config)
     agent = Agent(net, dev, amp=args.amp, compile=args.compile)
     cfg = ppo_config(args)
     opt = make_optimizer(agent, cfg)
-    env = make_env(args.env, args.envs, args.threads, args.seed)
+    env = make_env(args.env, args.envs, args.threads, args.seed, args.decks, args.max_decisions)
     league = League(args.envs, args.league_frac, net_config, dev, args.league_size, args.snapshot_every, args.seed, args.amp)
     start = 1
     if ck:
@@ -183,7 +197,8 @@ def train(args) -> dict:
         start = ck["iter"] + 1
     buf = RolloutBuffer(cfg.n_steps, args.envs, obs_dim, cobs_dim, n_actions, dev)
     col = Collector(env, agent, buf, league)
-    eval_env = make_env(args.env, args.eval_envs, args.threads, args.seed + 999_983) if args.eval_every > 0 else None
+    eval_env = (make_env(args.env, args.eval_envs, args.threads, args.seed + 999_983, args.decks, args.max_decisions)
+                if args.eval_every > 0 else None)
     log_path = os.path.join(args.out, "log.jsonl")
     if not ck and os.path.exists(log_path):
         os.remove(log_path)
@@ -248,6 +263,10 @@ def train(args) -> dict:
             "update_samples_per_s": ust["samples"] * cfg.epochs / max(parts.get("update", 0.0), 1e-9),
             "games": cst["games"],
             "seat0_score": cst["seat0_score"],
+            "avg_ep_len": cst["avg_ep_len"],
+            "avg_turns": cst["avg_turns"],
+            "draws": cst["draws"],
+            "truncated": cst["truncated"],
             "opponent_iter": opp,
             "league_games": cst["league_games"],
             "league_score": (cst["league_score"] / cst["league_games"]) if cst["league_games"] else None,
@@ -255,7 +274,7 @@ def train(args) -> dict:
         }
         if ev is not None:
             rec.update(eval_random_score=ev["score"], eval_random_ci95=list(ev["ci95"]), eval_games=ev["games"],
-                       eval_avg_len=ev["avg_len"])
+                       eval_avg_len=ev["avg_len"], eval_draws=ev["draws"])
         # 保存（計る）
         t_ck = 0.0
         if args.ckpt_every > 0 and (it % args.ckpt_every == 0 or it == args.iters):
@@ -277,8 +296,9 @@ def train(args) -> dict:
         if not args.quiet:
             evs = f" vsRandom={ev['score']:.3f}" if ev else ""
             ls = f" league={rec['league_score']:.3f}" if rec["league_score"] is not None else ""
+            el = f" len={cst['avg_ep_len']:.0f} turns={cst['avg_turns']:.1f} trunc={cst['truncated']}" if cst["avg_ep_len"] else ""
             print(f"it {it} {rec['steps_per_s']:,.0f} 手/s (env {rec['t_env']:.2f}s 推論 {rec['t_infer']:.2f}s "
-                  f"更新 {rec['t_update']:.2f}s) ent={ust['entropy']:.3f} kl={ust['kl']:.4f} games={cst['games']}{ls}{evs}",
+                  f"更新 {rec['t_update']:.2f}s) ent={ust['entropy']:.3f} kl={ust['kl']:.4f} games={cst['games']}{el}{ls}{evs}",
                   file=sys.stderr)
     # 反復ごとの実時間の合計と、全体の実時間の突き合わせ
     elapsed = time.perf_counter() - run_t0

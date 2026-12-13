@@ -43,6 +43,8 @@ def play_match(env, pol_a, pol_b, games_per_env: int = 1, greedy: bool = False, 
     wins = torch.zeros(n, dtype=torch.int64)
     draws = torch.zeros(n, dtype=torch.int64)
     lens = []
+    turns = []
+    has_turns = hasattr(env, "last_turns")
     acts = np.zeros(n, dtype=np.int64)
     rnd = np.zeros(n, dtype=np.int64)
     step = 0
@@ -76,12 +78,15 @@ def play_match(env, pol_a, pol_b, games_per_env: int = 1, greedy: bool = False, 
             draws += (d & (ra == 0)).long()
             counted += d.long()
             lens.append(v.ep_len[d].double())
+            if has_turns:
+                turns.append(torch.from_numpy(env.last_turns().astype(np.float64))[d])
     total = int(counted.sum())
     sc = float(score.sum())
     lo, hi = wilson(sc, total)
     lens_t = torch.cat(lens) if lens else torch.zeros(1)
+    turns_t = torch.cat(turns) if turns else torch.zeros(1)
     return dict(games=total, score=sc / max(total, 1), ci95=(lo, hi), wins=int(wins.sum()), draws=int(draws.sum()),
-                avg_len=float(lens_t.mean()), steps=step)
+                avg_len=float(lens_t.mean()), avg_turns=float(turns_t.mean()), steps=step)
 
 
 def load_agent(path: str, device="cpu") -> Agent:
@@ -104,20 +109,26 @@ def main(argv=None):
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--greedy", action="store_true")
     ap.add_argument("--seed", type=int, default=12345)
+    ap.add_argument("--decks", nargs="+", default=None, help="gravy: 既定はチェックポイントの設定")
+    ap.add_argument("--max-decisions", type=int, default=None)
     args = ap.parse_args(argv)
     kind = args.env
+    decks, maxd = args.decks, args.max_decisions
     pols = []
     for p in (args.a, args.b):
         if p == RANDOM:
             pols.append(RANDOM)
         else:
             pols.append(load_agent(p))
+            ck_args = torch.load(p, map_location="cpu", weights_only=False)["args"]
             if kind is None:
-                kind = torch.load(p, map_location="cpu", weights_only=False)["args"]["env"]
-    env = make_env(kind or "toy", args.envs, args.threads, args.seed)
+                kind = ck_args["env"]
+            decks = decks or ck_args.get("decks")
+            maxd = maxd or ck_args.get("max_decisions")
+    env = make_env(kind or "toy", args.envs, args.threads, args.seed, decks, maxd)
     r = play_match(env, pols[0], pols[1], args.games_per_env, args.greedy, args.seed)
     print(f"A の得点率 {r['score']:.4f}  95%区間 [{r['ci95'][0]:.4f}, {r['ci95'][1]:.4f}]  "
-          f"{r['games']} 局（勝 {r['wins']}、分 {r['draws']}）平均 {r['avg_len']:.1f} 手")
+          f"{r['games']} 局（勝 {r['wins']}、分 {r['draws']}）平均 {r['avg_len']:.1f} 判断・{r['avg_turns']:.1f} ターン")
 
 
 if __name__ == "__main__":
