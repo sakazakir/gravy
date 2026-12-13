@@ -134,7 +134,7 @@ pub const A_NO: u8 = 10; // mode 20 NO
 pub const A_CHOOSE: u8 = 11; // mode 16: 選択肢。引数 = ゾーン(3bit)<<5 | カード(5bit)
 pub const A_TARGET: u8 = 12; // mode 16: 攻撃対象。引数 0 = ヒーロー、1+i = 相手の Ally スロット i
 pub const A_BUTTON: u8 = 13; // mode 17: ボタン。引数 = ボタン番号（BTN_*）
-pub const A_ORDER: u8 = 14; // 誘発の順番（ORDERTRIGGERS）。引数 = 先に解決するカード
+pub const A_ORDER: u8 = 14; // 誘発の順番（ORDERTRIGGERS）。引数 = 違う並びの番号 k（flow.rs order_permutation の数え方、24 個まで）
 pub const A_EFFECT: u8 = 15; // mode 16: 今ターンの効果を選ぶ（CURRENTTURNEFFECTS-i、ダメージを防ぐ効果）。引数 = 効果 ID（E_*）
 
 pub const BTN_INSTANT: u8 = 0;
@@ -218,6 +218,10 @@ impl Action {
 }
 
 pub const N_ACTIONS: usize = 528;
+
+// カードを引数に持つ行動（A_HAND・A_ITEM・A_GRAVE・A_TO_ARS・A_PDECK、A_CHOOSE の下 5 ビット）は 5 ビットで、
+// カードの種類が 32 を超えると別のカードと同じ番号になる（PR #1 レビュー 軽微1。次の PR の v1.1 で幅を広げる）
+const _: () = assert!(crate::cards_gen::N_CARDS <= 32, "カード ID が行動番号の 5 ビットに収まらない");
 
 /// 合法手の固定長バッファ。
 #[derive(Clone, Copy)]

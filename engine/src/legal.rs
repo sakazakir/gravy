@@ -94,6 +94,8 @@ impl Game {
                     out.push(Action::new(A_ORDER, k as u8));
                     k += 1;
                 }
+                // 並びは 24 個（違う 4 種）まで。このプールで同時に積まれる誘発は 4 種以下の想定で、超えると合法手が黙って欠ける
+                debug_assert!(order_permutation(&cards[..n], 24).is_none(), "ORDERTRIGGERS: 並びが 24 個を超える");
             }
             _ => {}
         }

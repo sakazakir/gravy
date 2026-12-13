@@ -4,7 +4,7 @@
 //! 1 行目のシナリオで開始し、各行で (1) 状態の主な項目（tools/lockstep.py の KEYS・PKEYS と同じ）、(2) 合法手の集合
 //! （正規化入力）を比べ、(1b) 既定では state.x の項目（今ターンの効果、class state のカウンター、墓地の裏向き、アーセナルの向き、
 //! Ally・装備の状態、資源、combat chain state の一部。Game::snapshot_x）も比べ、(3) 記録の input をエンジンの合法手から探して進める。最初の食い違いでその局を止める。
-//! 乱数（Call to the Grave のシャッフル）は次の行の state のデッキ順で上書きする。
+//! 乱数（Call to the Grave のシャッフル）は、記録の行に `shuffled` があるプレイヤーだけ、次の行の state のデッキ順で上書きする。
 
 use gravy_engine::types::*;
 use gravy_engine::{Config, Game};
@@ -60,8 +60,13 @@ fn walk(path: &str, e: &Value, t: &Value, d: &mut Vec<String>) {
     }
 }
 
-fn sync_decks(g: &mut Game, t: &Value) {
+/// 前の行の入力でシャッフルされた（記録の `shuffled` に入っている）プレイヤーだけ、デッキ順を記録で上書きする。
+/// それ以外のプレイヤーは上書きしないので、並びが違えば diff_state が不一致として報告する（PR #1 レビュー 軽微2）。
+fn sync_decks(g: &mut Game, t: &Value, shuffled: [bool; 2]) {
     for (k, p) in ["p1", "p2"].iter().enumerate() {
+        if !shuffled[k] {
+            continue;
+        }
         if let Some(a) = t[*p]["deck"].as_array() {
             let ids: Vec<u8> = a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x.as_str().unwrap_or(""))).collect();
             let cur: Vec<u8> = g.p[k].deck.as_slice().to_vec();
@@ -90,13 +95,22 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
     let mut matched = 0usize;
     let ctx_diag = std::env::var("CTX_DIAG").is_ok();
     let mut ctx_reported = false;
+    let mut shuffled = [false; 2];
     for line in lines {
         let row: Value = match serde_json::from_str(line) {
             Ok(v) => v,
             Err(_) => continue,
         };
         let t = &row["state"];
-        sync_decks(&mut g, t);
+        sync_decks(&mut g, t, shuffled);
+        shuffled = [false; 2];
+        if let Some(a) = row["shuffled"].as_array() {
+            for x in a {
+                if let Some(pn @ 1..=2) = x.as_u64() {
+                    shuffled[pn as usize - 1] = true;
+                }
+            }
+        }
         let e = g.snapshot();
         if ctx_diag && !ctx_reported && e["context"] != t["x"]["context"] {
             ctx_reported = true;
