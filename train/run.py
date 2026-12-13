@@ -36,12 +36,17 @@ def build_parser():
                     help="gravy: 1 局の判断の数の上限（超えたら引き分けで打ち切り。既定 2000）")
     # 学習用デッキの分布（gravy。train/deck_dist.py）
     ap.add_argument("--deck-pool", default=None, help="gravy: 基本のリストのディレクトリ（か 1 ファイル）。自分側はここから入れ替える")
-    ap.add_argument("--opp-pool", default=None, help="gravy: 相手のリストのディレクトリ（か 1 ファイル）。そのまま使う")
+    ap.add_argument("--opp-pool", default=None, help="gravy: 相手のリストのディレクトリ（か 1 ファイル）。そのまま・等確率で使う")
+    ap.add_argument("--opps-meta", default=None,
+                    help="gravy: 相手のリストのメタファイル（例 data/decks_meta/mirror_1207.json）。--opps-split の側を重みつきで相手に使う"
+                         "（--opp-pool と同時には使えない）")
+    ap.add_argument("--opps-split", choices=["train", "all"], default="train",
+                    help="--opps-meta のどの側を使うか。学習は train だけ（holdout は最終確認用なので選べない。all は holdout も混ぜる）")
     ap.add_argument("--swap-max", type=int, default=3, help="自分側の入れ替えの最大枚数（0..この値を一様に）")
     ap.add_argument("--gear-swap", type=float, default=0.1, help="自分側の装備を 1 部位入れ替える確率")
     ap.add_argument("--deck-variants", type=int, default=64, help="作り直しごとの自分側の変種の数")
     ap.add_argument("--opp-frac", type=float, default=None, help="相手のリストの重みの合計（既定 0.5。相手のリストが無ければ 0）")
-    ap.add_argument("--swap-pool", default=None, help="入れ替え候補のプールのファイル（既定は cards.json の実装済みのメイン全部）")
+    ap.add_argument("--swap-pool", default=None, help="入れ替え候補のプールのファイル（既定はカード表の実装済みのメイン全部）")
     ap.add_argument("--deck-every", type=int, default=1, help="この反復ごとに分布を作り直す")
     ap.add_argument("--envs", type=int, default=4096)
     ap.add_argument("--threads", type=int, default=2, help="VecEnv のスレッド数")
@@ -81,6 +86,9 @@ def build_parser():
     ap.add_argument("--eval-envs", type=int, default=1024)
     ap.add_argument("--ckpt-every", type=int, default=10)
     ap.add_argument("--keep", type=int, default=5, help="残すチェックポイントの数（0 で全部）")
+    ap.add_argument("--keep-age", type=float, default=300.0,
+                    help="書いてからこの秒数たっていないチェックポイントは --keep を超えても消さない（Vast の退避 sync.py は 60 秒ごと。"
+                         "その 5 倍の余裕）")
     ap.add_argument("--out", default="runs/default")
     ap.add_argument("--resume", nargs="?", const="latest", default=None,
                     help="チェックポイントのパス。値なしなら --out の最新")
@@ -151,11 +159,30 @@ def save_ckpt(path, it, agent, opt, env, league, args, net_config, deck_dist=Non
     os.replace(tmp, path)
 
 
-def prune(out, keep):
+def check_compat(saved: dict, now: dict):
+    """チェックポイントのネットの設定が今のエンジンと合うか。観測の版・観測の次元・critic の次元・行動数のどれかが違えば
+    はっきりしたエラーで止める（違う形の重みを黙って読まない。行動数はカードの実装で種類が増えると変わる）。"""
+    bad = []
+    for k, name in (("obs_version", "観測の版"), ("obs_dim", "観測の次元"), ("cobs_dim", "critic の追加の次元"), ("n_actions", "行動数")):
+        if saved.get(k) != now.get(k):
+            bad.append(f"{name}（{k}）: チェックポイント {saved.get(k)} / 今のエンジン {now.get(k)}")
+    if bad:
+        raise ValueError("チェックポイントが今のエンジンと合わない（新しく学習し直す）: " + "; ".join(bad))
+
+
+def prune(out, keep, keep_age: float = 0.0, now: float | None = None):
+    """新しい keep 個を残して古いチェックポイントを消す。ただし書いてから keep_age 秒たっていないものは消さない
+    （台の外への退避 scripts/vast/sync.py は CKPT_SEC=60 秒ごとなので、それより速く消すと取りこぼす）。"""
     if keep <= 0:
         return
+    now = time.time() if now is None else now
     for p in sorted(glob.glob(os.path.join(out, "ckpt_*.pt")))[:-keep]:
-        os.remove(p)
+        try:
+            if now - os.path.getmtime(p) < keep_age:
+                continue
+            os.remove(p)
+        except OSError:
+            pass
 
 
 def train(args) -> dict:
@@ -172,7 +199,7 @@ def train(args) -> dict:
             raise FileNotFoundError(f"{args.out} にチェックポイントが無い")
         ck = torch.load(path, map_location="cpu", weights_only=False)
         # 形に関わる設定はチェックポイントのものを使う（反復の上限・出力先・表示などは今の引数）
-        keep_now = {"iters", "out", "resume", "quiet", "eval_every", "ckpt_every", "keep", "warn_gap", "device",
+        keep_now = {"iters", "out", "resume", "quiet", "eval_every", "ckpt_every", "keep", "keep_age", "warn_gap", "device",
                     "torch_threads", "threads", "eval_envs"}  # threads は結果に影響しない（局ごとの種で決まる）
         for k, v in ck["args"].items():
             if k not in keep_now and hasattr(args, k):
@@ -188,8 +215,7 @@ def train(args) -> dict:
                       scale=obs_scale_vector(args.env), obs_version=obs_version(args.env), head=args.head,
                       action_table=action_table(args.env).tolist() if args.head == "shared" else None, card_dim=args.card_dim)
     if ck:
-        if ck["net_config"].get("obs_version") != net_config["obs_version"] or ck["net_config"]["obs_dim"] != obs_dim:
-            raise ValueError(f"観測の版が違う: チェックポイント {ck['net_config'].get('obs_version')} / 今 {net_config['obs_version']}")
+        check_compat(ck["net_config"], net_config)
         net_config = ck["net_config"]
     net = net_from_config(net_config)
     agent = Agent(net, dev, amp=args.amp, compile=args.compile)
@@ -201,16 +227,24 @@ def train(args) -> dict:
         from .deck_dist import DeckDistribution
 
         dist = DeckDistribution.from_config(ck["deck_dist"])  # デッキの中身はチェックポイントのもの
-    elif args.deck_pool or args.opp_pool:
+    elif args.deck_pool or args.opp_pool or getattr(args, "opps_meta", None):
         if args.env != "gravy":
-            raise ValueError("--deck-pool / --opp-pool は gravy だけ")
-        from .deck_dist import DeckDistribution, load_dir
+            raise ValueError("--deck-pool / --opp-pool / --opps-meta は gravy だけ")
+        if args.opp_pool and args.opps_meta:
+            raise ValueError("--opp-pool と --opps-meta は同時に使えない")
+        from .deck_dist import DeckDistribution, load_dir, load_opps_meta
 
         bases = load_dir(args.deck_pool) if args.deck_pool else load_dir(args.decks[0] if args.decks else
                                                                          os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "decks", "gravy_best_1207.json"))
-        opps = load_dir(args.opp_pool) if args.opp_pool else []
+        opp_w = None
+        if args.opps_meta:
+            if args.opps_split == "holdout":
+                raise ValueError("学習に holdout は使わない（最終確認用）")
+            opps, opp_w = load_opps_meta(args.opps_meta, args.opps_split)
+        else:
+            opps = load_dir(args.opp_pool) if args.opp_pool else []
         dist = DeckDistribution(bases, opps, args.swap_max, args.gear_swap, args.deck_variants, args.opp_frac,
-                                args.swap_pool, args.seed)
+                                args.swap_pool, args.seed, opp_weights=opp_w)
     league = League(args.envs, args.league_frac, net_config, dev, args.league_size, args.snapshot_every, args.seed, args.amp)
     start = 1
     if ck:
@@ -324,7 +358,7 @@ def train(args) -> dict:
             c0 = time.perf_counter()
             save_ckpt(os.path.join(args.out, f"ckpt_{it:06d}.pt"), it, agent, opt, env, league, args, net_config,
                       dist.config() if dist is not None else None)
-            prune(args.out, args.keep)
+            prune(args.out, args.keep, args.keep_age)
             t_ck = time.perf_counter() - c0
         rec["t_ckpt"] = t_ck
         wall_all = time.perf_counter() - w0

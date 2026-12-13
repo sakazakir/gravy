@@ -1,22 +1,77 @@
 """学習用デッキの分布（B 方式）: 自分側は基本のリストから 0..swap_max 枚の入れ替え（装備の入れ替え gear_swap の確率）、
 相手側は人間のリストをそのまま。自己対戦（両席とも学習中の方策）では、両席が同じ分布（下の混合）から独立に引く。
 
-    分布 = (1 − opp_frac) × 自分側の変種（n_variants 個を等確率） + opp_frac × 相手のリスト（等確率）
+    分布 = (1 − opp_frac) × 自分側の変種（n_variants 個を等確率） + opp_frac × 相手のリスト（opp_weights。既定は等確率）
     相手のリストが無ければ opp_frac = 0（自分側の変種だけ）。
 
 - 反復ごと（`every` 反復ごと）に変種を作り直して VecEnv に渡す（`set_deck_pool(-1, …)`。次の reset から効く）。
 - 作り直しの乱数は (seed, その反復の番号) で決まる（再開しても同じ分布の列）。
 - deck_id はデッキの中身の hash から作る（同じデッキは反復をまたいで同じ番号。28 ビット）。`kind(id)` で 変種 / 相手 / 基本 が分かる。
 - 人間のリストは「相手のデッキ」「出発点（基本のリスト）」としてだけ使う。学習の教師（模倣）には使わない。
+- 相手のリストの既定はミラー用の `data/decks/mirror_1207/`（ユーザーの決定 2026-12-13）。重みと `train`／`holdout` の分け方は
+  メタファイル `data/decks_meta/mirror_1207.json`（`load_opps_meta`）。**学習・探索は `train` だけ**、最終確認（探索の最後の段と
+  報告の数字）は `holdout` だけで測る。重みは選んだ側の中で正規化する。相手のリストの中の重み（`opp_weights`）は
+  分布の中で `opp_frac × 重み` になる。
 """
 from __future__ import annotations
 
 import glob
+import json
 import os
 
 import numpy as np
 
 from . import decks as D
+
+
+DEFAULT_OPPS_META = os.path.join(D.ROOT, "data", "decks_meta", "mirror_1207.json")
+SPLITS = ("train", "holdout", "all")
+
+
+def load_opps_meta(meta_path: str = DEFAULT_OPPS_META, split: str = "train") -> tuple[list[dict], list[float]]:
+    """メタファイル（`dir`・`split`・`weights`）から相手のリストと重みを読む。split は train / holdout / all（両方）。
+    重みは選んだ側の中で合計 1 に正規化する。デッキの name はファイル名の幹（m01 など）にする（表で読みやすく）。
+    `dir` は相対ならリポジトリの根から（無ければメタファイルの場所から）。"""
+    if split not in SPLITS:
+        raise ValueError(f"split は {SPLITS} のどれか: {split}")
+    m = json.load(open(meta_path))
+    d = m["dir"]
+    if not os.path.isabs(d):
+        cand = [os.path.join(D.ROOT, d), os.path.join(os.path.dirname(os.path.abspath(meta_path)), d)]
+        d = next((x for x in cand if os.path.isdir(x)), cand[0])
+    files = list(m["split"]["train"]) + list(m["split"]["holdout"]) if split == "all" else list(m["split"][split])
+    if not files:
+        raise ValueError(f"{meta_path}: split {split} が空")
+    if len(set(m["split"]["train"]) & set(m["split"]["holdout"])):
+        raise ValueError(f"{meta_path}: train と holdout が重なる")
+    missing = [f for f in files if f not in m["weights"]]
+    if missing:
+        raise ValueError(f"{meta_path}: 重みの無いリスト {missing[:5]}")
+    w = [float(m["weights"][f]) for f in files]
+    tot = sum(w)
+    if tot <= 0:
+        raise ValueError(f"{meta_path}: split {split} の重みの合計が 0")
+    decks = []
+    for f in files:
+        x = D.load(os.path.join(d, f))
+        x["name"] = os.path.splitext(f)[0]
+        decks.append(x)
+    return decks, [x / tot for x in w]
+
+
+def check_opps(decks: list[dict], db: D.CardDB, where: str = "相手のリスト"):
+    """相手のリストが全部エンジンに入るか。入らなければ理由の多い順に要約して止める（黙って除かない: 重みが変わるため）。"""
+    from collections import Counter
+
+    bad, why = [], Counter()
+    for x in decks:
+        e = D.validate(x, db)
+        if e:
+            bad.append(x.get("name", "?"))
+            why.update(m.split("（")[0] for m in e)
+    if bad:
+        raise ValueError(f"{where} の {len(bad)}/{len(decks)} 個がエンジンに入らない（{', '.join(bad[:6])}…）。"
+                         f"理由の上位: {why.most_common(4)}。v1.1 のカードの実装が統合されるまでは --opps などで v1 のリストを渡す")
 
 
 def deck_int_id(d: dict) -> int:
@@ -35,12 +90,20 @@ def load_dir(path: str) -> list[dict]:
 class DeckDistribution:
     def __init__(self, bases: list[dict], opps: list[dict] | None = None, swap_max: int = 3, gear_swap: float = 0.1,
                  n_variants: int = 64, opp_frac: float | None = None, pool_file: str | None = None, seed: int = 0,
-                 db: D.CardDB | None = None):
+                 db: D.CardDB | None = None, opp_weights: list[float] | None = None):
         self.db = db or D.CardDB.load()
         self.bases = [D.normalize(b) for b in bases]
         self.opps = [D.normalize(o) for o in (opps or [])]
-        for x in self.bases + self.opps:
+        for x in self.bases:
             D.check(x, self.db)
+        check_opps(self.opps, self.db)
+        if opp_weights is None:
+            self.opp_weights = [1.0 / len(self.opps)] * len(self.opps) if self.opps else []
+        else:
+            if len(opp_weights) != len(self.opps) or any(not (w >= 0) for w in opp_weights) or sum(opp_weights) <= 0:
+                raise ValueError("opp_weights は相手のリストと同じ長さの 0 以上の値（合計 > 0）")
+            t = float(sum(opp_weights))
+            self.opp_weights = [float(w) / t for w in opp_weights]
         self.swap_max, self.gear_swap, self.n_variants = swap_max, gear_swap, n_variants
         self.opp_frac = (0.5 if self.opps else 0.0) if opp_frac is None else (opp_frac if self.opps else 0.0)
         self.pool_file = pool_file
@@ -54,12 +117,13 @@ class DeckDistribution:
     def config(self) -> dict:
         """チェックポイントに入れる設定（デッキの中身ごと。ファイルが変わっても再開できる）。"""
         return dict(bases=self.bases, opps=self.opps, swap_max=self.swap_max, gear_swap=self.gear_swap,
-                    n_variants=self.n_variants, opp_frac=self.opp_frac, pool_file=self.pool_file, seed=self.seed)
+                    n_variants=self.n_variants, opp_frac=self.opp_frac, pool_file=self.pool_file, seed=self.seed,
+                    opp_weights=self.opp_weights)
 
     @staticmethod
     def from_config(c: dict) -> "DeckDistribution":
         return DeckDistribution(c["bases"], c["opps"], c["swap_max"], c["gear_swap"], c["n_variants"], c["opp_frac"],
-                                c["pool_file"], c["seed"])
+                                c["pool_file"], c["seed"], opp_weights=c.get("opp_weights"))  # 古いチェックポイントは等確率
 
     def kind(self, did: int) -> str:
         if did in self.opp_ids:
@@ -88,8 +152,8 @@ class DeckDistribution:
             if self.gear_swap > 0 and rng.random() < self.gear_swap:
                 x = D.gear_swap(x, self.equip_pool, rng)
             add(x, wv)
-        for o in self.opps:
-            add(o, self.opp_frac / len(self.opps))
+        for o, w in zip(self.opps, self.opp_weights):
+            add(o, self.opp_frac * w)
         decks = [v[0] for v in merged.values()]
         weights = [v[1] for v in merged.values()]
         ids = [deck_int_id(d) for d in decks]

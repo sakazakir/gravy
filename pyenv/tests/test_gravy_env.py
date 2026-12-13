@@ -32,7 +32,25 @@ def same(x, y):
 
 
 def test_dims_and_layout():
-    assert E.N_ACTIONS == 528  # engine/src/types.rs の N_ACTIONS（A_EFFECT を足した後）
+    # 行動数はエンジンの表（types::action_table）の行数。数を直書きしない（カードの実装で種類が増えると変わる）。
+    # 番号の割り当ての関係: 種類は番号順に連続した区間、カードを引数に持つ種類の区間は カード ID の上限 ぶん、
+    # A_CHOOSE はゾーン（4 ビット = 16）× カード ID の上限。
+    t = g.action_table()
+    assert t.shape == (E.N_ACTIONS, 4)
+    assert (np.diff(t[:, 0]) >= 0).all()
+    mc = g.GRAVY_MAX_CARD_ID
+    names = [g.gravy_action_name(i).split(":")[0] for i in range(E.N_ACTIONS)]
+    for k in np.unique(t[:, 0]):
+        rows = t[t[:, 0] == k]
+        assert len({names[i] for i in np.flatnonzero(t[:, 0] == k)}) == 1  # 種類の名前は区間で 1 つ
+        if (rows[:, 2] >= 0).any():
+            if (rows[:, 1] >= 0).any():  # A_CHOOSE
+                assert len(rows) == 16 * mc and sorted(set(rows[:, 1])) == list(range(16))
+            else:
+                assert len(rows) == mc and list(rows[:, 2]) == list(range(mc))
+    assert names[0] == "pass" and "choose" in names
+    # カード表の枚数は ID の上限に収まる（行動番号はカード ID で引く）
+    assert len(g.gravy_card_table()) <= mc
     lay = g.gravy_obs_layout()
     assert sum(n for _, n, _ in lay) == E.OBS_DIM
     assert sum(n for _, n, _ in g.gravy_critic_layout()) == E.COBS_DIM

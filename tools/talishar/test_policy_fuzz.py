@@ -39,7 +39,7 @@ def make_ckpt(path, obs_version=None, n_actions=None):
     from train.model import net_from_config
 
     h = engine_hello()
-    cobs = 338
+    cobs = h["cobs_dim"]  # エンジンの COBS_DIM（policy_serve の開始の返答）
     cfg = dict(obs_dim=h["obs_dim"], cobs_dim=cobs, n_actions=n_actions or h["n_actions"], width=16, depth=1,
                obs_scale=0.125, scale=[0.125] * (h["obs_dim"] + cobs),
                obs_version=h["obs_version"] if obs_version is None else obs_version)

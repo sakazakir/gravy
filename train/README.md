@@ -27,17 +27,18 @@ python3 -m train.bench train --env gravy --envs 4096 --steps 32 --width 256 --de
 python3 -m train.decks check data/decks/*.json                                       # 合法性
 python3 -m train.decks text data/decks/gravy_best_1207.json                          # Fabrary に貼れるテキスト
 python3 -m train.deck_eval runs/g1/ckpt_000080.pt --cands a.json b.json --opps data/decks/gravy_best_1207.json --games 128 --pairs --out /tmp/ev
-python3 -m train.deck_search runs/g1/ckpt_000080.pt --n-cands 96 --games1 16 --top 8 --games2 64 --games3 256 --onecard 6 --out runs/search1
+python3 -m train.deck_eval runs/g1/ckpt_000080.pt --cands a.json --opps-meta data/decks_meta/mirror_1207.json --opps-split holdout --games 64 --out /tmp/ev_ho  # 報告の数字（holdout だけ）
+python3 -m train.deck_search runs/g1/ckpt_000080.pt --n-cands 96 --games1 16 --top 8 --games2 64 --games3 256 --onecard 6 --out runs/search1  # 相手は既定でミラー用（第 1・2 段 train、第 3 段 holdout）
 python3 -m train.play_stats runs/g1/ckpt_000080.pt --envs 256 --games-per-env 2 --out /tmp/stats
-python3 -m train.run --env gravy --out runs/g2 --deck-pool data/decks/base --opp-pool data/decks/human --swap-max 3 --gear-swap 0.1 --head shared ...
+python3 -m train.run --env gravy --out runs/g2 --opps-meta data/decks_meta/mirror_1207.json --swap-max 3 --gear-swap 0.1 --head shared ...  # 相手は train の側だけ
 ```
 
 主な引数（`python3 -m train.run -h`）: `--env`（toy / toy_big / gravy）、`--decks`（gravy: デッキ JSON のパス。1 つなら両席、2 つなら席 0・席 1）、
 `--max-decisions`（gravy: 1 局の判断の数の上限。超えたら引き分けで打ち切り。既定 2000）、`--envs`（N）、`--steps`（T）、`--threads`（VecEnv のスレッド）、`--torch-threads`、
 `--width/--depth`（方策）、`--v-width/--v-depth`（価値。既定は方策と同じ）、`--amp`（bf16 の autocast）、`--compile`、
 `--epochs --minibatch --clip --ent-coef --vf-coef --lr --gamma --lam`、`--league-frac --league-size --snapshot-every`、
-`--eval-every --ckpt-every --keep`、`--device`（既定は cuda があれば cuda）、
-`--head linear|shared`・`--card-dim`（方策の頭。下）、学習用デッキの分布 `--deck-pool --opp-pool --swap-max --gear-swap --deck-variants --opp-frac --swap-pool --deck-every`（下）。
+`--eval-every --ckpt-every --keep --keep-age`（書いてから keep-age 秒（既定 300）たっていないチェックポイントは消さない。Vast の退避 sync.py は 60 秒ごと）、`--device`（既定は cuda があれば cuda）、
+`--head linear|shared`・`--card-dim`（方策の頭。下）、学習用デッキの分布 `--deck-pool --opp-pool --opps-meta --opps-split --swap-max --gear-swap --deck-variants --opp-frac --swap-pool --deck-every`（下）。
 
 ログは `<out>/log.jsonl` に 1 反復 1 行: `wall`（実時間）、`t_env`（VecEnv の step）、`t_infer`（方策の推論）、`t_value`（ロールアウト後の価値）、
 `t_gae`、`t_update`、`t_eval`、`t_ckpt`、`t_league`、`t_unaccounted`（実時間 − 内訳の合計。実時間の 10% を超えると警告）、
@@ -161,9 +162,10 @@ GPU では更新が上の表のとおり桁で速くなる見込みなので（�
 ## 本物のエンジン（--env gravy）
 
 ### 観測の正規化
-観測は engine/src/obs.rs（版 `OBS_VERSION`、方策 1454・critic 追加 338。中身は pyenv/README.md）。各区間の最大値の目安を
+観測は engine/src/obs.rs（版 `OBS_VERSION` = 2。次元はエンジンから: 2026-12-13、プール 59 枚で方策 3112・critic 追加 657。中身は engine/README.md）。各区間の最大値の目安を
 `gravy_py.gravy_obs_layout()` から読み、次元ごとに 1/最大値を掛ける（`net_config["scale"]`。全次元 1/8 の固定はおもちゃだけ）。
-チェックポイントに観測の版（`net_config["obs_version"]`）を入れ、版が違えば再開しない。各次元の名前は `train.envs.obs_names("gravy")`。
+チェックポイントに観測の版・観測と critic の次元・行動数（`net_config` の `obs_version`・`obs_dim`・`cobs_dim`・`n_actions`）を入れ、
+どれかが今のエンジンと違えばはっきりしたエラーで再開しない（`run.check_compat`。カードの実装で行動の種類が増えると行動数が変わる）。各次元の名前は `train.envs.obs_names("gravy")`。
 
 ### 速さ（CPU、参考値。4 コアを他の作業と共有、load average 2 前後、torch 2 スレッド）
 VecEnv（`python3 -m train.bench env --env gravy`。無作為の手、1 手 = 合法手 2 つ以上の判断 1 つ＋観測・critic・マスクの書き込み）。M 判断/秒:
@@ -206,15 +208,26 @@ VecEnv（`python3 -m train.bench env --env gravy`。無作為の手、1 手 = �
   反復 80 でも、山札切れの後は Compass の能力とパスを繰り返すだけになる（他に出せる手がない）。
 
 ### 未対応
-- デッキの上の既知情報（Compass で見た・Saltwater Swell / Murderous Rabble で公開された上のカード）は観測に無い（pyenv/README.md の案）。
 - 学習の前の fuzz（DESIGN.md 4 章、96 局）はまだ。
 - 対局（CPU）と更新（GPU）を重ねる構成、VecEnv からロールアウトのバッファへの直接の書き込みはまだ。
 
 ## デッキ（局ごとのデッキ・評価・探索・学習用の分布）
 
 VecEnv は局ごとに席ごとのデッキを集合から選べる（`pyenv/README.md` の「局ごとのデッキ」）。デッキは `data/decks/*.json` の形
-（`hero`・`equip`・`deck`（カード ID → 枚数））で、`train/decks.py` が読み書き・検査・入れ替えをする。カードの属性は `data/cards.json`、
-実装済みのカードはエンジン（`gravy_card_ids()`）から取る（Python に表を書かない。プールが 70 枚に増えてもそのまま使える）。
+（`hero`・`equip`・`deck`（カード ID → 枚数））で、`train/decks.py` が読み書き・検査・入れ替えをする。カードの属性と実装済みかは
+エンジンのカード表（`gravy_card_table()`）、規則の数はエンジン（`gravy_deck_rules()`）から取る（Python に表・数を書かない）。
+合法性の規則の正は Rust の `parse_side`（pyenv）で、`train/decks.py` はその写し（一致はテストで確認）。
+
+### 相手のリスト（ミラー用、ユーザーの決定 2026-12-13）
+- 相手に使う人間のリストは `data/decks/mirror_1207/`（m = ミラーの対局のリスト、s = 補うリスト）。重み（ミラー 50%・補う 50%）と
+  `train`／`holdout` の分け方は `data/decks_meta/mirror_1207.json`。`deck_dist.load_opps_meta(meta, split)` が読み、重みは選んだ側の中で正規化。
+- **学習（`run.py --opps-meta`）と探索の途中（`deck_search` の第 1・2 段）は train の側だけ**。holdout は `run.py` では選べない。
+  **最終確認（`deck_search` の第 3 段、`deck_eval --opps-split holdout`（`--opps-meta` のときの既定））は holdout の側だけ**で測る。
+- 重みつきの評価: 組ごとの局数は同じにし、成績は相手ごとの得点率の重みつき平均（層別。区間は正規近似）、対比較も相手ごとの差の重みつき平均。
+- 人間のリストは相手のデッキと探索の出発点としてだけ使う（学習の教師にしない）。
+- 今（v1.1 の 29 枚が未実装）はリストの多くが未実装のカードを含み VecEnv に入らない。入らないリストがあれば理由を要約して止める
+  （黙って除くと重みが変わるため）。また人間のリストの Ally は 12〜21 枚で、エンジンの MAX_ALLY（16）を超えるリストが 20/80 ある
+  （K3 が 24 に広げる予定）。テストは v1 だけの小さな組（`train/tests/mini_meta.py`）で書いてある。
 
 ### 評価（`deck_eval.py`）
 - 候補 C 個 × 相手 O 個 × 組ごとに `--games` 局。VecEnv 1 つに全部流す: 局 i は組と複製番号を持ち、席 0 = 候補・席 1 = 相手に固定、
@@ -229,7 +242,8 @@ VecEnv は局ごとに席ごとのデッキを集合から選べる（`pyenv/REA
 1. 第 1 段: 基本のリスト＋1..kmax 枚入れ替えの近傍 `--n-cands` 個を `--games1` 局ずつ。カードの枚数の差でリッジ回帰（重み = 局数、
    標準誤差はサンドイッチ）。メインの枚数が一定なので係数は「平均的な 1 枚に対する価値」で、入れ替え −Y +X の予測は b_X − b_Y。
 2. 第 2 段: 回帰の予測（`--rank-by reg`）の上位 `--top` 個＋基本を新しい seed で `--games2` 局。縮小推定で 1 位を選ぶ。
-3. 第 3 段: 1 位と基本を別の seed（`--confirm-opps` で別の相手も）で `--games3` 局の対比較。区間が 0 をまたげば基本のまま。
+3. 第 3 段: 1 位と基本を別の seed・**holdout の相手**（`--opps` を渡したときは `--confirm-opps`、無ければ同じ相手）で `--games3` 局の対比較。区間が 0 をまたげば基本のまま。
+- 相手: `--opps`／`--opp-dir` が無ければ `--opps-meta`（既定 data/decks_meta/mirror_1207.json）。第 1・2 段は `--opps-split`（train）、第 3 段は `--confirm-split`（holdout）。
 - `--onecard K`: 回帰の係数の差の符号を、1 枚入れ替えの直接の対比較で確かめる（`onecard.md`）。
 - 出力: `stage{1,2,3}.{json,md}`、`card_values.csv`、`best.json`、`best_fabrary.txt`（Fabrary の取り込みの形は推測。要確認）、`summary.md`。
 - v1 のプール（メイン 22 種がすべて基本のリストに入っていて、3 枚未満の札は 3 種だけ）では探索の幅がほとんど無い。
@@ -240,7 +254,8 @@ VecEnv は局ごとに席ごとのデッキを集合から選べる（`pyenv/REA
 ### 学習用デッキの分布（`deck_dist.py`、`run.py --deck-pool`）
 - 自分側: `--deck-pool`（基本のリストのディレクトリか 1 ファイル）から 1 つ選び、0..`--swap-max` 枚を入れ替え（一様）、確率
   `--gear-swap` で装備を 1 部位入れ替える。`--deck-variants` 個を等確率。入れ替え候補は `--swap-pool`（無ければ実装済みのメイン全部）。
-- 相手側: `--opp-pool` のリストをそのまま（人間のリストを相手として使う。教師にはしない）。重みの合計 `--opp-frac`（既定 0.5）。
+- 相手側: `--opps-meta`（train の側を重みつき）か `--opp-pool`（等確率）のリストをそのまま（人間のリストを相手として使う。教師にはしない）。
+  相手のリストの重みの合計 `--opp-frac`（既定 0.5）、その中はメタの重み。
 - 自己対戦では両席が同じ混合分布から独立に引く。`--deck-every` 反復ごとに (seed, 反復) の乱数で作り直す（再開しても同じ列）。
 - チェックポイントの `deck_dist` に設定とデッキの中身を保存し、再開ではそれを使う（ファイルが消えても同じ。テストあり）。
 - ログ: `deck_games`、`deck_distinct`、`variant_vs_opp_score`（自分側の変種から見た相手のリストへの得点率）、`t_decks`。
@@ -249,7 +264,7 @@ VecEnv は局ごとに席ごとのデッキを集合から選べる（`pyenv/REA
 ### 方策の頭（`--head shared`）
 - `logit(種類, カード) = q_種類(h) · e_カード + b_行動`。種類は行動表の (kind, zone)（A_CHOOSE はゾーンごと）、e は種類の間で共有。
   カードに結び付かない行動（パス、はい/いいえ、ボタン、スロット、並び、効果）は普通の線形。行動表は `envs.action_table`
-  （gravy は `gravy_action_table()`、エンジンに `action_table()` ができればそれを優先して使う）。
+  （gravy はエンジンの `types::action_table()` = `gravy_py.action_table()`。頭は最初の 3 列（種類・ゾーン・カード）を見る）。
 - 速さ（CPU 2 スレッド、幅 256×2、バッチ 4,096、他の負荷が大きく ±30% はぶれる）: 今の 528 行動で 推論 linear 74〜99k/s・
   shared 58〜77k/s、更新 16〜19k/s・17〜18k/s（ほぼ同じ）。カード上限 128 の仮の表（1,776 行動、観測 1,500）で 推論 29〜31k/s・
   15〜32k/s、更新 6〜11k/s・7〜9k/s（params は shared が 1.14M・linear 1.46M）。

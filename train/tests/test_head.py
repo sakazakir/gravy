@@ -13,7 +13,7 @@ from train.model import PolicyValue, SharedCardHead
 def test_action_tables():
     for kind in ("toy", "toy_big", "gravy"):
         t = action_table(kind)
-        assert t.shape == (dims(kind)[2], 3)
+        assert t.shape == (dims(kind)[2], 4)
         assert (t[:, 2] >= 0).sum() > 0 and (t[:, 2] < 0).sum() > 0
 
 
@@ -28,7 +28,7 @@ def test_shared_head_formula():
     out = hd(h)
     assert out.shape == (5, len(t))
     q = hd.q(h).view(5, hd.n_types, 8)
-    types = sorted({(int(k), int(z)) for k, z, c in t if c >= 0})
+    types = sorted({(int(k), int(z)) for k, z, c, *_ in t if c >= 0})
     cidx = [i for i in range(len(t)) if t[i, 2] >= 0]
     for j, i in enumerate(cidx[::17]):
         jj = cidx.index(i)

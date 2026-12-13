@@ -78,3 +78,75 @@ def test_run_with_deck_pool_resume_identical(tmp_path):
     assert ma["deck_dist"]["swap_max"] == 2 and len(ma["deck_dist"]["opps"]) == 1
     rec = [json.loads(x) for x in open(os.path.join(a, "log.jsonl"))]
     assert any("deck_games" in r for r in rec)
+
+
+# ---- 相手のリストのメタファイル（ミラー用 mirror_1207 と同じ形。テストは v1 だけの小さな組 mini_meta） ----
+
+from train.deck_dist import DEFAULT_OPPS_META, load_opps_meta  # noqa: E402
+from train.tests import mini_meta  # noqa: E402
+
+
+def test_load_opps_meta_splits_and_weights(tmp_path):
+    for rel in (False, True):
+        meta = mini_meta.make(tmp_path / ("r" if rel else "a"), rel=rel)
+        tr, wt = load_opps_meta(meta, "train")
+        ho, wh = load_opps_meta(meta, "holdout")
+        al, wa = load_opps_meta(meta, "all")
+        assert [x["name"] for x in tr] == ["m01", "m02", "s001"] and [x["name"] for x in ho] == ["m03", "s002"]
+        assert len(al) == 5 and abs(sum(wt) - 1) < 1e-12 and abs(sum(wh) - 1) < 1e-12 and abs(sum(wa) - 1) < 1e-12
+        # 重みは選んだ側の中で正規化（比は保つ）
+        assert abs(wt[0] / wt[1] - 0.5 / 0.2) < 1e-9 and abs(wh[0] - 0.15 / 0.20) < 1e-9
+        assert not ({D.key(x) for x in tr} & {D.key(x) for x in ho})
+    import pytest
+
+    with pytest.raises(ValueError):
+        load_opps_meta(meta, "test")
+
+
+def test_real_mirror_meta_shape():
+    """本物の data/decks_meta/mirror_1207.json: train と holdout が重ならず、全リストに重みがあり、ファイルがある。
+    （v1.1 のカードが統合されるまで VecEnv には入らないので、ここでは読めることだけを確かめる）"""
+    tr, wt = load_opps_meta(DEFAULT_OPPS_META, "train")
+    ho, wh = load_opps_meta(DEFAULT_OPPS_META, "holdout")
+    assert len(tr) >= 30 and len(ho) >= 10
+    assert not ({x["name"] for x in tr} & {x["name"] for x in ho})
+    assert abs(sum(wt) - 1) < 1e-9 and abs(sum(wh) - 1) < 1e-9
+
+
+def test_distribution_uses_meta_weights(tmp_path):
+    meta = mini_meta.make(tmp_path)
+    opps, w = load_opps_meta(meta, "train")
+    dist = DeckDistribution([BASE], opps, swap_max=1, n_variants=4, opp_frac=0.8, seed=2, db=DB, opp_weights=w)
+    decks, weights, ids = dist.build(1)
+    for o, wo in zip(opps, w):
+        k = ids.index(deck_int_id(D.normalize(o)))
+        assert abs(weights[k] - 0.8 * wo) < 1e-9 or D.key(o) in {D.key(x) for x in decks[:4]}
+    c = dist.config()
+    assert c["opp_weights"] == dist.opp_weights
+    d2 = DeckDistribution.from_config(c)
+    assert d2.build(1)[1] == weights
+    # 古いチェックポイント（opp_weights なし）は等確率
+    c.pop("opp_weights")
+    assert DeckDistribution.from_config(c).opp_weights == [1 / 3] * 3
+    # 実際の頻度（env）が重みどおり
+    env = make_env("gravy", 2048, 2, 0, None, 60)
+    dist.apply(env, 1)
+    env.reset()
+    for o, wo in zip(opps, w):
+        f = (env.deck_id == deck_int_id(D.normalize(o))).mean()
+        assert abs(f - 0.8 * wo) < 0.05, (o["name"], f, 0.8 * wo)
+
+
+def test_run_with_opps_meta_train_only(tmp_path):
+    import pytest
+
+    meta = mini_meta.make(tmp_path)
+    a = str(tmp_path / "a")
+    run.main(SMALL + ["--opps-meta", meta, "--out", a, "--iters", "2", "--ckpt-every", "2"])
+    ck = torch.load(os.path.join(a, "ckpt_000002.pt"), weights_only=False)
+    names = sorted(D.key(x) for x in ck["deck_dist"]["opps"])
+    tr, _ = load_opps_meta(meta, "train")
+    assert names == sorted(D.key(x) for x in tr), "学習の相手は train の側だけ"
+    assert abs(sum(ck["deck_dist"]["opp_weights"]) - 1) < 1e-9
+    with pytest.raises(SystemExit):  # holdout は選べない（argparse の choices）
+        run.main(SMALL + ["--opps-meta", meta, "--opps-split", "holdout", "--out", str(tmp_path / "b"), "--iters", "1"])

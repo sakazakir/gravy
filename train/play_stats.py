@@ -64,7 +64,7 @@ def collect(pols, deck0: dict, deck1: dict, n_envs=256, games_per_env=2, seed=0,
     tab = action_table("gravy")
     kinds = np.array(kind_names())
     kind_of = kinds  # 行動番号 → 種類の名前
-    arg_of = np.array([int(g.gravy_action_name(i).split(":")[1]) for i in range(len(tab))])
+    arg_of = tab[:, 3]  # その他の引数（攻撃対象: 0 = ヒーロー、1+ = Ally のスロット）。エンジンの action_table の列
     names = g.gravy_card_ids()
     phases = g.gravy_phase_names()
     F = obs_fields()

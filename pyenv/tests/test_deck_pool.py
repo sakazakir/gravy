@@ -206,7 +206,13 @@ def bad(mod):
     ("メインにトークン", bad(lambda d: d["deck"].__setitem__("gold", 1))),
     ("装備の部位が重なる", bad(lambda d: d["equip"].append("carrion_crown"))),
     ("ヒーローでない", bad(lambda d: d.__setitem__("hero", "avast_ye_blue"))),
-    ("上限を超える", bad(lambda d: [d["deck"].__setitem__(k, 3) for k in list(d["deck"])])),
+    # エンジンの上限（MAX_DECK、gravy_deck_rules の max_cards）を本当に超える枚数。v1 の実装済みのメインのカードは 22 種で、
+    # 同名 3 枚（Legendary 1 枚）を守ると 64 枚までしか作れないので、ここでは各 4 枚（88 枚）にする。parse_side は枚数の合計を
+    # カードの中身より先に見るので、拒否の理由が「上限」であることを確かめる（下の test_over_max_cards も見る）。
+    ("上限を超える", bad(lambda d: [d["deck"].__setitem__(k, 4) for k in list(d["deck"])])),
+    ("武器", bad(lambda d: d.__setitem__("weapons", ["avast_ye_blue"]))),
+    ("Legendary 2 枚", bad(lambda d: (d["deck"].__setitem__("riches_of_tropal_dhani_yellow", 2), d["deck"].__setitem__("avast_ye_blue", 2)))),
+    ("禁止カード", bad(lambda d: (d["deck"].__setitem__("golden_tipple_red", 1), d["deck"].__setitem__("avast_ye_blue", 2)))),
 ])
 def test_illegal_decks_rejected(name, deck):
     e = E(4, 1, 0)
@@ -214,9 +220,44 @@ def test_illegal_decks_rejected(name, deck):
     with pytest.raises(ValueError):
         e.set_deck_pool(0, [DECKS[0], deck], ids=[5, 6])
     assert e.deck_pool_ids(0) == before, "失敗したら集合は変わらない"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as ex:
         g.gravy_validate_deck(deck)
+    if name == "上限を超える":
+        n = sum(json.loads(deck)["deck"].values())
+        assert n > g.gravy_deck_rules()["max_cards"] and "上限" in str(ex.value)
     g.gravy_validate_deck(DECKS[0])
+
+
+def test_over_max_cards():
+    """上限ちょうどは受け取り、1 枚超えると拒否する。実装済みのカードだけで同名の上限を守って上限を超えられるとき
+    （v1.1 のカードが入った後）は、他の規則をすべて守ったデッキで確かめる。"""
+    R = g.gravy_deck_rules()
+    rows = [r for r in g.gravy_card_table() if r["implemented"] and r["type"] not in ("C", "E", "T")]
+    deck, allies = {}, 0
+    for r in rows:
+        k = R["max_legendary_copies"] if r["legendary"] else R["max_copies"]
+        if r["subtype"] == "Ally":
+            k = max(0, min(k, R["max_ally_cards"] - allies))
+            allies += k
+        if k:
+            deck[r["id"]] = k
+    total = sum(deck.values())
+    d = dict(BASE, deck=deck)
+    if total > R["max_cards"]:
+        # 合計がちょうど上限になるまで減らす
+        for c in sorted(deck):
+            while sum(deck.values()) > R["max_cards"] and deck[c] > 1:
+                deck[c] -= 1
+        g.gravy_validate_deck(json.dumps(d))
+        extra = next(c for c in sorted(deck) if deck[c] < (R["max_legendary_copies"] if any(r["id"] == c and r["legendary"] for r in rows) else R["max_copies"])
+                     and not any(r["id"] == c and r["subtype"] == "Ally" for r in rows))
+        deck[extra] += 1
+        with pytest.raises(ValueError, match="上限"):
+            g.gravy_validate_deck(json.dumps(d))
+    else:
+        # 今（v1 の 30 枚だけ実装）は同名の上限を守ると上限に届かない: 合法な最大のデッキは受け取る
+        assert total >= R["min_cards"]
+        g.gravy_validate_deck(json.dumps(d))
 
 
 def test_bad_pool_arguments():
@@ -235,17 +276,59 @@ def test_bad_pool_arguments():
 
 
 def test_action_table_and_card_ids():
-    t = g.gravy_action_table()
-    assert t.shape == (E.N_ACTIONS, 3) and t.dtype == np.int32
+    t = g.action_table()
+    assert t.shape == (E.N_ACTIONS, 4) and t.dtype == np.int32
     names = g.gravy_card_ids()
     assert names[0] == "" and names[1] == "gravy_bones_shipwrecked_looter"
-    # 手札のカードの行動は (A_HAND=1, -1, カード)
+    tab = g.gravy_card_table()
+    assert [r["id"] for r in tab] == names and len(tab) <= g.GRAVY_MAX_CARD_ID
+    # 手札のカードの行動は (A_HAND=1, -1, カード, -1)。カード ID の上限まで並ぶ（表に無い ID も番号としては並ぶ）
     hand = t[t[:, 0] == 1]
-    assert (hand[:, 2] >= 0).all() and len(np.unique(hand[:, 2])) == len(hand)
-    # パス・はい・いいえ・ボタン・スロットはカードに結び付かない
+    assert (hand[:, 2] >= 0).all() and len(np.unique(hand[:, 2])) == len(hand) == g.GRAVY_MAX_CARD_ID
+    # パス・はい・いいえ・ボタン・スロットはカードに結び付かない。スロット・対象・ボタン・並び・効果・OPT（v1.1 K2）は 4 列目に引数
     for i in range(E.N_ACTIONS):
-        k = g.gravy_action_name(i).split(":")[0]
-        if k in ("pass", "yes", "no", "button", "equip", "ally", "target", "arsenal_play", "order", "effect"):
+        nm = g.gravy_action_name(i)
+        k = nm.split(":")[0]
+        if k in ("pass", "yes", "no", "button", "equip", "ally", "target", "arsenal_play", "order", "effect", "opt"):
             assert t[i, 2] == -1, (i, k)
+            if k in ("equip", "ally", "target", "button", "order", "effect", "opt"):
+                assert t[i, 3] >= 0 and nm == f"{k}:{t[i, 3]}", (i, nm)
         else:
             assert t[i, 2] >= 0, (i, k)
+            # カードの行動の名前はカード名（choose はゾーン名とカード名）
+            c = int(t[i, 2])
+            want = names[c] if 0 < c < len(names) else f"#{c}"
+            assert nm.split(":")[-1] == want, (i, nm)
+            if k == "choose":
+                assert len(nm.split(":")) == 3 and t[i, 1] >= 0
+
+
+def test_banned_not_in_card_table():
+    """CC の禁止カード（data/banned_cc.txt）がカード表に紛れ込んだら落ちる。"""
+    banned = [l.split("#")[0].strip() for l in open(os.path.join(ROOT, "data", "banned_cc.txt"))]
+    banned = [b for b in banned if b]
+    assert banned and sorted(banned) == sorted(g.gravy_deck_rules()["banned"])
+    ids = set(g.gravy_card_ids())
+    assert not (set(banned) & ids), f"禁止カードがカード表にある: {set(banned) & ids}"
+
+
+def test_unimplemented_always_rejected():
+    """未実装のカードを含むデッキは VecEnv が必ず拒否する（開発用の GRAVY_ALLOW_UNIMPL を立てても）。"""
+    un = [r for r in g.gravy_card_table() if r["id"] and not r["implemented"] and r["type"] not in ("C", "E", "T")]
+    if not un:
+        pytest.skip("未実装のカードが無い")
+    d = json.loads(json.dumps(BASE))
+    d["deck"]["avast_ye_blue"] -= 1
+    d["deck"][un[0]["id"]] = 1
+    old = os.environ.get("GRAVY_ALLOW_UNIMPL")
+    os.environ["GRAVY_ALLOW_UNIMPL"] = "1"
+    try:
+        with pytest.raises(ValueError, match="未実装"):
+            g.gravy_validate_deck(json.dumps(d))
+        with pytest.raises(ValueError):
+            E(2, 1, 0).set_deck_pool(0, [json.dumps(d)])
+    finally:
+        if old is None:
+            os.environ.pop("GRAVY_ALLOW_UNIMPL")
+        else:
+            os.environ["GRAVY_ALLOW_UNIMPL"] = old

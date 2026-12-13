@@ -40,11 +40,12 @@ def mlp(inp: int, width: int, depth: int, out: int, out_gain: float = 1.0) -> nn
 
 
 class SharedCardHead(nn.Module):
-    """h (B, width) → logits (B, N_ACTIONS)。action_table は (N_ACTIONS, 3) の (kind, zone, card or −1)。"""
+    """h (B, width) → logits (B, N_ACTIONS)。action_table は (N_ACTIONS, 3 以上) の (kind, zone, card or −1, …)。最初の 3 列だけ見る
+    （エンジンの表は 4 列目にその他の引数を持つ。古いチェックポイントの 3 列の表もそのまま読める）。"""
 
     def __init__(self, width: int, action_table, card_dim: int = 32):
         super().__init__()
-        t = torch.as_tensor(action_table, dtype=torch.int64)
+        t = torch.as_tensor(action_table, dtype=torch.int64)[:, :3]
         n = t.shape[0]
         card = t[:, 2]
         is_card = card >= 0
