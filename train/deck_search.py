@@ -194,7 +194,7 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--torch-threads", type=int, default=2)
-    ap.add_argument("--device", default="cpu", help="方策の推論の場所: cpu（既定）・cuda・auto（GPU があれば使う）")
+    ap.add_argument("--device", default="cpu", help="方策の推論の場所: cpu（既定）・cuda・auto（GPU があれば使う）。同じ seed でも device を変えると対局は変わる")
     ap.add_argument("--draw-value", type=float, default=None,
                     help="引き分けの数え方（勝ち 1・負け 0・引き分け (値+1)/2）。既定はチェックポイントの学習の値（零和なら 0 = 0.5 点）")
     ap.add_argument("--max-decisions", type=int, default=None)

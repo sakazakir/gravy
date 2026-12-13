@@ -144,6 +144,16 @@ def test_draw_value_scoring():
         assert abs(sm["cands"][0]["score"] - sa) < 1e-9 and abs(sm["cands"][1]["score"] - sb) < 1e-9
         assert sm["cands"][0]["wins"] == 1 and sm["cands"][0]["draws"] == 1 and sm["cands"][1]["draws"] == 2
         assert abs(sm["pairs"][0]["diff"] - (sa - sb)) < 1e-9
+        # 先攻の席から見た得点: 先攻の局は（1 勝・1 分）、後攻の局は 2 分。引き分けは先攻・後攻とも同じ点
+        d = (dv + 1) / 2
+        assert abs(sm["seat_first_score"] - (1 + 3 * d) / 4) < 1e-9
+        assert abs(sm["cands"][0]["first"]["score"] - 1.0) < 1e-9 and abs(sm["cands"][0]["second"]["score"] - d) < 1e-9
+    # 勝ち・引き分けの数は結果から数える（引き分けの点が 0 や 1 になる端の値でも変わらない）
+    for dv in (-1.0, 1.0):
+        sm = summarize(rec, cs, [BASE], ref=1, draw_value=dv)
+        assert sm["cands"][0]["wins"] == 1 and sm["cands"][0]["draws"] == 1 and sm["cands"][1]["wins"] == 0 and sm["cands"][1]["draws"] == 2
+        smw = summarize(rec, cs, [BASE], ref=1, draw_value=dv, opp_weights=[1.0])
+        assert smw["cands"][0]["wins"] == 1 and smw["cands"][0]["draws"] == 1 and smw["cands"][1]["draws"] == 2
     # cap_spec: チェックポイントの値が既定、明示すれば上書き。make_env に渡す引数には入らない
     assert cap_spec({"draw_value": -0.3333, "max_rounds": 30, "cap_win": "draw"})["draw_value"] == -0.3333
     assert cap_spec({"draw_value": -0.3333}, draw_value=0.0)["draw_value"] == 0.0
