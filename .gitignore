@@ -2,7 +2,8 @@ target/
 __pycache__/
 *.pyc
 *.so
-/traces/
+# Talishar の記録（1 局 5〜10 MB の JSONL）は git に入れない。共有フォルダの tar.gz から戻す
+/traces*/
 /runs/
 .venv/
 *.npz
