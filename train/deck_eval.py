@@ -322,6 +322,7 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=12345)
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--torch-threads", type=int, default=2)
+    ap.add_argument("--device", default="cpu", help="方策の推論の場所: cpu（既定）・cuda・auto（GPU があれば使う）")
     ap.add_argument("--max-decisions", type=int, default=None)
     add_cap_args(ap)
     ap.add_argument("--greedy", action="store_true")
@@ -344,7 +345,7 @@ def main(argv=None):
     for x in cands:
         D.check(x, db)
     check_opps(opps, db)
-    pol = RANDOM if a.policy == RANDOM else load_agent(a.policy)
+    pol = RANDOM if a.policy == RANDOM else load_agent(a.policy, a.device)
     # 打ち切りの取り決めはチェックポイントの学習と同じ（引数で明示した分だけ変える）
     maxd = cap_spec(_ckpt_args(a.policy), a.max_decisions, a.max_rounds, a.cap_win)
     sm = evaluate(pol, cands, opps, a.games, a.seed, a.threads, maxd, a.ref if a.pairs else None, a.games_per_env, a.greedy,
