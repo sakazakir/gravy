@@ -409,8 +409,16 @@ impl Game {
     }
 
     // ---------------- ゾーン ----------------
-    /// 墓地に置く（Talishar の AddGraveyard）。Gravy の「青が墓地に置かれた」と Back Alley の誘発もここ。
+    /// 墓地に置く（Talishar の AddGraveyard）。どこから来たか（`$from`）が分からない・関係ない経路用。
+    /// 手札から（捨てる・コストなど）は `add_graveyard_from(card, player, F_HAND, …)` を呼ぶ（Sea Legs のように `$from` を見る誘発がある）。
     pub fn add_graveyard(&mut self, card: u8, player: u8, from_deck_by_effect: bool) {
+        self.add_graveyard_from(card, player, F_NONE, from_deck_by_effect)
+    }
+
+    /// 墓地に置く（Talishar の AddGraveyard、`$from` つき）。Gravy の「青が墓地に置かれた」と Back Alley の誘発もここ。
+    /// `from` は F_*（F_HAND・F_DECK・F_ARS など。分からなければ F_NONE）。
+    /// v1.1: 「墓地に置かれたとき」の誘発（Fiddler's Green・Sea Legs）の入口は担当 K2 がこの関数に足す。
+    pub fn add_graveyard_from(&mut self, card: u8, player: u8, _from: u8, from_deck_by_effect: bool) {
         let pl = player as usize;
         let hero = self.p[pl].hero();
         if hero == GRAVY_BONES_SHIPWRECKED_LOOTER && color(card) == 3 && !self.has_effect(E_GRAVY, player) {
@@ -428,6 +436,12 @@ impl Game {
             self.p[pl].allies_to_grave += 1;
         }
         self.p[pl].grave.push(card);
+    }
+
+    /// ライフ回復（Talishar の GainHealth）。v1.1（Fiddler's Green・Chowder）用の共通の入口。
+    /// 中身（上限なし・クラス状態など）を Talishar に合わせて確かめるのは担当 K2。K3 はこの関数を呼ぶだけにする。
+    pub fn gain_life(&mut self, player: u8, n: i16) {
+        self.p[player as usize].life += n;
     }
 
     /// デッキの上から 1 枚引く（Talishar の Draw）。引けなければ何もしない。
