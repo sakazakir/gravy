@@ -122,7 +122,7 @@ impl Game {
             "past_link_cards": past_link_cards,
             "discard_pieces": 3,
             "context": crate::cards::ctx_name(self.ctx),
-            "option_cards": self.opts[..self.n_opts as usize].iter().map(|&o| id(self.opt_card(o))).collect::<Vec<_>>(),
+            "option_cards": self.opts[..self.n_opts as usize].iter().map(|&o| id(if self.phase == PH_ORDERTRIG { o.idx } else { self.opt_card(o) })).collect::<Vec<_>>(), // v1.1 K4: ORDERTRIGGERS の opts は idx = カード ID（ID が手札の上限 24 以上だと opt_card が範囲外）
         });
         for k in 0..2 {
             let p = &self.p[k];
