@@ -85,3 +85,64 @@ fn jittery_bones_no_deck_option_when_deck_empty() {
     pass_until(&mut g, PH_MAYCHOOSEMZ, 0);
     assert_eq!(g.options_string(), "MYHAND-0");
 }
+
+/// Blood in the Water でデッキの上の Back Alley Breakline を壊しても誘発しない（AddGraveyard の BackAlleyTrigger は
+/// EffectContext が A・AA・E のときだけ: CardSetters.php:803-806。Blood in the Water は DR）。trace g1002 #60。
+#[test]
+fn blood_in_the_water_deck_destroy_no_back_alley_trigger() {
+    let mut g = setup(&[BACK_ALLEY_BREAKLINE_BLUE, TIP_THE_BARKEEP_BLUE], &[BLOOD_IN_THE_WATER_RED, TIP_THE_BARKEEP_BLUE], &[], &[BACK_ALLEY_BREAKLINE_BLUE]);
+    act(&mut g, hand(BACK_ALLEY_BREAKLINE_BLUE));
+    pay(&mut g);
+    pass_until(&mut g, PH_B, 1);
+    act(&mut g, PASS);
+    pass_until(&mut g, PH_D, 1);
+    act(&mut g, hand(BLOOD_IN_THE_WATER_RED));
+    pay(&mut g);
+    pass_until(&mut g, PH_MAYCHOOSEMZ, 1);
+    act(&mut g, Action::new(A_CHOOSE, Z_MYDECK << 5 | BACK_ALLEY_BREAKLINE_BLUE));
+    assert_eq!(g.p[1].grave.as_slice().last().map(|&c| c & 0x7f), Some(BACK_ALLEY_BREAKLINE_BLUE));
+    assert!(!g.layers().iter().any(|l| l.card == BACK_ALLEY_BREAKLINE_BLUE), "誘発が積まれた");
+}
+
+/// 対象が Ally の攻撃に、自動処理の上限で止まった B でブロックすると、PlayCardEffect は攻撃対象 "THEIRALLY-i" を
+/// 防御側から見て引く（Libraries/NetworkingLibraries.php:4904-4913,4936-4937）。攻撃側に i 番目の Ally が無ければ
+/// MISSINGTARGET でカードはチェインに入らず墓地へ、チェインが閉じる。AA 以外は ResolveCard が手番側の墓地にも置く
+/// （CoreLogic.php:4688-4702）。trace g1003 #296（AA）、g1014 #555（Sunken Treasure が両方の墓地に）。
+#[test]
+fn block_with_missing_target_closes_chain() {
+    let mut g = setup(&[], &[SUNKEN_TREASURE_BLUE, TIP_THE_BARKEEP_BLUE], &[], &[]);
+    g.p[0].allies[0] = Ally { card: RIGGERMORTIS_YELLOW, status: 2, life: 4, uid: 101, ..Default::default() };
+    g.p[0].n_allies = 1;
+    for (i, uid) in [(0usize, 201u16), (1, 202)] {
+        g.p[1].allies[i] = Ally { card: SAWBONES_DOCK_HAND_YELLOW, status: 2, life: 2, uid, ..Default::default() };
+    }
+    g.p[1].n_allies = 2;
+    g.p[0].res = 3;
+    act(&mut g, Action::new(A_ALLY, 0));
+    assert_eq!(g.phase, PH_CHOOSEMZ);
+    // 相手の 2 体目（添字 1）を対象に。攻撃側の Ally は 1 体なので防御側から見た THEIRALLY-15 は無い
+    g.apply(Action::new(A_TARGET, 2));
+    for _ in 0..20 {
+        if g.phase == PH_B {
+            break;
+        }
+        g.apply(PASS);
+    }
+    assert_eq!(g.phase, PH_B);
+    assert_eq!(g.current, 1);
+    let (g0, g1) = (g.p[0].grave.len(), g.p[1].grave.len());
+    g.apply(hand(SUNKEN_TREASURE_BLUE));
+    g.macros();
+    // CLOSESTEP の層の上で優先権（防御側の Sawbones は Instant を使える）。パスで閉じる
+    assert!(g.layers().iter().any(|l| l.kind == LK_CLOSESTEP));
+    for _ in 0..10 {
+        if g.n_chain == 0 {
+            break;
+        }
+        act(&mut g, PASS);
+    }
+    assert_eq!(g.n_chain, 0, "チェインが閉じていない");
+    assert_eq!(g.p[1].grave.len(), g1 + 1);
+    assert_eq!(g.p[0].grave.len(), g0 + 1, "手番側の墓地にも置かれる");
+    assert_eq!(g.p[1].allies[1].life, 2);
+}

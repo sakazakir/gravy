@@ -98,6 +98,7 @@ pub const LK_DEFENDSTEP: u8 = 9;
 pub const LK_STARTTURN: u8 = 10;
 pub const LK_ENDPHASE: u8 = 11;
 pub const LK_ABILITY: u8 = 12; // CONVERTLAYERTOABILITY 後の層（Fearless Confrontation の能力）
+pub const LK_CLOSESTEP: u8 = 13; // CLOSESTEP（CloseCombatChain が積む。解決は FinalizeChainLink(true)）
 
 /// 能力の選択がない／まだ決まっていない（Layer.ability、pend_ability）。
 pub const AB_NONE: u8 = 255;
@@ -221,6 +222,9 @@ pub struct Player {
     pub next_naa_ga: bool,  // CS_NextNAACardGoAgain
     pub actions_played: u8, // CS_NumActionsPlayed
     pub cards_played: u8,
+    /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
+    /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
+    pub card_adj: i8,
 }
 
 /// 対局全体。`Copy` の POD（ヒープなし）。

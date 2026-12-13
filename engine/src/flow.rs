@@ -546,6 +546,7 @@ impl Game {
                 self.phase = PH_M;
             }
             LK_FINALIZE => self.finalize_chain_link(l.ability == 1),
+            LK_CLOSESTEP => self.finalize_chain_link(true),
             LK_RESOLUTION => {
                 self.reset_combat_chain_state();
                 self.process_dq();
@@ -807,6 +808,32 @@ impl Game {
                     return;
                 }
             }
+            if is_block && self.block_target_missing() {
+                // PlayCardEffect は防御のカードにも攻撃対象（CCS_AttackTarget、"THEIRALLY-i"）を**防御側から見て** GetMZCards で引く。
+                // 攻撃側の i 番目の Ally が無ければ "MISSINGTARGET" になり、カードはチェインに入らず行き先へ送られ、
+                // チェインが閉じる（Libraries/NetworkingLibraries.php:4904-4913、4923、4936-4937）。対象が Ally の B は
+                // 普通は自動パスされるので、自動処理の 10 回の上限（unsettled）で止まった B でしか起きない（trace g1003 #296 など）。
+                // さらに末尾の ResolveCard は CloseCombatChain の後（フェイズ M・$currentPlayer = 手番）に GoesOnCombatChain を見るので、
+                // 攻撃カード（AA）・Ally・オーラ以外は手番側の墓地へもう 1 枚置かれる（CoreLogic.php:4688-4702。trace g1014 #555 で両方の墓地に入る）。
+                // Tip the Barkeep は行き先が "-"（CardDictionary.php:2165-2168）なので、どちらにも置かれず消える。
+                if from == F_EQUIP {
+                    self.p[player as usize].chr[l.idx as usize].on_chain = false;
+                } else if card == TIP_THE_BARKEEP_BLUE {
+                    let pl = player as usize;
+                    self.p[pl].card_adj = self.p[pl].card_adj.saturating_sub(1);
+                } else {
+                    self.add_graveyard(card, player, false);
+                }
+                self.close_combat_chain();
+                if from != F_EQUIP && from != F_PLAY && info.ty != TY_ATTACK && card != TIP_THE_BARKEEP_BLUE && info.sub != SUB_ALLY && info.sub != SUB_AURA {
+                    let enc = card as u16 | (from as u16) << 8;
+                    self.add_dq(OP_GOESWHERE, self.main, enc, false);
+                    let m = self.main as usize;
+                    self.p[m].card_adj = self.p[m].card_adj.saturating_add(1);
+                }
+                self.process_dq();
+                return;
+            }
             let index = self.add_combat_chain(card, player, from, l.idx);
             if index == 0 {
                 opened_chain = true;
@@ -835,6 +862,40 @@ impl Game {
             }
         }
         self.process_dq();
+    }
+
+    /// 防御のカードから見た攻撃対象が無いか（上の MISSINGTARGET の判定）。Talishar の対象の文字列は攻撃を宣言したときの
+    /// 添字で、こちらは uid で持つので、今の添字で見る（推測: 間で Ally が減って添字がずれる場合は違いうる）。
+    fn block_target_missing(&self) -> bool {
+        if self.attack_target_ally == 0 {
+            return false;
+        }
+        let d = self.def() as usize;
+        let m = self.main as usize;
+        match self.p[d].ally_index_uid(self.attack_target_ally) {
+            Some(i) => i >= self.p[m].n_allies as usize,
+            None => true,
+        }
+    }
+
+    /// CloseCombatChain（CoreLogic.php:2835-2858）: 攻撃・防御のステップの層を消し、FINALIZECHAINLINK・CLOSESTEP が
+    /// 無ければ CLOSESTEP を一番下に積み、M・手番に戻す。反応の層の打ち消し（7.7.3）はこのプールで起きる場面が無いので省略（TODO.md）。
+    pub fn close_combat_chain(&mut self) {
+        let mut k = 0;
+        while k < self.n_layers as usize {
+            if matches!(self.layers[k].kind, LK_ATTACKSTEP | LK_DEFENDSTEP) {
+                let n = self.n_layers as usize;
+                self.layers.copy_within(k + 1..n, k);
+                self.n_layers -= 1;
+            } else {
+                k += 1;
+            }
+        }
+        if self.search_layer(LK_FINALIZE).is_none() && self.search_layer(LK_CLOSESTEP).is_none() {
+            self.prepend_layer(Layer { kind: LK_CLOSESTEP, player: self.main, ..Default::default() });
+        }
+        self.phase = PH_M;
+        self.current = self.main;
     }
 
     /// AddCombatChain

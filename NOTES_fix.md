@@ -5,6 +5,12 @@
 ## 直したずれ
 1. Jittery Bones の選択肢: デッキが空なら MYDECK-0 を足さない（SEAShared.php:425-428）。Blood in the Water は空でも足す。→ 43 局 / 36,434 手。
 
+2. Blood in the Water でデッキの上を壊しても Back Alley Breakline は誘発しない（AddGraveyard の誘発は EffectContext が A/AA/E のときだけ、CardSetters.php:803-806）。→ 45 局。
+3. 自動処理の上限で止まった B（対象が Ally）でブロックすると、攻撃対象 "THEIRALLY-i" を防御側から見て引くので、攻撃側に i 番目の Ally が無いと
+   MISSINGTARGET → カードはチェインに入らず墓地、CloseCombatChain（CLOSESTEP の層）。AA・Ally・オーラ以外は ResolveCard で手番側の墓地にも複製。
+   Tip the Barkeep は行き先 "-" で消える。不変量用に Player.card_adj を追加。→ 49 局 / 39,193 手。
+   調べ方: /tmp/agentC2/Tal（Talishar の複製）に backtrace を書く print を入れ、/tmp/agentC2/tal.py で trace の raw 入力を流して再現。
+
 ## 残っているずれ（最新の replay の止まった所）
 （下に更新）
 

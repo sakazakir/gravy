@@ -1109,7 +1109,9 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 Lr::Mz(Z_MYDECK, i) => {
                     if (i as usize) < g.p[pl].deck.len() {
                         let c = g.p[pl].deck.remove(i as usize);
-                        g.add_graveyard(c, p, true);
+                        // Back Alley Breakline の誘発は効果の元（EffectContext）が A・AA・E のときだけ（CardSetters.php:803-806）。
+                        // Blood in the Water は防御リアクション（DR）なので誘発しない（trace g1002 #60）。
+                        g.add_graveyard(c, p, f.p as u8 == JITTERY_BONES_BLUE);
                         c
                     } else {
                         0

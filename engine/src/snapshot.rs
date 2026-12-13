@@ -23,6 +23,7 @@ fn layer_name(l: &Layer) -> &'static str {
         LK_STARTTURN => "STARTTURN",
         LK_ENDPHASE => "ENDPHASE",
         LK_ABILITY => "ABILITY",
+        LK_CLOSESTEP => "CLOSESTEP",
         _ => "?",
     }
 }

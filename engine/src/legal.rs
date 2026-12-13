@@ -286,7 +286,9 @@ impl Game {
         }
     }
 
-    fn apply(&mut self, a: Action) {
+    /// 入力を 1 つ処理する（ProcessInput）。自動処理（macros）は回さない。step は apply + macros。
+    /// 単体テストで「自動処理の 10 回の上限で止まった判断点（unsettled）」を作るのにも使う。
+    pub fn apply(&mut self, a: Action) {
         let p = self.current;
         let pl = p as usize;
         let arg = a.arg();
@@ -539,7 +541,7 @@ impl Game {
             }
         }
         // 支払い中（層を作らないブロックは除く）
-        n
+        (n as isize - me.card_adj as isize).max(0) as usize
     }
 }
 
