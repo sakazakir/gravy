@@ -129,7 +129,8 @@ def test_human_decks_are_legal():
 
 
 def test_swap_decks_are_legal_and_vary():
-    """入れ替えデッキ: メイン 60 枚、同名 3 枚まで、Legendary 1 枚、装備は 5 部位に 1 つずつ。同じ seed なら同じデッキ。"""
+    """入れ替えデッキ: メイン 60 枚、同名 3 枚まで、Legendary 1 枚、Ally はエンジンの上限まで、装備は 5 部位に 1 つずつ。
+    同じ seed なら同じデッキ。"""
     paths = decklib.deck_paths([HUMAN])
     m = decklib.meta()
     ks, cards, equips = collections.Counter(), collections.Counter(), collections.Counter()
@@ -139,6 +140,8 @@ def test_swap_decks_are_legal_and_vary():
         for d, side in ((d1, "p1"), (d2, "p2")):
             assert decklib.check_deck(d) == []
             assert sorted(m[e]["subtype"] for e in d["equip"]) == sorted(decklib.SLOTS)
+            # 入れ替えは Ally をエンジンの上限（MAX_ALLY）より多くしない（超えるデッキはエンジンが受け付けず、照合に使えない）
+            assert decklib.n_allies(d, m) <= decklib.rules()["max_ally_cards"], (seed, side, decklib.n_allies(d, m))
             ks[info[side]["k"]] += 1
             cards.update(d["deck"])
             equips.update(d["equip"])

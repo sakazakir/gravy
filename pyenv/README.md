@@ -84,8 +84,8 @@ gravy_py.gravy_phase_names()                         # 観測の phase の one-h
   食い違わないことは train/tests/test_decks.py が候補 200 個で確かめる。
 - 状態に `deck_ids` を足したので、この版より前の `get_state` のバイト列は `set_state` できない（大きさが違う）。
 
-### 観測（engine/src/obs.rs、版 2）
-次元は `GravyVecEnv.OBS_DIM`・`COBS_DIM`（カード表の枚数で決まるので数を書かない。2026-12-13、プール 59 枚で 3112・657）。区間の表は
+### 観測（engine/src/obs.rs、版 3）
+次元は `GravyVecEnv.OBS_DIM`・`COBS_DIM`（カード表の枚数で決まるので数を書かない。2026-12-13、プール 59 枚・版 3 で 3611・657）。区間の表は
 `gravy_obs_layout()`・`gravy_critic_layout()`（名前・長さ・最大値の目安）、中身は engine/README.md「観測の版」。
 手番の席から見た形で、相手の手札・裏向きアーセナル・両者のデッキの順番・**相手のリスト**は入れない（版 2 で外した）。
 デッキの上の既知の部分（Compass・Saltwater Swell などで見た・公開されたカード）は engine/src/know.rs が追跡して観測に入れる。

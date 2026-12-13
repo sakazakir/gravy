@@ -9,8 +9,9 @@
   同名の上限・Ally の上限）は Rust のソースの定数を読む（`rules()`。pyenv をビルドしなくても動くように、ビルドした
   モジュールではなくソースから）。禁止カードは data/banned_cc.txt。**違いは 2 つ**: Talishar で記録するための道具なので、
   エンジンの今の容量による制約は見ない — (1) エンジンが未実装のカード（プールにはある）も許す（カードを実装する前に記録を取るため）、
-  (2) Ally のカードの枚数の上限（エンジンの MAX_ALLY。CC の規則ではない）を見ない（人間のミラーのリストは Ally が 12〜21 枚で、
-  MAX_ALLY 16 を超えるものが多い。記録・入れ替えの再現性を変えないため）。
+  (2) Ally のカードの枚数の上限（エンジンの MAX_ALLY = 24。CC の規則ではない）を check_deck は見ない（基本のリストは人間の
+  リストそのままで、Ally は 12〜21 枚）。ただし入れ替え（swap_deck）は Ally を上限より多くしない（エンジンが受け付けない
+  デッキの記録は照合に使えないため。上限に届いているデッキには Ally を足さない）。
   食い違わないことは train/tests/test_decks.py が確かめる。
 """
 import collections
@@ -186,22 +187,29 @@ def swap_deck(base, rng, swap_max, swap_from="all", turn=None):
         k = 0  # 足す候補にメインのカードが無い（--swap-from が装備だけ）: 装備だけ入れ替える
     swaps = []
     pos = None if (turn is None or not cand) else (turn * max(1, (swap_max + 1) // 2)) % len(cand)
+    ally_cap = rules()["max_ally_cards"]
     for _ in range(k):
         cnt = collections.Counter(cards)
         if not any(cnt[c] < limit(c, m) for c in cand):
             break  # 候補が全部上限（同名 3 枚・Legendary 1 枚）に達した: 候補が少ないときはここで止める
         out = cards.pop(rng.randrange(len(cards)))
         cnt = collections.Counter(cards)
-        if not any(c != out and cnt[c] < limit(c, m) for c in cand):
+        n_ally = sum(v for c, v in cnt.items() if is_ally(c, m))
+
+        def ok(c):
+            # 同名の上限と、Ally の枚数の上限（エンジンの MAX_ALLY。超えるデッキはエンジンが受け付けない）
+            return c != out and cnt[c] < limit(c, m) and (n_ally < ally_cap or not is_ally(c, m))
+
+        if not any(ok(c) for c in cand):
             cards.append(out)  # 抜いたカードしか候補が残っていない: 戻して止める
             break
         if pos is None:
-            new = rng.choice([c for c in cand if c != out and cnt[c] < limit(c, m)])
+            new = rng.choice([c for c in cand if ok(c)])
         else:
             while True:
                 new = cand[pos % len(cand)]
                 pos += 1
-                if new != out and cnt[new] < limit(new, m):
+                if ok(new):
                     break
         cards.append(new)
         swaps.append([out, new])

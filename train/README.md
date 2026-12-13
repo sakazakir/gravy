@@ -162,7 +162,7 @@ GPU では更新が上の表のとおり桁で速くなる見込みなので（�
 ## 本物のエンジン（--env gravy）
 
 ### 観測の正規化
-観測は engine/src/obs.rs（版 `OBS_VERSION` = 2。次元はエンジンから: 2026-12-13、プール 59 枚で方策 3112・critic 追加 657。中身は engine/README.md）。各区間の最大値の目安を
+観測は engine/src/obs.rs（版 `OBS_VERSION` = 3。次元はエンジンから: 2026-12-13、プール 59 枚で方策 3611・critic 追加 657。中身は engine/README.md）。各区間の最大値の目安を
 `gravy_py.gravy_obs_layout()` から読み、次元ごとに 1/最大値を掛ける（`net_config["scale"]`。全次元 1/8 の固定はおもちゃだけ）。
 チェックポイントに観測の版・観測と critic の次元・行動数（`net_config` の `obs_version`・`obs_dim`・`cobs_dim`・`n_actions`）を入れ、
 どれかが今のエンジンと違えばはっきりしたエラーで再開しない（`run.check_compat`。カードの実装で行動の種類が増えると行動数が変わる）。各次元の名前は `train.envs.obs_names("gravy")`。

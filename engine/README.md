@@ -9,14 +9,14 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | ファイル | 役割 |
 |---|---|
 | `src/game.rs` | 状態（`Game`・`Player`・`Layer`・`Effect` など）。全部固定長の POD（`Copy`）で、ヒープを持たない。ゾーン操作（墓地・アイテム・効果の出し入れ） |
-| `src/types.rs` | カード表の行（`CardInfo`）・行動（`Action` = 種類<<11 \| 引数、`N_ACTIONS` = 2868 の固定添字、`action_table()`）・`ActionList`・固定長の `Zone<N>` |
+| `src/types.rs` | カード表の行（`CardInfo`）・行動（`Action` = 種類<<11 \| 引数、`N_ACTIONS` = 2876 の固定添字、`action_table()`）・`ActionList`・固定長の `Zone<N>` |
 | `src/know.rs` | 既知情報の追跡（デッキの上・下の既知、手札・デッキにあると知られているカード）。規則では読まない（観測と determinize 用） |
 | `src/config.rs` | 開始局面（シナリオ JSON・デッキ JSON から。未実装のカードは拒否）と `Game::new`、`determinize` |
 | `src/flow.rs` | 進行の本体。Talishar の決定キュー（`dq`、`OP_*` の継続フレーム）、層（`LK_*`）、優先権、プレイと支払い、チェイン・ダメージ・リンクの終わり・ターンの終わり |
 | `src/legal.rs` | 合法手の列挙（`legal`）、行動の適用（`apply`）、自動処理（`macros` = Talishar の ProcessMacros）。`step` = `apply` + `macros` |
 | `src/cards/mod.rs` | カード固有の部分（直書き）。プレイできるか、能力の種類、プレイ・解決・誘発・ヒット時の効果、カード固有の DQ 操作（`OP_C_*`、100 以上） |
 | `src/cards_gen.rs` | カードの静的データ（生成物。`tools/gen_cards.py` が `data/pool.txt`＋`data/pool_v11.txt` と `data/cards.json` から作る） |
-| `src/obs.rs` | 観測の符号化（版 2。方策用と critic 用） |
+| `src/obs.rs` | 観測の符号化（版 3。方策用と critic 用） |
 | `src/snapshot.rs` | 照合用: runner.php と同じ形の Snapshot、`snapshot_x`（state.x の一部）、行動の正規化入力。対局の経路では使わない |
 | `src/bin/replay.rs` | Talishar の記録（`traces/*.jsonl`）を再生して照合 |
 | `src/bin/selfplay.rs` | 無作為の方策で多数局を流し、不変量（カードの保存、既知情報、determinize、合法手の行動番号が重ならない、ゾーン・Ally の溢れが無い など）を確かめる |
@@ -72,16 +72,17 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 ## カード表（cards_gen.rs）
 
 - `python3 tools/gen_cards.py` が `data/cards.json` から作る（`--dump` で先に Talishar からスタッツを取り直す。`implemented` は残る）。
-- カード ID は `data/pool.txt`（v1、ID 1..=30）→ `data/pool_v11.txt`（v1.1 の候補、31..=69）の順。**既存の ID は変えない**（新しいカードは後ろに足す）。
+- カード ID は `data/pool.txt`（v1、ID 1..=30）→ `data/pool_v11.txt`（v1.1 の 29 枚、31..=59）の順。**既存の ID は変えない**（新しいカードは後ろに足す）。
   上限は 127（`types::MAX_CARD_ID` = 128。墓地の裏向きの印が ID の最上位ビット 0x80 を使う）。
 - `CardInfo` の静的な情報: 種類（`ty`）・サブタイプ（`sub`: 装備の部位 Head/Off-Hand/Chest/Arms/Legs、Item、Ally、Aura、Gem）・クラス（`class` の
   `CL_PIRATE`・`CL_NECRO`・`CL_GENERIC`、`pirate`・`necro`）・色（`color`、ピッチ値から）・コスト・ピッチ・力・防御・go again・watery grave・
   high tide・blade break・battleworn・temper・legendary・Ally の体力・`implemented`。
-- `implemented` が false のカード（v1.1 の 39 枚、効果は次のラウンドで実装）を含むデッキ・シナリオは `Config` がエラーで拒否する
-  （`config::implemented_card`）。カードを実装したら `data/cards.json` の `implemented` を true にして生成し直す。
-- v1.1 のカードがトークン（Gold 以外）を作るなら、そのトークンもプールに足す必要がある（今の表には入っていない）。
+- プールの 59 枚はすべて実装済み（v1.1 の 29 枚は `src/cards/v11_k1.rs`〜`v11_k4.rs`）。表に足しただけで効果が未実装のカードは
+  `implemented` を false にしておくと、それを含むデッキ・シナリオを `Config` がエラーで拒否する（`config::implemented_card`）。
+  カードを実装したら `data/cards.json` の `implemented` を true にして生成し直す。
+- カードが作るトークンもプールに入れる（今のプールで作られるのは Gold と Goldkiss Rum。どちらも表にある）。
 
-## 行動番号（Action::index、N_ACTIONS = 2868）
+## 行動番号（Action::index、N_ACTIONS = 2876）
 
 `Action(u16)` = 種類（5 ビット）<<11 | 引数（11 ビット）。番号は種類ごとの区間（`types::ACTION_BLOCKS`・`ACTION_START`）で、区間の大きさは
 カード ID の上限（128）などの固定の上限なので、**プールが増えても番号は変わらない**。種類を足すときは後ろに足す。
@@ -92,23 +93,25 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | `A_HAND` | 1..=128 | 128 | カード ID（番号 = 1 + ID） |
 | `A_EQUIP` | 129..=136 | 8 | 装備スロット（0 ヒーロー、1..5） |
 | `A_ITEM` | 137..=264 | 128 | カード ID |
-| `A_ALLY` | 265..=296 | 32 | Ally のスロット（`MAX_ALLY` = 16 だが番号は 32 ぶん空ける） |
+| `A_ALLY` | 265..=296 | 32 | Ally のスロット（`MAX_ALLY` = 24。番号は 32 ぶん空ける） |
 | `A_GRAVE` | 297..=424 | 128 | カード ID |
 | `A_ARS_PLAY` | 425 | 1 | なし |
 | `A_TO_ARS` | 426..=553 | 128 | カード ID |
 | `A_PDECK` | 554..=681 | 128 | カード ID |
 | `A_YES` / `A_NO` | 682 / 683 | 1 / 1 | なし |
-| `A_CHOOSE` | 684..=2731 | 16×128 | ゾーン（`Z_*`、4 ビット）×128 + カード ID。ゾーン 8..15 は将来用 |
+| `A_CHOOSE` | 684..=2731 | 16×128 | ゾーン（`Z_*`、4 ビット）×128 + カード ID。裏向きで出る「デッキの上を破壊」（Jittery 系・Blood in the Water の MYDECK-0）だけはカード 0（`Game::opt_action_card`。カードを番号に入れるとマスクから自分のデッキの上が分かる） |
 | `A_TARGET` | 2732..=2763 | 32 | 0 ヒーロー、1+相手の Ally スロット |
 | `A_BUTTON` | 2764..=2771 | 8 | ボタン（`BTN_*`） |
 | `A_ORDER` | 2772..=2803 | 32 | 誘発の並びの番号 |
 | `A_EFFECT` | 2804..=2867 | 64 | 今ターンの効果 ID（`E_*`） |
+| `A_OPT` | 2868..=2875 | 8 | OPT（Eye of Ophidia）の並べ方: 並びの番号×3 + 上に置く枚数 |
 
 `types::action_table()` は全番号の（種類、ゾーン or -1、カード ID or -1、その他の引数 or -1）を返す（方策の頭をカードの埋め込みで共有するため）。
 `Action::new(kind, arg)`（引数 8 ビット）・`Action::choose(zone, card)`・`a.kind()`・`a.arg()`（u16）・`a.zone()`・`a.card()`。
 合法手のバッファ `ActionList` は 128 手まで（選択肢は (ゾーン, カード) で重ならないので、70 種類のプールの両方の墓地でも足りる見込み。溢れたら debug で止まる）。
 
-ゾーンの上限: 手札 24、デッキ 80（CC のデッキ 60〜80 枚）、墓地 96、選択肢 192、ピッチ 16、追放 16、アイテム 40、オーラ 6、Ally 16。
+ゾーンの上限: 手札 24、デッキ 80（CC のデッキ 60〜80 枚）、墓地 96、選択肢 192、ピッチ 16、追放 16、アイテム 40、オーラ 6、Ally 24
+（1 人の Ally のカードが 24 枚を超えるデッキ・シナリオは `Config` が拒否する。溢れは `Game::overflowed` に残る）。
 
 ## 既知情報（know.rs）と determinize
 
@@ -133,12 +136,16 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 「自分が知っている上と全員が知っている下」以外を混ぜる。保つもの: カードの総数、viewer の方策の観測（1 バイトも変わらない。tests/obs.rs・
 tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデッキから選んでいる途中の判断点で呼ぶと選択肢と食い違いうる（相手の判断点では呼ばない想定）。
 
-## 観測の版（obs.rs、OBS_VERSION = 2）
+## 観測の版（obs.rs、OBS_VERSION = 3）
 
 - 版 2: カードの種類の次元を表の枚数 `NC`（= 69）に、Ally・装備の one-hot を表の Ally（11 種）・ヒーローと装備（15 種）に。
   **相手のデッキリストは知らない前提**: 版 1 の `op.cards.unseen`（相手の手札＋デッキ＋裏向きアーセナルの合計の内訳）を外し、
   既知情報（`me.known_deck_top0..3`、`op.known_deck_top0..3`、`{me,op}.known.{deck,hand,hidden}`、`{me,op}.kn.top_pub`・`bot_pub`、`op.kn.top_own`）を足した。
-  critic 用（`write_critic_extra`）は相手の手札・裏向きアーセナル・デッキの内訳と両者のデッキの上 4 枚（隠れ情報）。OBS_DIM 3522、COBS_DIM 767。
+  critic 用（`write_critic_extra`）は相手の手札・裏向きアーセナル・デッキの内訳と両者のデッキの上 4 枚（隠れ情報）。
+- 版 3（v1.1）: フェイズの one-hot を 25 に（CHOOSETRIGGERS 21、OPT 24）、今ターンの効果を表 `EFF_IDS`（27 種。v1.1 のカードの効果を含む）で引き、
+  Give No Quarter の残り回数（`eff.gnq_left`）を足した。Ally のスロットを 24 に、Ally の +1 力カウンター（`ally.power`）、攻撃対象の区間を
+  ヒーロー＋24 スロットに、今ターンに引いた枚数（`drawn`）、OPT で自分が見ているカード（`me.opt_seen0/1`）。
+  プール 59 枚で OBS_DIM 3611、COBS_DIM 657。表に入らないフェイズ・効果は `obs::uncovered` が見つける（selfplay の不変量）。
 - カードを表に足すと `NC` が増えて後ろの区間の位置がずれ、`OBS_DIM` が変わる（ID 順なので、新しいカードは各カードの区間の末尾に入る）。
   学習済みのネットを引き継ぐときは `obs_layout()` の区間の名前と ID 順で重みを写す。区間の種類・意味を変えたときは版を上げる。
 
