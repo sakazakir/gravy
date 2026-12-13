@@ -679,7 +679,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "last_ditch_effort_blue",
@@ -701,7 +701,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "swiftwater_sloop_red",
@@ -723,7 +723,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "eye_of_ophidia_blue",
@@ -745,7 +745,7 @@
         "legendary": true,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "oysten_heart_of_gold_yellow",
@@ -767,7 +767,7 @@
         "legendary": false,
         "ally_health": 1,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "wailer_humperdinck_yellow",
@@ -789,7 +789,7 @@
         "legendary": false,
         "ally_health": 7,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "fiddlers_green_red",
@@ -811,7 +811,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "swabbie_yellow",
@@ -833,7 +833,7 @@
         "legendary": false,
         "ally_health": 3,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "sink_below_red",
@@ -855,7 +855,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "sea_floor_salvage_blue",
@@ -877,7 +877,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "cheating_scoundrel_red",
@@ -899,7 +899,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "sea_legs_yellow",
@@ -921,7 +921,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "chowder_hearty_cook_yellow",
@@ -943,7 +943,7 @@
         "legendary": false,
         "ally_health": 3,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "skeletal_puppetry_blue",
@@ -965,7 +965,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "loot_the_arsenal_blue",
@@ -987,7 +987,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "give_no_quarter_blue",
@@ -1009,7 +1009,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "moray_le_fay_yellow",
@@ -1031,7 +1031,7 @@
         "legendary": false,
         "ally_health": 3,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "limpit_hop_a_long_yellow",
@@ -1053,7 +1053,7 @@
         "legendary": false,
         "ally_health": 1,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "restless_bones_blue",
@@ -1075,7 +1075,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "saltwater_swell_red",
@@ -1097,7 +1097,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "saltwater_swell_yellow",
@@ -1119,7 +1119,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "jittery_bones_red",
@@ -1141,7 +1141,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "jittery_bones_yellow",
@@ -1163,7 +1163,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "back_alley_breakline_red",
@@ -1185,7 +1185,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "back_alley_breakline_yellow",
@@ -1207,7 +1207,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "crown_of_providence",
@@ -1229,7 +1229,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "balance_of_justice",
@@ -1251,7 +1251,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "tricorn_of_saltwater_death",
@@ -1273,7 +1273,7 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "crown_of_dominion",
@@ -1295,6 +1295,6 @@
         "legendary": false,
         "ally_health": 20,
         "pool": "v11",
-        "implemented": false
+        "implemented": true
     }
 ]

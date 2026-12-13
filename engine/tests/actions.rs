@@ -93,7 +93,7 @@ fn card_table_ids_and_implemented() {
     assert_eq!(N_V1, 30);
     assert!(N_CARDS <= MAX_CARD_ID);
     for (i, c) in CARDS.iter().enumerate().skip(1) {
-        assert_eq!(c.implemented, i <= N_V1, "{}", c.id);
+        assert!(c.implemented, "{}（v1.1 でプールの全カードが実装済み）", c.id);
         assert_eq!(card_by_id(c.id), Some(i as u8));
         assert_eq!(c.color, if (1..=3).contains(&c.pitch) { c.pitch as u8 } else { 0 });
         assert_eq!(c.pirate, c.class & CL_PIRATE != 0);
@@ -107,16 +107,19 @@ fn card_table_ids_and_implemented() {
     assert!(ALLY_CARDS.contains(&SWABBIE_YELLOW) && EQUIP_CARDS.contains(&CROWN_OF_PROVIDENCE));
 }
 
+/// v1.1 でプール（data/pool.txt＋data/pool_v11.txt）の全カードが実装済みになった。未実装の印（CardInfo.implemented が偽）の
+/// カードを設定が拒否する仕組み（config.rs implemented_card）は残してあるが、今は偽のカードが無いので、ここでは
+/// 「表の全カードが実装済み」「v1.1 のカード・装備を受け付ける」「表に無い名前は拒否する」を確かめる。
 #[test]
-fn config_rejects_unimplemented_cards() {
+fn config_accepts_all_pool_cards_and_rejects_unknown() {
+    assert!(CARDS.iter().skip(1).all(|c| c.implemented), "未実装の印のカードが残っている");
     let deck = std::fs::read_to_string("../data/decks/gravy_best_1207.json").unwrap();
     assert!(Config::from_deck_json(&deck, 1).is_ok());
-    let bad = deck.replacen("\"deck\": {", "\"deck\": {\"loot_the_hold_blue\": 1, ", 1);
-    assert_ne!(bad, deck, "デッキ JSON の形が想定と違う");
-    let e = Config::from_deck_json(&bad, 1).unwrap_err();
-    assert!(e.contains("not implemented"), "{e}");
-    let bad_eq = deck.replacen("\"carrion_crown\"", "\"crown_of_providence\"", 1);
-    assert_ne!(bad_eq, deck);
-    assert!(Config::from_deck_json(&bad_eq, 1).unwrap_err().contains("not implemented"));
+    let v11 = deck.replacen("\"deck\": {", "\"deck\": {\"loot_the_hold_blue\": 1, ", 1);
+    assert_ne!(v11, deck, "デッキ JSON の形が想定と違う");
+    assert!(Config::from_deck_json(&v11, 1).is_ok());
+    let v11_eq = deck.replacen("\"carrion_crown\"", "\"crown_of_providence\"", 1);
+    assert_ne!(v11_eq, deck);
+    assert!(Config::from_deck_json(&v11_eq, 1).is_ok());
     assert!(Config::from_deck_json(&deck.replacen("\"deck\": {", "\"deck\": {\"no_such_card\": 1, ", 1), 1).unwrap_err().contains("unknown"));
 }
