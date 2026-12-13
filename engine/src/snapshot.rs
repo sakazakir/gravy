@@ -39,6 +39,7 @@ fn zone_prefix(z: u8) -> &'static str {
         Z_MYALLY => "MYALLY",
         Z_THEIRALLY => "THEIRALLY",
         Z_EFFECT => "CURRENTTURNEFFECTS",
+        Z_MYARS => "MYARS",
         _ => "THEIRCHAR",
     }
 }
@@ -202,6 +203,7 @@ impl Game {
                     "NextNAACardGoAgain": (p.next_naa_ga as u8).to_string(),
                     "NumActionsPlayed": p.actions_played.to_string(),
                     "NumCardsPlayed": p.cards_played.to_string(),
+                    "NumCardsDrawn": p.drawn.to_string(), // v1.1 K4
                 },
             });
         }
@@ -249,6 +251,7 @@ pub fn talishar_x(t: &Value) -> Value {
                 "NextNAACardGoAgain": csv("NextNAACardGoAgain"),
                 "NumActionsPlayed": csv("NumActionsPlayed"),
                 "NumCardsPlayed": csv("NumCardsPlayed"),
+                "NumCardsDrawn": csv("NumCardsDrawn"), // v1.1 K4
             },
         });
     }
@@ -266,6 +269,7 @@ fn zone_name(z: u8) -> &'static str {
         Z_THEIRITEMS => "theiritems",
         Z_MYALLY => "myally",
         Z_THEIRALLY => "theirally",
+        Z_MYARS => "myarsenal",
         _ => "theirchar",
     }
 }

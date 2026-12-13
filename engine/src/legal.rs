@@ -135,6 +135,7 @@ impl Game {
             Z_THEIRALLY => self.p[th].allies[i].card,
             8 => self.p[th].hero(),
             Z_EFFECT => crate::cards::effect_card(self.eff[i].id),
+            Z_MYARS => self.p[me].arsenal,
             _ => 0,
         }
     }
@@ -262,6 +263,9 @@ impl Game {
                     _ => {}
                 }
             }
+        }
+        if cards::v11_k4::chain_equip_playable(self, p, phase) {
+            return true; // v1.1 K4: 連鎖上の Balance of Justice
         }
         let mut out = ActionList::default();
         self.gen_moves(p, phase, &mut out, false);

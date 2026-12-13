@@ -170,6 +170,8 @@ pub const Z_THEIRALLY: u8 = 7;
 pub const Z_THEIRHERO: u8 = 8;
 /// 選択肢のゾーン: 今ターンの効果（CURRENTTURNEFFECTS）。Opt.idx は効果の添字。A_CHOOSE には入らない（A_EFFECT）。
 pub const Z_EFFECT: u8 = 9;
+/// v1.1 K4: 自分のアーセナル（MYARS-0。Crown of Providence）
+pub const Z_MYARS: u8 = 14;
 /// A_CHOOSE のゾーンの数（4 ビット）。8..15 は v1.1 以降のゾーン（MYBANISH・MYARSENAL など）のために空けてある。
 pub const N_CHOOSE_ZONES: usize = 16;
 

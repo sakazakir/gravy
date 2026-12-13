@@ -226,6 +226,7 @@ pub struct Player {
     pub next_naa_ga: bool,  // CS_NextNAACardGoAgain
     pub actions_played: u8, // CS_NumActionsPlayed
     pub cards_played: u8,
+    pub drawn: u8, // v1.1 K4: CS_NumCardsDrawn（Balance of Justice が相手の値を読む）
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
     /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
     pub card_adj: i8,
@@ -452,6 +453,7 @@ impl Game {
         }
         let c = self.p[pl].deck.remove(0);
         self.p[pl].hand.push(c);
+        self.p[pl].drawn = self.p[pl].drawn.saturating_add(1); // v1.1 K4: CS_NumCardsDrawn（CoreLogic.php:4171）
         self.kn_deck_removed(player, 0, c, true);
         if main_phase {
             // Anka: 相手が次に引いたとき 1 枚捨てる（CoreLogic.php:4189-4197）

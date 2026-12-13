@@ -218,6 +218,7 @@ impl Game {
             }
         }
         g.n_layers = 0;
+        crate::cards::v11_k4::game_start(&mut g); // v1.1 K4: Crown of Dominion の開始時の Gold
         g
     }
 
