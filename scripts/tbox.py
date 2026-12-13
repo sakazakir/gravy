@@ -163,6 +163,8 @@ trap 'selfdel "boot failed or worker exited"' EXIT
 echo "$BOX_DEADLINE" > $W/deadline
 ( while :; do D=$(cat $W/deadline 2>/dev/null); [ -n "$D" ] || D=$BOX_DEADLINE; [ "$(date +%s)" -lt $((D + 600)) ] || break; sleep 60; done; selfdel deadline-watchdog ) &
 export DEBIAN_FRONTEND=noninteractive
+# IPv6 が通じないホストで pip（PyPI）・HF が止まるので IPv4 を優先する（apt・GitHub は通っても pip だけ止まった、12-13）
+echo "precedence ::ffff:0:0/96 100" >> /etc/gai.conf
 T0=$(date +%s)
 for i in 1 2 3; do apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl git python3 python3-pip \
   php-cli php-mbstring php-xml php-curl php-zip php-gd php-intl php-sqlite3 build-essential >/dev/null && break; sleep 10; done
@@ -170,8 +172,9 @@ command -v php >/dev/null || exit 1
 echo "[boot] apt $(( $(date +%s) - T0 ))s"
 (git clone -q "$TALISHAR_URL" /root/Talishar && git -C /root/Talishar checkout -q "$TALISHAR_COMMIT" && echo "[boot] talishar $TALISHAR_COMMIT") &
 TAL=$!
-PIP="python3 -m pip install -q --break-system-packages --root-user-action=ignore --disable-pip-version-check"
-$PIP huggingface_hub numpy pytest || exit 1
+PIP="python3 -m pip install --progress-bar off --break-system-packages --root-user-action=ignore --disable-pip-version-check --timeout 20 --retries 2"
+timeout 300 $PIP huggingface_hub || exit 1
+echo "[boot] pip $(( $(date +%s) - T0 ))s"
 if [ "${BOX_FULL:-0}" = 1 ]; then
   ( $PIP torch --index-url https://download.pytorch.org/whl/cpu && echo "[boot] torch ok" ) &
   ( curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal && echo "[boot] rust ok" ) &
@@ -208,7 +211,7 @@ def talishar_commit(tree: str = ROOT) -> str:
 def cmd_up(a):
     if any(x.get("label") == LABEL + a.box for x in my_instances()):
         sys.exit(f"箱 {a.box} はもうある（ls で確かめ、使うか down してから）")
-    hf_put({f"{base(a.box)}/status.json": b'{"state": "booting", "t": 0}'}, "reset")
+    hf_put({f"{base(a.box)}/status.json": b'{"state": "booting", "t": 0}', f"{base(a.box)}/control.json": b"{}"}, "reset")
     offs = [o for o in offers(a.cores, a.max_price, a.disk) if str(o.get("machine_id")) not in set(a.avoid or [])]
     if not offs:
         sys.exit(f"出品なし（{a.cores} スレッド以上・${a.max_price}/h 以下）")
@@ -298,6 +301,21 @@ def cmd_down(a):
     for x in hit:
         ok = delete_until_gone(x["id"])
         print(f"{'削除' if ok else '削除できない（ls で確かめる）'}: vast-{x['id']} {x.get('label')}")
+
+
+def cmd_extend(a):
+    """箱の寿命を「今から --hours 時間」に、無仕事で消えるまでを --idle-min 分にする（約 3 分で箱が読む）。"""
+    b = hf_get(f"{base(a.box)}/status.json")
+    if b is None:
+        sys.exit("status.json が無い")
+    s = json.loads(b)
+    total = float(s.get("usd_so_far") or 0) + float(s.get("price") or 0) * a.hours
+    if total > a.max_usd:
+        sys.exit(f"延ばすと合計 ${total:.2f} で --max-usd ${a.max_usd} を超える")
+    c = {"deadline": time.time() + a.hours * 3600, "idle_min": a.idle_min}
+    hf_put({f"{base(a.box)}/control.json": json.dumps(c).encode()}, "extend")
+    print(f"延長: {time.strftime('%m-%d %H:%M', time.gmtime(c['deadline'] + 9 * 3600))} JST まで、無仕事 {a.idle_min:.0f} 分で削除、"
+          f"この箱の合計見込み ${total:.2f}")
 
 
 def cmd_status(a):
@@ -558,6 +576,21 @@ class Worker:
         except Exception as e:  # noqa: BLE001  起動台本の trap が繰り返す
             print(f"[self-delete] {e}", flush=True)
 
+    def control(self):
+        """extend が置く control.json で寿命・無仕事の時間を変える（期限は延ばすだけ）。"""
+        b = hf_get(f"{self.b}/control.json")
+        if not b:
+            return
+        c = json.loads(b)
+        if float(c.get("deadline") or 0) > self.deadline:
+            self.deadline = float(c["deadline"])
+            try:
+                open("/root/box/deadline", "w").write(str(int(self.deadline)))
+            except OSError:
+                pass
+        if c.get("idle_min"):
+            self.idle = float(c["idle_min"]) * 60
+
     def main(self):
         self.status("ready")
         last_status = time.time()
@@ -575,6 +608,10 @@ class Worker:
                 return self.self_delete("idle")
             if now - last_status > 180:
                 last_status = now
+                try:
+                    self.control()
+                except Exception as e:  # noqa: BLE001
+                    print(f"[control] {e}", flush=True)
                 self.status("busy" if self.running else "ready")
             time.sleep(10)
 
@@ -599,6 +636,11 @@ def main(argv=None):
     d = sp.add_parser("down")
     d.add_argument("--box")
     d.add_argument("--all", action="store_true")
+    e = sp.add_parser("extend")
+    e.add_argument("--box", required=True)
+    e.add_argument("--hours", type=float, required=True, help="今からの寿命")
+    e.add_argument("--max-usd", type=float, required=True, help="この箱の合計の上限（超えるなら延ばさない）")
+    e.add_argument("--idle-min", type=float, default=120)
     s = sp.add_parser("status")
     s.add_argument("--box", required=True)
     lg = sp.add_parser("logs")
