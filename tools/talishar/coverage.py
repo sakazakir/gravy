@@ -175,12 +175,15 @@ def main():
     print(f"\n## 使用回数が {a.min} 未満のカード")
     print("  " + (", ".join(f"{p}({used[p]})" for p in few) if few else "なし"))
     # プロンプトの分岐: 同じ「判断点|効果の元|ヘルプ文」で答えが 1 種類しか出ていないもの（両方向が出ていない）
-    ans = collections.defaultdict(set)
-    for k in s["counters"].get("prompt_answer", {}):
+    # 効果の元（dq_card）は古い値が残ることがあるので、判断点|ヘルプ文 でまとめる
+    ans, cnt = collections.defaultdict(collections.Counter), collections.Counter()
+    for k, v in s["counters"].get("prompt_answer", {}).items():
         pk, a_ = k.rsplit(" -> ", 1)
-        ans[pk].add(a_)
-    one = [f"{pk} -> {next(iter(v))}（{s['counters']['prompt'][pk]}）" for pk, v in sorted(ans.items()) if len(v) == 1]
-    print("\n## 答えが 1 種類しか出ていないプロンプト（選択肢が 1 つしか無いものを含む）")
+        ph, _src, help_ = pk.split("|", 2)
+        ans[f"{ph}|{help_}"][a_] += v
+        cnt[f"{ph}|{help_}"] += v
+    one = [f"{pk} -> {next(iter(v))}（{cnt[pk]}）" for pk, v in sorted(ans.items()) if len(v) == 1]
+    print("\n## 答えが 1 種類しか出ていないプロンプト（判断点|ヘルプ文。選択肢が 1 つしか無いもの・必ず選ぶものを含む）")
     for l in one:
         print("  " + l)
 

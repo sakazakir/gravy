@@ -32,7 +32,10 @@ def meta():
 
 
 def pool_ids(which="all"):
-    """which: v1（pool.txt）、v11（pool_v11.txt）、all（両方）。"""
+    """which: v1（pool.txt）、v11（pool_v11.txt）、all（両方）、またはカード ID のカンマ区切り（プールの中のものだけ）。"""
+    if "," in which or (which not in ("v1", "v11", "all")):
+        allp = pool_ids("all")
+        return [c for c in which.split(",") if c in allp]
     if which == "v1":
         return read_pool("pool.txt")
     if which == "v11":

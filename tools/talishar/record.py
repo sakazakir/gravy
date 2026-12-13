@@ -220,7 +220,8 @@ def main():
     ap.add_argument("--decks", nargs="+", help="デッキのディレクトリか複数のファイル。局ごと・席ごとに seed で選ぶ（--deck より優先）")
     ap.add_argument("--swap", type=int, default=None, metavar="K",
                     help="入れ替えデッキ: 選んだリストから 0〜K 枚をプールの他のカードに入れ替え、装備も部位ごとに無作為に選ぶ")
-    ap.add_argument("--swap-from", default="all", choices=["all", "v1", "v11"], help="入れ替えで足すカードの出どころ")
+    ap.add_argument("--swap-from", default="all",
+                    help="入れ替えで足すカードの出どころ: all / v1 / v11 / カード ID のカンマ区切り（少ない分岐を狙う記録用）")
     ap.add_argument("--games", type=int, default=8)
     ap.add_argument("--seed0", type=int, default=100)
     ap.add_argument("--out", default=os.path.join(ROOT, "traces"))
