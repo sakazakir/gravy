@@ -281,6 +281,7 @@ mod py {
             A_TARGET => "target",
             A_BUTTON => "button",
             A_ORDER => "order",
+            A_EFFECT => "effect",
             _ => "?",
         };
         format!("{kind}:{}", a.arg())

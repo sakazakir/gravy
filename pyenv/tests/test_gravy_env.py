@@ -32,7 +32,7 @@ def same(x, y):
 
 
 def test_dims_and_layout():
-    assert E.N_ACTIONS == 496
+    assert E.N_ACTIONS == 528  # engine/src/types.rs の N_ACTIONS（A_EFFECT を足した後）
     lay = g.gravy_obs_layout()
     assert sum(n for _, n, _ in lay) == E.OBS_DIM
     assert sum(n for _, n, _ in g.gravy_critic_layout()) == E.COBS_DIM
