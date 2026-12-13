@@ -3,6 +3,8 @@
     python3 -m train.bench env                     # 配管: n × スレッド数 の 手/秒
     python3 -m train.bench mlp --widths 256 512    # MLP の大きさごとの 推論・更新の サンプル/秒（観測 600・行動 400 を想定）
     python3 -m train.bench train --iters 6         # 学習全体（おもちゃ）の 手/秒 と内訳
+    python3 -m train.bench mlp --heads linear shared --table gravy            # 方策の頭（今の gravy の行動表）
+    python3 -m train.bench mlp --heads linear shared --table synth --cards 128 # カード ID 上限 128 の仮の行動表（数千の行動）
 
 GPU の見込みは FLOPs からの概算（推測）。GPU は使わない。
 """
@@ -53,19 +55,44 @@ def bench_env(kinds, ns, threads, steps):
     return rows
 
 
+def synth_table(n_cards: int):
+    """カード ID の上限 n_cards の仮の行動表（gravy の種類の並び: パス、手札、装備 8、アイテム、Ally 16、墓地、アーセナル、
+    アーセナルへ、デッキの下へ、はい、いいえ、選択（8 ゾーン）、攻撃対象 16、ボタン 4、並び 32、効果 32）。"""
+    rows = [(0, -1, -1)]
+    rows += [(1, -1, c) for c in range(n_cards)]
+    rows += [(2, -1, -1)] * 8
+    rows += [(3, -1, c) for c in range(n_cards)]
+    rows += [(4, -1, -1)] * 16
+    rows += [(5, -1, c) for c in range(n_cards)]
+    rows += [(6, -1, -1)]
+    rows += [(7, -1, c) for c in range(n_cards)]
+    rows += [(8, -1, c) for c in range(n_cards)]
+    rows += [(9, -1, -1), (10, -1, -1)]
+    rows += [(11, z, c) for z in range(8) for c in range(n_cards)]
+    rows += [(12, -1, -1)] * 16 + [(13, -1, -1)] * 4 + [(14, -1, -1)] * 32 + [(15, -1, -1)] * 32
+    return np.array(rows, np.int32)
+
+
 def mlp_flops(net: PolicyValue):
-    """1 サンプルの前向きの FLOPs（行列積だけ。2×重みの数）。方策と価値の別。"""
-    pi = sum(2 * m.in_features * m.out_features for m in net.pi if isinstance(m, torch.nn.Linear))
+    """1 サンプルの前向きの FLOPs（行列積だけ。2×重みの数）。方策と価値の別。共有の頭は q・その他・q·e の積を足す。"""
+    pi = 0
+    for m in net.pi.modules():
+        if isinstance(m, torch.nn.Linear):
+            pi += 2 * m.in_features * m.out_features
+        elif m.__class__.__name__ == "SharedCardHead":
+            pi += 2 * m.n_types * m.n_cards * m.card_dim
     v = sum(2 * m.in_features * m.out_features for m in net.v if isinstance(m, torch.nn.Linear))
     return pi, v
 
 
-def bench_mlp(widths, depths, obs_dim, cobs_dim, n_actions, batch, upd_samples, minibatch, amp, reps):
+def bench_mlp(widths, depths, obs_dim, cobs_dim, n_actions, batch, upd_samples, minibatch, amp, reps, heads=("linear",),
+              table=None, card_dim=32):
     rows = []
-    for w in widths:
-        for d in depths:
+    for w, d, head in [(w, d, h) for w in widths for d in depths for h in heads]:
+        if True:
             torch.manual_seed(0)
-            net = PolicyValue(obs_dim, cobs_dim, n_actions, width=w, depth=d)
+            net = PolicyValue(obs_dim, cobs_dim, n_actions, width=w, depth=d, head=head,
+                              action_table=table.tolist() if table is not None else None, card_dim=card_dim)
             ag = Agent(net, "cpu", amp=amp)
             n_par = sum(p.numel() for p in net.parameters())
             obs = torch.randint(0, 5, (batch, obs_dim), dtype=torch.uint8)
@@ -118,11 +145,11 @@ def bench_mlp(widths, depths, obs_dim, cobs_dim, n_actions, batch, upd_samples, 
             # 推論 = 方策の前向き、更新 = (方策＋価値) × 3（前向き＋後ろ向き 2 倍）
             gpu_inf = GPU_PEAK_FLOPS * GPU_EFF / fpi
             gpu_upd = GPU_PEAK_FLOPS * GPU_EFF / (3 * (fpi + fv))
-            r = dict(width=w, depth=d, params=n_par, infer_per_s=inf_rate, value_per_s=val_rate, update_per_s=upd_rate,
+            r = dict(width=w, depth=d, head=head, n_actions=n_actions, params=n_par, infer_per_s=inf_rate, value_per_s=val_rate, update_per_s=upd_rate,
                      flops_pi=fpi, flops_v=fv, gpu_infer_est=gpu_inf, gpu_update_est=gpu_upd,
                      cpu_threads=torch.get_num_threads(), amp=amp)
             rows.append(r)
-            print(f"幅 {w:5d} 深さ {d}  params {n_par / 1e6:5.2f}M  推論 {inf_rate / 1e3:8.1f}k/s  価値 {val_rate / 1e3:8.1f}k/s  "
+            print(f"{head:6s} 行動 {n_actions} 幅 {w:5d} 深さ {d}  params {n_par / 1e6:5.2f}M  推論 {inf_rate / 1e3:8.1f}k/s  価値 {val_rate / 1e3:8.1f}k/s  "
                   f"更新(1エポック) {upd_rate / 1e3:7.1f}k/s   | GPU 見込み(推測) 推論 {gpu_inf / 1e6:6.1f}M/s 更新 {gpu_upd / 1e6:6.2f}M/s",
                   flush=True)
     return rows
@@ -169,6 +196,11 @@ def main(argv=None):
     m.add_argument("--minibatch", type=int, default=8192)
     m.add_argument("--reps", type=int, default=3)
     m.add_argument("--amp", action="store_true")
+    m.add_argument("--heads", nargs="+", default=["linear"], choices=["linear", "shared"])
+    m.add_argument("--table", default=None, choices=[None, "gravy", "synth"],
+                   help="行動表（shared に要る）: gravy = 今のエンジン（観測・行動の次元も gravy にする）、synth = --cards の仮の表")
+    m.add_argument("--cards", type=int, default=128)
+    m.add_argument("--card-dim", type=int, default=32)
     t = sub.add_parser("train")
     t.add_argument("--env", default="toy")
     t.add_argument("--envs", type=int, default=4096)
@@ -188,7 +220,18 @@ def main(argv=None):
     if a.cmd == "env":
         rows = bench_env(a.kinds, a.ns, a.threads, a.steps)
     elif a.cmd == "mlp":
-        rows = bench_mlp(a.widths, a.depths, a.obs, a.cobs, a.actions, a.batch, a.update_samples, a.minibatch, a.amp, a.reps)
+        table = None
+        obs, cobs, acts = a.obs, a.cobs, a.actions
+        if a.table == "gravy":
+            from .envs import action_table, dims
+
+            table = action_table("gravy")
+            obs, cobs, acts = dims("gravy")
+        elif a.table == "synth":
+            table = synth_table(a.cards)
+            acts = len(table)
+        rows = bench_mlp(a.widths, a.depths, obs, cobs, acts, a.batch, a.update_samples, a.minibatch, a.amp, a.reps,
+                         a.heads, table, a.card_dim)
     else:
         rows = bench_train(a.env, a.envs, a.threads, a.steps, a.iters, a.width, a.depth, a.minibatch, a.epochs, a.amp)
     if a.json:

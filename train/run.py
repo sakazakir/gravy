@@ -21,7 +21,7 @@ import warnings
 import numpy as np
 import torch
 
-from .envs import dims, make_env, obs_scale_vector
+from .envs import action_table, dims, make_env, obs_scale_vector
 from .evaluate import RANDOM, play_match
 from .league import League
 from .model import Agent, net_from_config
@@ -55,6 +55,9 @@ def build_parser():
     ap.add_argument("--v-width", type=int, default=None)
     ap.add_argument("--v-depth", type=int, default=None)
     ap.add_argument("--obs-scale", type=float, default=0.125, help="観測の係数（区間の表が無い環境だけ。gravy は 1/最大値の目安）")
+    ap.add_argument("--head", choices=["linear", "shared"], default="linear",
+                    help="方策の頭: linear（Linear(width, N_ACTIONS)）か shared（種類ごとのベクトル · カードの埋め込み）")
+    ap.add_argument("--card-dim", type=int, default=32, help="--head shared のカードの埋め込みの次元")
     ap.add_argument("--amp", action="store_true")
     ap.add_argument("--compile", action="store_true")
     # PPO
@@ -182,7 +185,8 @@ def train(args) -> dict:
     obs_dim, cobs_dim, n_actions = dims(args.env)
     net_config = dict(obs_dim=obs_dim, cobs_dim=cobs_dim, n_actions=n_actions, width=args.width, depth=args.depth,
                       v_width=args.v_width, v_depth=args.v_depth, obs_scale=args.obs_scale,
-                      scale=obs_scale_vector(args.env), obs_version=obs_version(args.env))
+                      scale=obs_scale_vector(args.env), obs_version=obs_version(args.env), head=args.head,
+                      action_table=action_table(args.env).tolist() if args.head == "shared" else None, card_dim=args.card_dim)
     if ck:
         if ck["net_config"].get("obs_version") != net_config["obs_version"] or ck["net_config"]["obs_dim"] != obs_dim:
             raise ValueError(f"観測の版が違う: チェックポイント {ck['net_config'].get('obs_version')} / 今 {net_config['obs_version']}")
