@@ -28,7 +28,7 @@ import numpy as np
 import torch
 
 from . import decks as D
-from .envs import _import_gravy_py, action_table, make_env
+from .envs import _import_gravy_py, action_table, add_cap_args, cap_env_kwargs, cap_spec, make_env
 from .evaluate import RANDOM, load_agent
 from .ppo import EnvViews
 
@@ -54,7 +54,7 @@ def collect(pols, deck0: dict, deck1: dict, n_envs=256, games_per_env=2, seed=0,
     """pols = [席 0 の方策, 席 1 の方策]（Agent か "random"）。各局で最初の games_per_env 局を数える。"""
     g = _import_gravy_py()
     db = D.CardDB.load()
-    env = make_env("gravy", n_envs, threads, seed, max_decisions=max_decisions)
+    env = make_env("gravy", n_envs, threads, seed, **cap_env_kwargs(max_decisions))  # max_decisions は数か cap_spec の dict
     env.set_deck_pool(0, [D.dumps(deck0)])
     env.set_deck_pool(1, [D.dumps(deck1)])
     env.set_first_mode("alternate")
@@ -260,6 +260,7 @@ def main(argv=None):
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--torch-threads", type=int, default=2)
     ap.add_argument("--max-decisions", type=int, default=None)
+    add_cap_args(ap)
     ap.add_argument("--greedy", action="store_true")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
@@ -269,7 +270,9 @@ def main(argv=None):
     pb = pa if bb == a.a else (RANDOM if bb == RANDOM else load_agent(bb))
     deck0 = D.load(a.deck)
     deck1 = D.load(a.opp) if a.opp else deck0
-    col = collect([pa, pb], deck0, deck1, a.envs, a.games_per_env, a.seed, a.threads, a.max_decisions, a.greedy)
+    ck_args = {} if a.a == RANDOM else torch.load(a.a, map_location="cpu", weights_only=False).get("args", {})
+    cap = cap_spec(ck_args, a.max_decisions, a.max_rounds, a.cap_win)  # 既定はチェックポイントの学習と同じ取り決め
+    col = collect([pa, pb], deck0, deck1, a.envs, a.games_per_env, a.seed, a.threads, cap, a.greedy)
     sm = summarize(col)
     md = to_markdown(sm, f"プレイの統計（{os.path.basename(a.a)} vs {os.path.basename(bb)}）")
     if a.out:

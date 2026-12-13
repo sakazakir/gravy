@@ -35,6 +35,7 @@ import torch
 
 from . import decks as D
 from .deck_eval import RANDOM, _ckpt_args, evaluate, load_decks, to_markdown
+from .envs import add_cap_args, cap_spec
 from .evaluate import load_agent
 
 
@@ -99,6 +100,7 @@ def search(policy, base: dict, opps: list[dict], candidates: list[str], db: D.Ca
     base = D.normalize(base)
     base["name"] = "base"
     res = {"seed": seed, "n_cands": n_cands, "kmax": kmax, "games": [games1, games2, games3], "ridge": lam}
+    res["cap"] = max_decisions if isinstance(max_decisions, dict) else {"max_decisions": max_decisions}  # 打ち切りの取り決め
     # 第 1 段
     t0 = time.perf_counter()
     cands = [base] + D.sample_neighbors(base, n_cands, kmax, candidates, rng, db)
@@ -193,6 +195,7 @@ def main(argv=None):
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--torch-threads", type=int, default=2)
     ap.add_argument("--max-decisions", type=int, default=None)
+    add_cap_args(ap)
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     torch.set_num_threads(a.torch_threads)
@@ -214,7 +217,8 @@ def main(argv=None):
     if copps:
         check_opps(copps, db, "第 3 段の相手のリスト")
     pol = RANDOM if a.policy == RANDOM else load_agent(a.policy)
-    maxd = a.max_decisions or _ckpt_args(a.policy).get("max_decisions")
+    # 打ち切りの取り決めはチェックポイントの学習と同じ（引数で明示した分だけ変える）
+    maxd = cap_spec(_ckpt_args(a.policy), a.max_decisions, a.max_rounds, a.cap_win)
     log = lambda s: print(s, file=sys.stderr, flush=True)  # noqa: E731
     res = search(pol, base, opps, db.main_pool(a.pool), db, a.n_cands, a.kmax, a.games1, a.top, a.games2, a.games3, a.seed,
                  a.threads, maxd, a.ridge, a.rank_by, copps, a.out, log, ow, cw)

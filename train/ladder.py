@@ -170,10 +170,18 @@ def tag(path: str) -> str:
     return f"it{int(m.group(1)):06d}" if m else os.path.splitext(os.path.basename(path))[0]
 
 
+_ITER_CACHE: dict = {}
+
+
 def ckpt_iter(path: str) -> int | None:
+    """チェックポイントの反復の番号。重いファイルを辺ごとに読み直さないよう、(パス, 更新時刻, 大きさ) で覚える。"""
     if path == RANDOM:
         return None
-    return int(torch.load(path, map_location="cpu", weights_only=False).get("iter", -1))
+    st = os.stat(path)
+    key = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
+    if key not in _ITER_CACHE:
+        _ITER_CACHE[key] = int(torch.load(path, map_location="cpu", weights_only=False).get("iter", -1))
+    return _ITER_CACHE[key]
 
 
 def edge_seed(a_iter, b_iter, rep: int = 0) -> int:
@@ -208,8 +216,13 @@ def norm_cap(cap: dict | None, max_decisions: int | None = None) -> dict:
 
 
 def cap_tag(cap: dict | None) -> str:
+    """結果のファイル名に付ける取り決めの印。判断の数の上限は、既定（ラウンドの上限つきなら 6000、無ければ env の既定）と違うときだけ付ける。"""
     c = norm_cap(cap)
-    return (f"_R{c['max_rounds']}" if c["max_rounds"] else "") + ("L" if c["life_win"] else "")
+    t = (f"_R{c['max_rounds']}" if c["max_rounds"] else "") + ("L" if c["life_win"] else "")
+    d = c["max_decisions"]
+    if d and not (c["max_rounds"] and int(d) == DEFAULT_CAP["max_decisions"]):
+        t += f"_D{int(d)}"
+    return t
 
 
 def match_path(out: str, a: str, b: str, split: str, rep: int = 0, greedy: bool = False, cap: dict | None = None) -> str:

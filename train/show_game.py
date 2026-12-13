@@ -20,7 +20,7 @@ import sys
 import numpy as np
 import torch
 
-from .envs import add_cap_args, cap_kwargs, make_env
+from .envs import add_cap_args, cap_spec, make_env
 from .evaluate import RANDOM, load_agent
 from .ppo import EnvViews
 
@@ -191,7 +191,7 @@ def main(argv=None):
     ap.add_argument("--no-summary", action="store_true")
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
-    pols, decks, maxd = [], args.decks, args.max_decisions
+    pols, decks, ck_first = [], args.decks, None
     for p in (args.a, args.b or args.a):
         if p == RANDOM:
             pols.append(RANDOM)
@@ -199,11 +199,12 @@ def main(argv=None):
             pols.append(load_agent(p))
             ck = torch.load(p, map_location="cpu", weights_only=False)["args"]
             decks = decks or ck.get("decks")
-            maxd = maxd or ck.get("max_decisions")
+            ck_first = ck_first or ck
     f = open(args.out, "w") if args.out else sys.stdout
-    ck_ = cap_kwargs(args)
-    r = show_game(pols, "gravy", args.seed, args.greedy, decks, maxd, f, top=args.top, summary=not args.no_summary,
-                  max_rounds=ck_["max_rounds"], life_win=ck_["life_win"])
+    # 打ち切りの取り決めは最初のチェックポイントの学習と同じ（引数で明示した分だけ変える）
+    cap = cap_spec(ck_first, args.max_decisions, args.max_rounds, args.cap_win)
+    r = show_game(pols, "gravy", args.seed, args.greedy, decks, cap["max_decisions"], f, top=args.top, summary=not args.no_summary,
+                  max_rounds=cap["max_rounds"], life_win=cap["life_win"])
     if args.out:
         f.close()
         print(r)

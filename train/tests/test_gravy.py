@@ -122,3 +122,34 @@ def test_action_cards_match_describe():
                 checked += 1
         env.step(a)
     assert checked > 200
+
+
+def test_cap_spec_defaults_to_checkpoint_rule():
+    # 評価・探索・表示の打ち切りの取り決めは、チェックポイントの学習の取り決めが既定で、引数で明示した分だけ変わる
+    from train.envs import cap_env_kwargs, cap_spec
+
+    ck = dict(max_decisions=6000, max_rounds=50, cap_win="life")
+    assert cap_spec(ck) == dict(max_decisions=6000, max_rounds=50, life_win=True)
+    assert cap_spec(ck, max_rounds=30) == dict(max_decisions=6000, max_rounds=30, life_win=True)
+    assert cap_spec(ck, cap_win="draw")["life_win"] is False
+    assert cap_spec({"max_decisions": 2000}) == dict(max_decisions=2000, max_rounds=0, life_win=False)  # 古いチェックポイント
+    assert cap_spec(None) == dict(max_decisions=None, max_rounds=0, life_win=False)
+    assert cap_env_kwargs(None) == {} and cap_env_kwargs(2000) == dict(max_decisions=2000)
+    assert cap_env_kwargs(cap_spec(ck)) == dict(max_decisions=6000, max_rounds=50, life_win=True)
+    # 評価の env にそのまま渡せて、ラウンドの上限が効く
+    import numpy as np
+    import torch
+
+    from train.envs import make_env
+    from train.ppo import EnvViews
+
+    env = make_env("gravy", 64, 2, 3, **cap_env_kwargs(cap_spec(dict(max_decisions=6000, max_rounds=2, cap_win="life"))))
+    env.reset()
+    v = EnvViews(env)
+    gen = torch.Generator().manual_seed(0)
+    acts = np.zeros(64, np.int64)
+    for _ in range(300):
+        acts[:] = torch.multinomial(v.mask.float(), 1, generator=gen)[:, 0].numpy()
+        env.step(acts)
+    assert int(env.truncated_counts().sum()) > 0
+    assert env.last_turns()[env.episode_counts() > 0].max() <= 2

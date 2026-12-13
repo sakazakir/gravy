@@ -32,7 +32,7 @@ import numpy as np
 import torch
 
 from . import decks as D
-from .envs import make_env
+from .envs import add_cap_args, cap_env_kwargs, cap_spec, make_env
 from .evaluate import RANDOM, load_agent, wilson
 from .ppo import EnvViews
 
@@ -56,7 +56,7 @@ def play_decks(policy, cands: list[dict], opps: list[dict], games: int = 16, gam
     n = C * O * R
     i = np.arange(n)
     c_of, o_of, r_of = i // (O * R), (i // R) % O, i % R
-    env = make_env("gravy", n, threads, seed, max_decisions=max_decisions)
+    env = make_env("gravy", n, threads, seed, **cap_env_kwargs(max_decisions))  # max_decisions は数か cap_spec の dict
     env.set_deck_pool(0, [D.dumps(x) for x in cands])
     env.set_deck_pool(1, [D.dumps(x) for x in opps])
     env.set_deck_assign(0, c_of.astype(np.int32))
@@ -320,6 +320,7 @@ def main(argv=None):
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--torch-threads", type=int, default=2)
     ap.add_argument("--max-decisions", type=int, default=None)
+    add_cap_args(ap)
     ap.add_argument("--greedy", action="store_true")
     ap.add_argument("--out", default=None, help="出力の接頭辞（.json と .md）。無ければ Markdown を標準出力へ")
     a = ap.parse_args(argv)
@@ -341,12 +342,14 @@ def main(argv=None):
         D.check(x, db)
     check_opps(opps, db)
     pol = RANDOM if a.policy == RANDOM else load_agent(a.policy)
-    maxd = a.max_decisions or _ckpt_args(a.policy).get("max_decisions")
+    # 打ち切りの取り決めはチェックポイントの学習と同じ（引数で明示した分だけ変える）
+    maxd = cap_spec(_ckpt_args(a.policy), a.max_decisions, a.max_rounds, a.cap_win)
     sm = evaluate(pol, cands, opps, a.games, a.seed, a.threads, maxd, a.ref if a.pairs else None, a.games_per_env, a.greedy,
                   opp_w)
     if a.opps_meta:
         sm["opps_meta"], sm["opps_split"] = a.opps_meta, a.opps_split
     sm["policy"] = a.policy
+    sm["cap"] = maxd
     md = to_markdown(sm, f"デッキ評価（{os.path.basename(a.policy)}、seed {a.seed}）")
     if a.out:
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)

@@ -111,7 +111,10 @@ def test_cap_rule_is_passed_and_kept_apart(tmp_path):
     assert r_life["turns"].max() <= 3 and r_life["trunc"].sum() >= 10
     assert (r_draw["result"][r_draw["trunc"] > 0] == 0).all()
     assert (r_life["result"] != 0).sum() > (r_draw["result"] != 0).sum()
-    assert ladder.cap_tag(None) == "" and ladder.cap_tag(cap) == "_R3L" and ladder.cap_tag(ladder.DEFAULT_CAP) == "_R50L"
+    # 判断の数の上限は、既定（ラウンドの上限つきで 6000）と違うときだけ名前に入る（上限の違う結果を同じファイルとして読み直さない）
+    assert ladder.cap_tag(None) == "" and ladder.cap_tag(cap) == "_R3L_D100000" and ladder.cap_tag(ladder.DEFAULT_CAP) == "_R50L"
+    assert ladder.cap_tag(dict(cap, max_decisions=ladder.DEFAULT_CAP["max_decisions"])) == "_R3L"
+    assert ladder.cap_tag(ladder.norm_cap(None, 2000)) == "_D2000"
     assert ladder.match_path("d", "a.pt", "b.pt", "holdout", 0, False, cap) != ladder.match_path("d", "a.pt", "b.pt", "holdout")
     # load_matches は取り決めで選り分ける
     import json

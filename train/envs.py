@@ -63,6 +63,26 @@ def cap_kwargs(args) -> dict:
                 life_win=(getattr(args, "cap_win", None) or "draw") == "life")
 
 
+def cap_spec(ck_args: dict | None = None, max_decisions=None, max_rounds=None, cap_win=None) -> dict:
+    """評価・探索・表示で使う打ち切りの取り決め {max_decisions, max_rounds, life_win}。
+    チェックポイントの学習の取り決め（args）を既定にして、引数で明示した分（None でない）で上書きする。
+    学習と違う取り決めで評価すると、学習した方策の前提（上限で誰が勝つか）とずれるので、既定を学習に合わせる。"""
+    a = ck_args or {}
+    md = max_decisions if max_decisions is not None else a.get("max_decisions")
+    mr = max_rounds if max_rounds is not None else a.get("max_rounds")
+    cw = cap_win if cap_win is not None else a.get("cap_win")
+    return dict(max_decisions=int(md) if md else None, max_rounds=int(mr or 0), life_win=(cw or "draw") == "life")
+
+
+def cap_env_kwargs(spec) -> dict:
+    """make_env に渡す打ち切りの引数。spec は None・判断の数の上限（int）・cap_spec の dict のどれか。"""
+    if spec is None:
+        return {}
+    if isinstance(spec, dict):
+        return dict(max_decisions=spec.get("max_decisions"), max_rounds=int(spec.get("max_rounds") or 0), life_win=bool(spec.get("life_win")))
+    return dict(max_decisions=int(spec))
+
+
 def add_cap_args(ap):
     """打ち切りの取り決めの引数（学習・評価・表示で同じ名前）。"""
     ap.add_argument("--max-rounds", type=int, default=None,

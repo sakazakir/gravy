@@ -221,6 +221,8 @@ def train(args) -> dict:
         for k, v in ck["args"].items():
             if k in keep_now or not hasattr(args, k) or (k in explicit and getattr(args, k) is not None):
                 continue
+            if k == "ckpt_no_league" and getattr(args, k):
+                continue  # 保存のしかたの設定: 再開時に付けたらそれを使う（付けなければチェックポイントの値を引き継ぐ）
             setattr(args, k, v)
 
     torch.manual_seed(args.seed)
@@ -239,7 +241,9 @@ def train(args) -> dict:
     agent = Agent(net, dev, amp=args.amp, compile=args.compile)
     cfg = ppo_config(args)
     opt = make_optimizer(agent, cfg)
-    env = make_env(args.env, args.envs, args.threads, args.seed, args.decks, **cap_kwargs(args))
+    # --fresh-env で全局を最初から始めるときは、局の種に開始の反復を混ぜる（反復 1 と同じ配牌の列を繰り返さない）
+    env_seed = args.seed + (int(ck.get("iter", 0)) if (ck and args.fresh_env) else 0)
+    env = make_env(args.env, args.envs, args.threads, env_seed, args.decks, **cap_kwargs(args))
     dist = None
     if ck is not None and ck.get("deck_dist") is not None:
         from .deck_dist import DeckDistribution

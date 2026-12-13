@@ -120,6 +120,8 @@ else
   if [ ! -d "$SRC/.git" ]; then step clone "$RETRY" git clone -q --filter=blob:none --no-checkout "https://github.com/$REPO.git" "$SRC"; fi
   cd "$SRC"
   step checkout bash -c "git checkout -q '$COMMIT' 2>/dev/null || { git fetch -q origin '$COMMIT' && git checkout -q '$COMMIT'; }"
+  # 鍵は取り終えたら台の設定から消す（~/.gitconfig に残さない）
+  git config --global --unset-all "http.https://github.com/.extraheader" 2>/dev/null || true
 fi
 st "setup" "pip_deps"
 step pip_deps "$RETRY" pip install -q --no-cache-dir "numpy>=2.0" "pytest>=8.0" ${PIP_EXTRA:-}
