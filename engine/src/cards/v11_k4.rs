@@ -57,6 +57,31 @@ pub fn effect_card(id: u8) -> u8 {
     }
 }
 
+/// 照合用の効果の鍵（snapshot.rs）: `名前/プレイヤー`。回数を持つ効果（Give No Quarter）だけ `/残り回数` を足して比べる
+/// （Talishar の currentTurnEffects の 4 番目。他の効果は回数 1 で比べない）。
+pub fn effect_key(name: &str, player: u8, id: u8, uid: u16) -> String {
+    if id == E_GNQ {
+        format!("{name}/{player}/{uid}")
+    } else {
+        format!("{name}/{player}")
+    }
+}
+
+/// Talishar の `x.effects` の 1 項目（[名前, プレイヤー, uid, 回数]）から同じ鍵を作る。
+pub fn talishar_effect_key(e: &serde_json::Value) -> String {
+    let name = e[0].as_str().unwrap_or("");
+    let pl = e[1].as_str().unwrap_or("");
+    if name == "give_no_quarter_blue" {
+        let n = match &e[3] {
+            serde_json::Value::String(s) => s.clone(),
+            v => v.to_string(),
+        };
+        format!("{name}/{pl}/{n}")
+    } else {
+        format!("{name}/{pl}")
+    }
+}
+
 // ======================= 開始時 =======================
 /// Crown of Dominion: ゲーム開始時に Gold 1 枚（StartEffects.php:153-161。PUTPLAY の mainPhase = False なので
 /// CS_NumGoldCreated は増えない）。runner の開始局面にもある（仕様書 b の t10・t12）。
