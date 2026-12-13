@@ -343,12 +343,22 @@ def stats_from_trace(path):
 _POLICY = None
 
 
+def decks_for(cfg, seed):
+    """その局の (p1, p2) のデッキ JSON。--decks-dir なら、フォルダのリストから seed で決まる 2 つ（同じ seed は同じ組）。"""
+    files = cfg.get("deck_files")
+    if files:
+        r = random.Random(seed * 1000003 + 17)
+        return r.choice(files), r.choice(files)
+    return cfg["deck"], cfg["deck2"] or cfg["deck"]
+
+
 def _worker(args):
     global _POLICY
     seed, a = args
     if _POLICY is None:
         _POLICY = Policy(a["ckpt"], a["temp"], a["greedy"], a["epsilon"], threads=a["threads"])
-    sc = scenario(a["deck"], a["deck2"] or a["deck"], seed)
+    d1, d2 = decks_for(a, seed)
+    sc = scenario(d1, d2, seed)
     try:
         r = play_game(seed, sc, _POLICY, a["talishar"], a["engine"], a["max_steps"])
     except Exception as e:  # プロセスの異常終了など。局ごとに残して先へ進む
@@ -476,6 +486,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt")
     ap.add_argument("--decks", default=DEFAULT_DECK, help="デッキ JSON。2 つならカンマ区切りで p1,p2")
+    ap.add_argument("--decks-dir", default=None,
+                    help="デッキ JSON のフォルダ（例 data/decks/mirror_1207）。局ごとに seed で決まる 2 つのリストを p1・p2 に使う（--decks の代わり）")
     ap.add_argument("--games", type=int, default=96)
     ap.add_argument("--seed0", type=int, default=7000)
     ap.add_argument("--jobs", type=int, default=2)
@@ -514,6 +526,11 @@ def main(argv=None):
     cfg = {"ckpt": os.path.abspath(a.ckpt), "deck": decks[0], "deck2": decks[1] if len(decks) > 1 else None,
            "talishar": a.talishar, "engine": a.engine, "max_steps": a.max_steps, "temp": a.temp, "greedy": a.greedy,
            "epsilon": a.epsilon, "threads": a.threads, "out": a.out, "branches": a.branches, "commit": talishar_commit(a.talishar)}
+    if a.decks_dir:
+        cfg["deck_files"] = sorted(glob.glob(os.path.join(a.decks_dir, "*.json")))
+        if not cfg["deck_files"]:
+            raise SystemExit(f"{a.decks_dir} にデッキ JSON が無い")
+        cfg["deck"], cfg["deck2"] = decks_for(cfg, a.seed0)
     # 先に版を確かめる（全局が同じ理由で落ちないように）
     pol = Policy(cfg["ckpt"], a.temp, a.greedy, a.epsilon, threads=a.threads)
     sc0 = scenario(cfg["deck"], cfg["deck2"] or cfg["deck"], a.seed0)

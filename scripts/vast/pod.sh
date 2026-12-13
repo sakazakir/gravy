@@ -82,6 +82,9 @@ step() {   # step 名前 コマンド…: 残り時間で timeout をかけ、�
 RETRY="$W/retry.sh"
 printf '%s\n' '#!/bin/bash' 'for i in 1 2 3; do "$@" && exit 0; sleep 5; done; exit 1' > "$RETRY"; chmod +x "$RETRY"
 if [ "${GV_TEST_SKIP_SETUP:-}" != 1 ]; then
+# IPv6 が通じないホストでは pip（PyPI）・HF・rustup の接続が止まるので、名前解決で IPv4 を優先する（scripts/tbox.py と同じ。
+# 12-14 の予行では pip に 59 秒かかり、rustup が 10 分以上止まって準備の締め切りで消えた）
+echo "precedence ::ffff:0:0/96 100" >> /etc/gai.conf 2>/dev/null || true
 st "setup" "pip"
 step pip_hf "$RETRY" pip install -q --no-cache-dir huggingface_hub
 if [ -n "${HF_TOKEN:-}" ] && { [ -n "${OUT_REPO:-}" ] || [ -n "${CKPT_REPO:-}" ]; }; then

@@ -1515,6 +1515,12 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         OP_C_CALL_DO => {
             if let Lr::Mz(Z_MYDECK, i) = last {
                 if (i as usize) < g.p[pl].deck.len() {
+                    // 既知情報: 名前で探して取り、すぐ切り混ぜる。相手に分かるのは取ったカードの名前だけで、同じ名前のどの 1 枚
+                    // （位置を知られていた方か、そうでない方か）を取ったかは分からない。先に上・下の既知の区間を
+                    // 「デッキのどこかにある」へ崩してから取る（取った名前の既知を 1 つ減らす）。崩さずに取ると、エンジンが
+                    // たまたま取った位置（同じ名前の先頭）が既知の区間かどうかで結果が変わり、隠れた並びが相手の観測に漏れる
+                    // （tests/know_leak.rs の無作為の対局で見つけた）
+                    g.kn_shuffle(p);
                     let c = g.p[pl].deck.remove(i as usize);
                     g.kn_deck_removed(p, i as usize, c, false);
                     g.add_graveyard(c, p, true);

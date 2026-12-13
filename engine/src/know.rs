@@ -42,6 +42,15 @@ pub struct Know {
     pub kdeck: Zone<16>,
     pub khand: Zone<8>,
     pub khid: Zone<16>,
+    /// 隠れたゾーン（手札・裏向きのアーセナル・デッキ）から公開されたカードの列のハッシュ（診断・テスト用。観測にも規則にも使わない）。
+    /// 2 つの局面でこれが同じなら、このプレイヤーの隠れたカードについて相手が見たものは同じ。1 手の中で公開されてすぐ
+    /// 隠れたゾーンへ戻ったカード（強制ピッチ → ターン終了でデッキの下 → ドロー）も、ここには残る（tests/know_leak.rs が使う）。
+    pub pub_hash: u32,
+}
+
+#[inline]
+fn mix(h: u32, c: u8, tag: u32) -> u32 {
+    (h ^ (c as u32 + 1).wrapping_mul(0x9E37_79B1) ^ tag).rotate_left(5).wrapping_mul(0x85EB_CA6B)
 }
 
 #[inline]
@@ -97,6 +106,9 @@ impl Game {
         }
         if i + (k.bot_pub as usize) >= len_before {
             k.bot_pub -= 1;
+        }
+        if !to_hand {
+            k.pub_hash = mix(k.pub_hash, c, 1);
         }
         if to_hand {
             if was_pub {
@@ -226,6 +238,7 @@ impl Game {
             if !k.is_pub_pos(j, len) {
                 // 位置の分からない既知のカードと同じ名前なら、それが見えたものとして重ねて数えない
                 let c = pl.deck.c[j];
+                k.pub_hash = mix(k.pub_hash, c, 2);
                 if !take(&mut k.kdeck, c) {
                     take(&mut k.khid, c);
                 }
@@ -264,6 +277,7 @@ impl Game {
     /// 手札か裏向きのアーセナルのカード c が公開された（プレイ・ピッチ・ブロック・捨てる・破壊）。
     pub fn kn_hand_public(&mut self, p: u8, c: u8) {
         let k = &mut self.p[p as usize].kn;
+        k.pub_hash = mix(k.pub_hash, c, 3);
         if !take(&mut k.khand, c) {
             take(&mut k.khid, c);
         }
