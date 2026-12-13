@@ -24,11 +24,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 from make_scenario import scenario  # noqa: E402
+import decks as decklib  # noqa: E402
 
 PRIORITY = {"M", "A", "D", "B", "P", "INSTANT", "ARS", "PDECK"}
 # 一覧に無いが Talishar が受け付ける入力のうち、仕様で数えないもの（docs/TALISHAR_PROTOCOL.md「数えない入力」）
 EXCLUDED_PASS_PROMPTS = {"YESNO", "DOCRANK", "BUTTONINPUT", "CHOOSEARCANE", "CHOOSENUMBER", "CHOOSETRIGGERS", "PDECK",
-                         "ORDERTRIGGERS"}
+                         "ORDERTRIGGERS", "OPT"}
 
 
 def talishar_commit(tal):
@@ -77,6 +78,9 @@ def choose(rng, phase, legal):
         return rng.choice(acts)
     if phase == "B":
         p_act = 0.35          # ブロックは時々（1 枚ずつ聞かれるので、続けて足す確率は下がっていく）
+        # v1.1 の装備でブロックできるときは多めに（部位ごとに候補が多く、1 局に 1〜2 回しか出ないので）。v1 のデッキの局は変わらない。
+        if any(legal[i]["n"].get("from") == "char" and legal[i]["n"].get("card") in V11 for i in acts):
+            p_act = 0.7
     elif phase in PRIORITY:
         p_act = 0.8
     else:
@@ -93,8 +97,17 @@ TYPE_WEIGHT = {"play": 3.0, "ally": 2.0, "item": 1.5, "block": 1.0, "ability": 1
 CARD_WEIGHT = {"compass_of_sunken_depths": 0.3, "gravy_bones_shipwrecked_looter": 0.4}
 
 
+# v1.1 で足したカード・装備（data/pool_v11.txt）は重くする（96 局で各カードが 30 回以上出るように）。v1 のプールだけの局の重みは変わらない。
+V11 = set(decklib.read_pool("pool_v11.txt")) - set(decklib.read_pool("pool.txt"))
+V11_WEIGHT = 2.0
+V11_EQUIP_BLOCK_WEIGHT = 6.0
+
+
 def weight(n):
-    return TYPE_WEIGHT.get(n["t"], 1.0) * CARD_WEIGHT.get(n.get("card"), 1.0)
+    w = TYPE_WEIGHT.get(n["t"], 1.0) * CARD_WEIGHT.get(n.get("card"), 1.0)
+    if n.get("card") in V11:
+        w *= V11_EQUIP_BLOCK_WEIGHT if (n["t"] == "block" and n.get("from") == "char") else V11_WEIGHT
+    return w
 
 
 def check_point(t, legal, cands, phase):
@@ -130,15 +143,28 @@ def check_point(t, legal, cands, phase):
 
 
 def play_game(args_tuple):
-    seed, deck, out, tal, max_moves, check_p = args_tuple
+    """1 局を記録する。args_tuple = (seed, deck, out, tal, max_moves, check_p[, spec])。
+    spec（省略可）: {"decks": [パス…], "swap_max": int か None, "swap_from": "all"/"v11"/"v1"}。
+    spec があれば局ごと・席ごとのデッキを seed から選ぶ（入力の選び方の乱数とは別の乱数。spec なしの局は以前と同じ）。"""
+    seed, deck, out, tal, max_moves, check_p = args_tuple[:6]
+    spec = args_tuple[6] if len(args_tuple) > 6 else None
     rng = random.Random(seed * 7919 + 1)
-    sc = scenario(deck, deck, seed)
+    deck_info = None
+    if spec:
+        drng = random.Random(seed * 104729 + 17)
+        d1, d2, deck_info = decklib.pick_decks(seed, drng, spec["decks"], spec.get("swap_max"), spec.get("swap_from", "all"))
+        sc = scenario(d1, d2, seed)
+    else:
+        sc = scenario(deck, deck, seed)
     t = Talishar(sc, tal)
     commit = talishar_commit(tal)
     path = os.path.join(out, f"g{seed}.jsonl")
     stats = {"seed": seed, "moves": 0, "winner": 0, "errors": [], "check_points": 0, "check_bad": 0, "excluded": 0}
     with open(path, "w") as f:
-        f.write(json.dumps({"v": 1, "talishar_commit": commit, "seed": seed, "scenario": sc}) + "\n")
+        head = {"v": 1, "talishar_commit": commit, "seed": seed, "scenario": sc}
+        if deck_info:
+            head["decks"] = deck_info   # どのリストから作ったか・入れ替えた札（エンジンは scenario だけを読む）
+        f.write(json.dumps(head) + "\n")
         k = 0
         while True:
             do_check = check_p > 0 and rng.random() < check_p
@@ -191,6 +217,11 @@ def play_game(args_tuple):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--deck", default=os.path.join(ROOT, "data/decks/gravy_best_1207.json"))
+    ap.add_argument("--decks", nargs="+", help="デッキのディレクトリか複数のファイル。局ごと・席ごとに seed で選ぶ（--deck より優先）")
+    ap.add_argument("--swap", type=int, default=None, metavar="K",
+                    help="入れ替えデッキ: 選んだリストから 0〜K 枚をプールの他のカードに入れ替え、装備も部位ごとに無作為に選ぶ")
+    ap.add_argument("--swap-from", default="all",
+                    help="入れ替えで足すカードの出どころ: all / v1 / v11 / カード ID のカンマ区切り（少ない分岐を狙う記録用）")
     ap.add_argument("--games", type=int, default=8)
     ap.add_argument("--seed0", type=int, default=100)
     ap.add_argument("--out", default=os.path.join(ROOT, "traces"))
@@ -200,7 +231,18 @@ def main():
     ap.add_argument("--check", type=float, default=0.0, help="列挙を検査する判断点の割合（0〜1）")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    jobs = [(s, a.deck, a.out, a.talishar, a.max_moves, a.check) for s in range(a.seed0, a.seed0 + a.games)]
+    spec = None
+    if a.decks or a.swap is not None:
+        paths = decklib.deck_paths(a.decks or [a.deck])
+        ok = []
+        for p_ in paths:
+            n = sum(json.load(open(p_))["deck"].values())
+            if a.swap is None and n > decklib.ENGINE_MAX_DECK:
+                print(f"skip {p_}: main {n} > {decklib.ENGINE_MAX_DECK}（エンジンの MAX_DECK）", file=sys.stderr)
+                continue
+            ok.append(p_)
+        spec = {"decks": ok, "swap_max": a.swap, "swap_from": a.swap_from}
+    jobs = [(s, a.deck, a.out, a.talishar, a.max_moves, a.check) + ((spec,) if spec else ()) for s in range(a.seed0, a.seed0 + a.games)]
     if a.jobs > 1:
         with ProcessPoolExecutor(a.jobs) as ex:
             results = list(ex.map(play_game, jobs))
