@@ -130,7 +130,8 @@ impl Game {
             return false;
         }
         let bottom = self.layers[self.n_layers as usize - 1].kind;
-        if bottom == LK_ENDPHASE || bottom == LK_STARTTURN {
+        // 一番下が ENDPHASE・STARTTURN・CLOSESTEP なら優先権を持たない（CardLogic.php:468-470）
+        if bottom == LK_ENDPHASE || bottom == LK_STARTTURN || bottom == LK_CLOSESTEP {
             return false;
         }
         true
@@ -667,7 +668,9 @@ impl Game {
         match l.kind {
             LK_CARD => {
                 // 層の解決で CS_AbilityIndex を層の値にする（CardLogic.php:623）
-                self.ab_idx[l.player as usize] = if cards::is_modal(l.card) { l.ability } else { AB_NONE };
+                // 層の値は RESUMEPLAY が積んだ $cachedAbilityIndex（NetworkingLibraries.php:2696,3169、CardLogic.php:719）。
+                // 能力を選ぶカードは選んだ能力、それ以外はプレイ元の添字
+                self.ab_idx[l.player as usize] = if cards::is_modal(l.card) && l.ability != AB_NONE { l.ability } else { play_index_ab(l.from, l.idx) };
                 self.layer_resolved = true;
                 self.play_card_effect(l);
             }
@@ -751,6 +754,8 @@ impl Game {
             if !cards::is_modal(card) && cards::is_attack_play(self, card, from, AT_UNSET) {
                 self.end_resolution_step();
             }
+            // 層を作る前に CS_AbilityIndex をプレイ元の添字にする（NetworkingLibraries.php:2776）。能力を選ぶカードは後で SETABILITY が上書きする
+            self.ab_idx[cur as usize] = play_index_ab(from, idx);
             let had = self.n_layers as usize;
             self.add_layer(Layer { kind: LK_CARD, player: cur, card, from, idx, ability: self.pend_ability, uid: 0, target: 0 });
             if had > 0 {
@@ -1510,3 +1515,21 @@ pub const AT_NONE: u8 = 0; // カードとしてのプレイ
 pub const AT_A: u8 = 1;
 pub const AT_AA: u8 = 2;
 pub const AT_I: u8 = 3;
+
+/// PlayCard に渡る $index を CS_AbilityIndex の値にする。手札は位置（HandPieces=1）、アーセナルは -1（NetworkingLibraries.php:102）、
+/// それ以外の領域は「スロット × ピース数」で、先頭のスロット以外は 1 にならない。GetResolvedAbilityType の読み方
+/// （CardDictionary.php:1710-1721）で効くのは 1（"Attack"）か否かだけなので、それ以外は 0 か 253 にまとめる。
+#[inline]
+pub fn play_index_ab(from: u8, idx: u8) -> u8 {
+    match from {
+        F_HAND => idx,
+        F_ARS => 254,
+        _ => {
+            if idx == 0 {
+                0
+            } else {
+                253
+            }
+        }
+    }
+}

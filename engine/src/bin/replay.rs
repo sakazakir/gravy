@@ -81,6 +81,13 @@ fn replay(path: &str, verbose: bool) -> (usize, String) {
         }
         let d = diff_state(&e, t);
         if !d.is_empty() {
+            if std::env::var("DUMP_DIFF").is_ok() {
+                // 診断用: 食い違った時点の engine の状態を出す
+                println!("  engine: {}", e);
+                g.legal(&mut l);
+                let ek: Vec<String> = l.as_slice().iter().map(|&a| g.normalize(a).to_string()).collect();
+                println!("  engine legal: {:?}", ek);
+            }
             return (matched, format!("状態 #{}: {}", row["k"], d[..d.len().min(3)].join(" | ")));
         }
         if row["input"].is_null() {

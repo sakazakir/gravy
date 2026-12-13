@@ -133,14 +133,8 @@ fn block_with_missing_target_closes_chain() {
     let (g0, g1) = (g.p[0].grave.len(), g.p[1].grave.len());
     g.apply(hand(SUNKEN_TREASURE_BLUE));
     g.macros();
-    // CLOSESTEP の層の上で優先権（防御側の Sawbones は Instant を使える）。パスで閉じる
-    assert!(g.layers().iter().any(|l| l.kind == LK_CLOSESTEP));
-    for _ in 0..10 {
-        if g.n_chain == 0 {
-            break;
-        }
-        act(&mut g, PASS);
-    }
+    // 一番下が CLOSESTEP の層は誰も優先権を持たずにすぐ解決する（CardLogic.php:468-470。trace g2036 #185）
+    assert!(!g.layers().iter().any(|l| l.kind == LK_CLOSESTEP));
     assert_eq!(g.n_chain, 0, "チェインが閉じていない");
     assert_eq!(g.p[1].grave.len(), g1 + 1);
     assert_eq!(g.p[0].grave.len(), g0 + 1, "手番側の墓地にも置かれる");
@@ -250,4 +244,63 @@ fn gravy_context_auto_chooses_same_cards() {
     pass_until(&mut g, PH_M, 0);
     assert_eq!(g.p[1].life, life - 1);
     assert!(!g.has_effect(E_SAWBONES, 1));
+}
+
+/// PlayCard の 1 回目は CS_AbilityIndex をプレイ元の添字にする（NetworkingLibraries.php:2776）。手札の 2 枚目（位置 1）を出すと 1、
+/// アイテム・アーセナルは 1 にならない。trace g2014 #264（Goldkiss Rum の後、一番下の Chum の攻撃が「能力」と読まれて
+/// Fearless が出せなくなり、自動でパスされる）。
+#[test]
+fn play_sets_ability_index_to_play_position() {
+    let mut g = setup(&[TIP_THE_BARKEEP_BLUE, BACK_ALLEY_BREAKLINE_BLUE, MURDEROUS_RABBLE_BLUE], &[], &[], &[]);
+    act(&mut g, hand(BACK_ALLEY_BREAKLINE_BLUE));
+    assert_eq!(g.ab_idx[0], 1);
+    pay(&mut g);
+    assert_eq!(g.ab_idx[0], 1);
+}
+
+/// Fearless の名前がどちらも出せない（"-"）ときも、ボタン "-" が自動で選ばれ "Ability" と読まれて能力になる
+/// （NetworkingLibraries.php:3576-3583、GameLogic.php:2705-2714、CardDictionary.php:1699-1708）。手札の位置 0 から出すと
+/// CS_AbilityIndex が 0 になり、一番下の Chum の攻撃の層が「Instant」と読まれて IsLayerStep が偽になる。trace g1008 #198。
+#[test]
+fn fearless_with_no_ability_name_becomes_ability() {
+    let mut g = setup(&[FEARLESS_CONFRONTATION_BLUE, TIP_THE_BARKEEP_BLUE], &[], &[], &[]);
+    g.p[0].allies[0] = Ally { card: CHUM_FRIENDLY_FIRST_MATE_YELLOW, status: 2, life: 6, uid: 101, ..Default::default() };
+    g.p[0].n_allies = 1;
+    g.p[0].res = 3;
+    act(&mut g, Action::new(A_ALLY, 0));
+    if g.phase == PH_BUTTON {
+        act(&mut g, Action::new(A_BUTTON, BTN_ATTACK));
+    }
+    if g.phase == PH_CHOOSEMZ {
+        act(&mut g, Action::new(A_TARGET, 0));
+    }
+    pay(&mut g);
+    assert_eq!((g.phase, g.current), (PH_INSTANT, 0));
+    assert_eq!(g.ab_idx[0], BTN_ATTACK);
+    act(&mut g, hand(FEARLESS_CONFRONTATION_BLUE));
+    // ボタンは出ず、Fearless は捨てられて能力の層になる
+    assert_ne!(g.phase, PH_BUTTON);
+    assert!(g.p[0].grave.as_slice().contains(&FEARLESS_CONFRONTATION_BLUE));
+    assert!(g.layers().iter().any(|l| l.kind == LK_ABILITY));
+}
+
+/// 手札から出した Ally の種類は ""（場からだけ "I,AA"。CardDictionary.php:1257）なので、その層で CS_AbilityIndex が 1 でも
+/// 攻撃の層にならない（IsLayerStep が偽）。trace g2067 #31（手札の位置 1 の Sawbones）。
+#[test]
+fn ally_played_from_hand_is_not_attack_layer() {
+    let mut g = setup(&[TIP_THE_BARKEEP_BLUE, SAWBONES_DOCK_HAND_YELLOW, MURDEROUS_RABBLE_BLUE], &[], &[], &[]);
+    act(&mut g, hand(SAWBONES_DOCK_HAND_YELLOW));
+    assert_eq!(g.ab_idx[0], 1);
+    assert!(!gravy_engine::cards::is_layer_step(&g));
+}
+
+/// 1 枚の防御は 0 未満にならない（CoreLogic.php:258）。-2 カウンターの Gold-Baited Hook（防御 1）は 0 で、他の防御を減らさない。
+/// trace g2089 #518。
+#[test]
+fn block_value_is_not_negative() {
+    let mut g = setup(&[], &[], &[], &[]);
+    let k = g.p[1].chr_slot(GOLD_BAITED_HOOK).unwrap();
+    g.p[1].chr[k].def_counters = -2;
+    let c = ChainCard { card: GOLD_BAITED_HOOK, player: 1, from: F_EQUIP, idx: k as u8, pow_mod: 0, def_mod: 0, still_on_chain: true, link: 0 };
+    assert_eq!(gravy_engine::cards::block_value(&g, c), 0);
 }

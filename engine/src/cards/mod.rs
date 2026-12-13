@@ -132,7 +132,9 @@ pub fn is_layer_step(g: &Game) -> bool {
     }
     // GoesOnCombatChain は能力を選ぶカードを GetResolvedAbilityType で見るが、それは「今の手番側」の
     // CS_AbilityIndex を読む（CardDictionary.php:1710-1716、3359-3366）。層の持ち主の選択ではない。
-    if is_modal(l.card) {
+    // 種類が "I,AA" になるのは Fearless（どこからでも）と Ally（場からだけ。CardDictionary.php:1246,1257）。手札から出した Ally は
+    // 種類が "" なので添字を見ない
+    if is_modal(l.card) && (l.card == FEARLESS_CONFRONTATION_BLUE || l.from == F_PLAY) {
         return g.ab_idx[g.current as usize] == BTN_ATTACK;
     }
     goes_on_chain(g, l.card, l.from, l.ability, false)
@@ -470,6 +472,12 @@ pub fn add_prepitch_dq(g: &mut Game, card: u8, from: u8, _idx: u8) {
             }
             if p == g.main && g.n_chain == 0 && g.n_layers <= 1 && g.ap > 0 {
                 names |= 2;
+            }
+            // どちらも出せないときも名前は "-" の 1 つでボタンが出て（自動で選ばれる）、SETABILITYTYPE が "-" を "Ability" と読む
+            // （NetworkingLibraries.php:3576-3583、GameLogic.php:2705-2714）。CS_AbilityIndex が手札の位置に変わった後に
+            // 名前を決めるので、一番下の層の Ally の攻撃が「能力」と読まれてこうなる（runner で確認、trace g1008 #198）
+            if names == 0 {
+                names = 1;
             }
             if names != 0 {
                 g.add_dq(OP_ABILITYCHOICE, p, names, false);
@@ -865,11 +873,13 @@ pub fn attack_power(g: &Game) -> i16 {
 
 pub fn block_value(g: &Game, c: ChainCard) -> i16 {
     let base = ci(c.card).block.max(0) as i16 + c.def_mod as i16;
-    if c.from == F_EQUIP {
+    let v = if c.from == F_EQUIP {
         base + g.p[c.player as usize].chr_slot(c.card).map_or(0, |k| g.p[c.player as usize].chr[k].def_counters as i16)
     } else {
         base
-    }
+    };
+    // 1 枚の防御は 0 未満にならない（CoreLogic.php:258）。-2 カウンターの Gold-Baited Hook は 0（trace g2089 #518）
+    v.max(0)
 }
 
 pub fn ally_damage_prevention(g: &mut Game, player: u8, i: usize, dmg: i16) -> i16 {
