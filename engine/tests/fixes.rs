@@ -478,22 +478,74 @@ fn chain_equipment_playable_reads_raw_character_index() {
 }
 
 /// 対象の無いブロック（MISSINGTARGET）で、IsActivated が真のカードは行き先へ送られない（NetworkingLibraries.php:4911-4912）。
-/// Fearless Confrontation（種類 "I,AA"）は防御側の CS_AbilityIndex が 1（"AA"）以外なら IsActivated が真になり、どこにも置かれず消える
+/// Fearless Confrontation（種類 "I,AA"）は防御側の CS_AbilityIndex が 1（"AA"）以外なら IsActivated が真になり、防御側の墓地には置かれない
 /// （CardDictionary.php:1710-1721,3422-3427。runner で CS_AbilityIndex を "-",0,1,2,3 にして IsActivated を確かめた: 1 だけ偽）。
-/// seed 801（defend の lockstep、161 手目）で Talishar の墓地に Fearless が無いことを確認（PR #1 レビュー 重大2）。
+/// seed 801（defend の lockstep、161 手目。手番は Chum の Attack = 添字 1）で Talishar のどちらの墓地にも Fearless が無いことを確認（PR #1 レビュー 重大2）。
+/// 手番側の墓地へ置かれるかは手番側の添字で決まる（下のテスト）: 手番が Riggermortis（能力が 1 つ、場の 0 番 → 添字 0）で攻撃していれば置かれ、
+/// Chum（Attack = 添字 1）なら置かれない。B の自動パスだけを止めた Talishar で両方を確かめた（PR #1 再レビュー 指摘 1）。
 #[test]
 fn fearless_block_with_missing_target_vanishes_unless_ability_index_is_attack() {
-    for (ab, vanishes) in [(AB_NONE, true), (0u8, true), (BTN_ATTACK, false)] {
-        let mut g = setup(&[], &[FEARLESS_CONFRONTATION_BLUE, TIP_THE_BARKEEP_BLUE], &[], &[]);
-        g.p[0].allies[0] = Ally { card: RIGGERMORTIS_YELLOW, status: 2, life: 4, uid: 101, ..Default::default() };
-        g.p[0].n_allies = 1;
+    for (attacker, to_main) in [(RIGGERMORTIS_YELLOW, true), (CHUM_FRIENDLY_FIRST_MATE_YELLOW, false)] {
+        for (ab, vanishes) in [(AB_NONE, true), (0u8, true), (BTN_ATTACK, false)] {
+            let mut g = setup(&[], &[FEARLESS_CONFRONTATION_BLUE, TIP_THE_BARKEEP_BLUE], &[], &[]);
+            g.p[0].allies[0] = Ally { card: attacker, status: 2, life: 4, uid: 101, ..Default::default() };
+            g.p[0].n_allies = 1;
+            for (i, uid) in [(0usize, 201u16), (1, 202)] {
+                g.p[1].allies[i] = Ally { card: SAWBONES_DOCK_HAND_YELLOW, status: 2, life: 2, uid, ..Default::default() };
+            }
+            g.p[1].n_allies = 2;
+            g.p[0].res = 3;
+            act(&mut g, Action::new(A_ALLY, 0));
+            if g.phase == PH_BUTTON {
+                act(&mut g, Action::new(A_BUTTON, BTN_ATTACK));
+            }
+            g.apply(Action::new(A_TARGET, 2));
+            for _ in 0..20 {
+                if g.phase == PH_B {
+                    break;
+                }
+                g.apply(PASS);
+            }
+            assert_eq!((g.phase, g.current), (PH_B, 1));
+            assert_eq!(g.ab_idx[0] == BTN_ATTACK, !to_main, "手番側の CS_AbilityIndex（Riggermortis は 0、Chum の Attack は 1）");
+            g.ab_idx[1] = ab;
+            let (g0, g1) = (g.p[0].grave.len(), g.p[1].grave.len());
+            let base = [g.card_count(0), g.card_count(1)];
+            g.apply(hand(FEARLESS_CONFRONTATION_BLUE));
+            g.macros();
+            assert_eq!(g.n_chain, 0, "チェインが閉じていない");
+            assert_eq!(g.p[0].grave.len(), g0 + to_main as usize, "手番側の墓地は手番側の添字で決まる（1 なら置かれない）");
+            assert_eq!(g.p[0].grave.as_slice().contains(&FEARLESS_CONFRONTATION_BLUE), to_main);
+            assert_eq!(g.p[1].grave.len(), g1 + (!vanishes) as usize, "CS_AbilityIndex {ab}");
+            assert!(!g.p[1].hand.as_slice().contains(&FEARLESS_CONFRONTATION_BLUE));
+            // カードの総数の不変量（selfplay と同じ数え方）は card_adj で合う
+            let (tip, _) = gravy_engine::cards::in_transit(&g, 1);
+            assert_eq!(g.card_count(1) + tip, base[1], "p2 のカード総数（消えた分は card_adj で数え直す）");
+            assert_eq!(g.card_count(0), base[0]);
+        }
+    }
+}
+
+/// 対象の無いブロック（MISSINGTARGET）の Fearless Confrontation は、手番側の CS_AbilityIndex が 1（"AA"）以外なら**手番側の墓地**へ置かれる。
+/// 末尾の ResolveCard（CoreLogic.php:4688-4702）は CloseCombatChain の後（フェイズ M・$currentPlayer = 手番）に GoesOnCombatChain を見て、
+/// Fearless の特例（CardDictionary.php:3359-3360）は手番側の CS_AbilityIndex で種類 "I,AA" を引く（GetResolvedAbilityType、:1710-1721）。
+/// 手番が手札の 0 枚目・2 枚目から攻撃カードを出していれば添字は 0・2 で "AA" にならず、GoesWhere が手番側へ積まれる。1 枚目なら置かれない。
+/// 防御側の 1 回目の送り先（防御側の添字 "-" → IsActivated が真）は無いので、防御側の墓地には入らない。
+/// B の自動パスだけを止めた Talishar（b34ad12b）で、Murderous Rabble を手札の 0・1・2 枚目から Ally へ攻撃 → Fearless でブロックして確かめた
+/// （墓地は順に [Fearless, Rabble]・[Rabble]・[Fearless, Rabble]。PR #1 再レビュー 指摘 1）。
+#[test]
+fn fearless_block_with_missing_target_goes_to_turn_players_graveyard_unless_attack_index() {
+    for (idx, to_main) in [(0usize, true), (1, false), (2, true)] {
+        let mut h = [JITTERY_BONES_BLUE; 4];
+        h[idx] = MURDEROUS_RABBLE_BLUE;
+        let mut g = setup(&h, &[FEARLESS_CONFRONTATION_BLUE, JITTERY_BONES_BLUE], &[JITTERY_BONES_BLUE; 20], &[]);
         for (i, uid) in [(0usize, 201u16), (1, 202)] {
             g.p[1].allies[i] = Ally { card: SAWBONES_DOCK_HAND_YELLOW, status: 2, life: 2, uid, ..Default::default() };
         }
         g.p[1].n_allies = 2;
-        g.p[0].res = 3;
-        act(&mut g, Action::new(A_ALLY, 0));
-        g.apply(Action::new(A_TARGET, 2));
+        act(&mut g, hand(MURDEROUS_RABBLE_BLUE));
+        pay(&mut g);
+        g.apply(Action::new(A_TARGET, 1));
         for _ in 0..20 {
             if g.phase == PH_B {
                 break;
@@ -501,19 +553,19 @@ fn fearless_block_with_missing_target_vanishes_unless_ability_index_is_attack() 
             g.apply(PASS);
         }
         assert_eq!((g.phase, g.current), (PH_B, 1));
-        g.ab_idx[1] = ab;
-        let (g0, g1) = (g.p[0].grave.len(), g.p[1].grave.len());
+        assert_eq!(g.ab_idx[0], idx as u8, "手番側の CS_AbilityIndex は手札の添字");
+        assert_eq!(g.ab_idx[1], AB_NONE);
         let base = [g.card_count(0), g.card_count(1)];
         g.apply(hand(FEARLESS_CONFRONTATION_BLUE));
         g.macros();
         assert_eq!(g.n_chain, 0, "チェインが閉じていない");
-        assert_eq!(g.p[0].grave.len(), g0, "AA なので手番側の墓地には置かれない");
-        assert_eq!(g.p[1].grave.len(), g1 + (!vanishes) as usize, "CS_AbilityIndex {ab}");
+        let want: &[u8] = if to_main { &[FEARLESS_CONFRONTATION_BLUE, MURDEROUS_RABBLE_BLUE] } else { &[MURDEROUS_RABBLE_BLUE] };
+        assert_eq!(g.p[0].grave.as_slice(), want, "手番側の墓地（手札の {idx} 枚目から攻撃）");
+        assert!(g.p[1].grave.as_slice().is_empty(), "防御側の墓地には入らない");
         assert!(!g.p[1].hand.as_slice().contains(&FEARLESS_CONFRONTATION_BLUE));
         // カードの総数の不変量（selfplay と同じ数え方）は card_adj で合う
-        let (tip, _) = gravy_engine::cards::in_transit(&g, 1);
-        assert_eq!(g.card_count(1) + tip, base[1], "p2 のカード総数（消えた分は card_adj で数え直す）");
-        assert_eq!(g.card_count(0), base[0]);
+        assert_eq!(g.card_count(1), base[1], "p2 のカード総数（消えた分は card_adj で数え直す）");
+        assert_eq!(g.card_count(0), base[0], "p1 のカード総数（増えた分は card_adj で数え直す）");
     }
 }
 
