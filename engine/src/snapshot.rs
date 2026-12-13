@@ -354,3 +354,26 @@ pub fn normalize(&self, a: Action) -> Value {
     }
 }
 }
+
+/// 厳しい照合: `snapshot_x` と `talishar_x` の葉を比べ、違う葉を「パス: engine 値 / talishar 値」で返す
+/// （replay と serve/lockstep が同じ比べ方を使う）。
+pub fn diff_x(e: &Value, t: &Value) -> Vec<String> {
+    let mut d = Vec::new();
+    walk_x("x", e, t, &mut d);
+    d
+}
+
+fn walk_x(path: &str, e: &Value, t: &Value, d: &mut Vec<String>) {
+    match (e, t) {
+        (Value::Object(a), Value::Object(b)) => {
+            for (k, v) in a {
+                walk_x(&format!("{path}.{k}"), v, b.get(k).unwrap_or(&Value::Null), d);
+            }
+        }
+        _ => {
+            if e != t {
+                d.push(format!("{path}: engine {e} / talishar {t}"));
+            }
+        }
+    }
+}

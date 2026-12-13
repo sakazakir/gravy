@@ -2,19 +2,24 @@
 //! 1 行目: runner.php と同じシナリオ JSON。以後 1 行 1 コマンド:
 //!   {"a": Action::index}            1 手進める
 //!   {"deck": [プレイヤー(1/2), [カード ID…]]}   デッキ順を上書き（Talishar のシャッフルに合わせる）
+//!   {"x": Talishar の state}        厳しい照合: snapshot_x と talishar_x(state) の違い（replay と同じ比べ方）を "xdiff" に入れて返す
 //!   {}                              何もしない
-//! 毎回 {"state": Snapshot, "legal": [[index, 正規化入力], …]} を 1 行で返す。正規化入力は docs/TALISHAR_PROTOCOL.md §4 の語彙。
+//! 毎回 {"state": Snapshot, "legal": [[index, 正規化入力], …], "overflow": Game::overflowed} を 1 行で返す
+//! （"x" のときは "xdiff": [違う葉…] も）。正規化入力は docs/TALISHAR_PROTOCOL.md §4 の語彙。
 
 use gravy_engine::types::*;
 use gravy_engine::{Config, Game};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
-fn reply(g: &Game, out: &mut impl Write) {
+fn reply(g: &Game, out: &mut impl Write, xdiff: Option<Vec<String>>) {
     let mut l = ActionList::default();
     g.legal(&mut l);
     let legal: Vec<Value> = l.as_slice().iter().map(|&a| json!([a.index(), g.normalize(a)])).collect();
-    let v = json!({"state": g.snapshot(), "legal": legal});
+    let mut v = json!({"state": g.snapshot(), "legal": legal, "overflow": g.overflowed()});
+    if let Some(d) = xdiff {
+        v["xdiff"] = json!(d);
+    }
     writeln!(out, "{}", v).unwrap();
     out.flush().unwrap();
 }
@@ -27,7 +32,7 @@ fn main() {
     let mut g = Game::new(&cfg, 1);
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
-    reply(&g, &mut out);
+    reply(&g, &mut out, None);
     for line in lines {
         let line = line.unwrap();
         if line.trim().is_empty() {
@@ -42,6 +47,7 @@ fn main() {
             let ids: Vec<u8> = d[1].as_array().map(|a| a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x.as_str().unwrap_or(""))).collect()).unwrap_or_default();
             g.set_deck_order(p, &ids);
         }
-        reply(&g, &mut out);
+        let xdiff = v.get("x").map(|t| gravy_engine::snapshot::diff_x(&g.snapshot_x(), &gravy_engine::snapshot::talishar_x(t)));
+        reply(&g, &mut out, xdiff);
     }
 }

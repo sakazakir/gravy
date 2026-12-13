@@ -38,28 +38,6 @@ fn diff_state(e: &Value, t: &Value) -> Vec<String> {
     d
 }
 
-/// 厳しい照合: snapshot_x と talishar_x の葉を比べる。
-fn diff_x(e: &Value, t: &Value) -> Vec<String> {
-    let mut d = Vec::new();
-    walk("x", e, t, &mut d);
-    d
-}
-
-fn walk(path: &str, e: &Value, t: &Value, d: &mut Vec<String>) {
-    match (e, t) {
-        (Value::Object(a), Value::Object(b)) => {
-            for (k, v) in a {
-                walk(&format!("{path}.{k}"), v, b.get(k).unwrap_or(&Value::Null), d);
-            }
-        }
-        _ => {
-            if e != t {
-                d.push(format!("{path}: engine {e} / talishar {t}"));
-            }
-        }
-    }
-}
-
 /// 前の行の入力でシャッフルされた（記録の `shuffled` に入っている）プレイヤーだけ、デッキ順を記録で上書きする。
 /// それ以外のプレイヤーは上書きしないので、並びが違えば diff_state が不一致として報告する（PR #1 レビュー 軽微2）。
 fn sync_decks(g: &mut Game, t: &Value, shuffled: [bool; 2]) {
@@ -118,7 +96,7 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
         }
         let mut d = diff_state(&e, t);
         if d.is_empty() && strict && t.get("x").is_some() {
-            d = diff_x(&g.snapshot_x(), &gravy_engine::snapshot::talishar_x(t));
+            d = gravy_engine::snapshot::diff_x(&g.snapshot_x(), &gravy_engine::snapshot::talishar_x(t));
         }
         if !d.is_empty() {
             if std::env::var("DUMP_DIFF").is_ok() {
