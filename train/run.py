@@ -34,6 +34,15 @@ def build_parser():
     ap.add_argument("--decks", nargs="+", default=None, help="gravy: デッキ JSON のパス（1 つなら両席、2 つなら席 0・席 1）")
     ap.add_argument("--max-decisions", type=int, default=None,
                     help="gravy: 1 局の判断の数の上限（超えたら引き分けで打ち切り。既定 2000）")
+    # 学習用デッキの分布（gravy。train/deck_dist.py）
+    ap.add_argument("--deck-pool", default=None, help="gravy: 基本のリストのディレクトリ（か 1 ファイル）。自分側はここから入れ替える")
+    ap.add_argument("--opp-pool", default=None, help="gravy: 相手のリストのディレクトリ（か 1 ファイル）。そのまま使う")
+    ap.add_argument("--swap-max", type=int, default=3, help="自分側の入れ替えの最大枚数（0..この値を一様に）")
+    ap.add_argument("--gear-swap", type=float, default=0.1, help="自分側の装備を 1 部位入れ替える確率")
+    ap.add_argument("--deck-variants", type=int, default=64, help="作り直しごとの自分側の変種の数")
+    ap.add_argument("--opp-frac", type=float, default=None, help="相手のリストの重みの合計（既定 0.5。相手のリストが無ければ 0）")
+    ap.add_argument("--swap-pool", default=None, help="入れ替え候補のプールのファイル（既定は cards.json の実装済みのメイン全部）")
+    ap.add_argument("--deck-every", type=int, default=1, help="この反復ごとに分布を作り直す")
     ap.add_argument("--envs", type=int, default=4096)
     ap.add_argument("--threads", type=int, default=2, help="VecEnv のスレッド数")
     ap.add_argument("--torch-threads", type=int, default=0, help="0 なら torch の既定")
@@ -119,7 +128,7 @@ class Timer:
         return _C()
 
 
-def save_ckpt(path, it, agent, opt, env, league, args, net_config):
+def save_ckpt(path, it, agent, opt, env, league, args, net_config, deck_dist=None):
     ck = {
         "iter": it,
         "model": agent.net.state_dict(),
@@ -132,6 +141,7 @@ def save_ckpt(path, it, agent, opt, env, league, args, net_config):
         "rng_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
         "rng_np": np.random.get_state(),
         "rng_py": random.getstate(),
+        "deck_dist": deck_dist,  # 学習用デッキの分布の設定（デッキの中身ごと）。無ければ None
     }
     tmp = path + ".tmp"
     torch.save(ck, tmp)
@@ -182,6 +192,21 @@ def train(args) -> dict:
     cfg = ppo_config(args)
     opt = make_optimizer(agent, cfg)
     env = make_env(args.env, args.envs, args.threads, args.seed, args.decks, args.max_decisions)
+    dist = None
+    if ck is not None and ck.get("deck_dist") is not None:
+        from .deck_dist import DeckDistribution
+
+        dist = DeckDistribution.from_config(ck["deck_dist"])  # デッキの中身はチェックポイントのもの
+    elif args.deck_pool or args.opp_pool:
+        if args.env != "gravy":
+            raise ValueError("--deck-pool / --opp-pool は gravy だけ")
+        from .deck_dist import DeckDistribution, load_dir
+
+        bases = load_dir(args.deck_pool) if args.deck_pool else load_dir(args.decks[0] if args.decks else
+                                                                         os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "decks", "gravy_best_1207.json"))
+        opps = load_dir(args.opp_pool) if args.opp_pool else []
+        dist = DeckDistribution(bases, opps, args.swap_max, args.gear_swap, args.deck_variants, args.opp_frac,
+                                args.swap_pool, args.seed)
     league = League(args.envs, args.league_frac, net_config, dev, args.league_size, args.snapshot_every, args.seed, args.amp)
     start = 1
     if ck:
@@ -195,6 +220,14 @@ def train(args) -> dict:
         np.random.set_state(ck["rng_np"])
         random.setstate(ck["rng_py"])
         start = ck["iter"] + 1
+    if dist is not None:
+        every = max(args.deck_every, 1)
+        n_pool = dist.apply(env, start - ((start - 1) % every))
+        if not ck:
+            env.reset()  # 最初の局から分布のデッキで
+        if not args.quiet:
+            print(f"学習用デッキの分布: 基本 {len(dist.bases)}・相手 {len(dist.opps)}（重み {dist.opp_frac}）・"
+                  f"変種 {dist.n_variants}（入れ替え 0..{dist.swap_max}、装備 {dist.gear_swap}）→ 集合 {n_pool} 個", file=sys.stderr)
     buf = RolloutBuffer(cfg.n_steps, args.envs, obs_dim, cobs_dim, n_actions, dev)
     col = Collector(env, agent, buf, league)
     eval_env = (make_env(args.env, args.eval_envs, args.threads, args.seed + 999_983, args.decks, args.max_decisions)
@@ -222,6 +255,9 @@ def train(args) -> dict:
         w0 = time.perf_counter()
         with tm("league"):
             opp = league.pick_opponent()
+        if dist is not None and it > start and (it - 1) % max(args.deck_every, 1) == 0:
+            with tm("decks"):
+                dist.apply(env, it)
         agent.net.eval()
         with tm("rollout"):
             cst = col.collect()
@@ -257,6 +293,7 @@ def train(args) -> dict:
             "t_update": parts.get("update", 0.0),
             "t_eval": parts.get("eval", 0.0),
             "t_league": parts.get("league", 0.0),
+            "t_decks": parts.get("decks", 0.0),
             "steps": cst["steps"],
             "steps_per_s": cst["steps"] / wall,
             "rollout_steps_per_s": cst["steps"] / max(cst["t_env"] + cst["t_inf"], 1e-9),
@@ -272,6 +309,8 @@ def train(args) -> dict:
             "league_score": (cst["league_score"] / cst["league_games"]) if cst["league_games"] else None,
             **ust,
         }
+        if dist is not None:
+            rec.update(dist.stats(cst["deck_id"], cst["deck_res"]))
         if ev is not None:
             rec.update(eval_random_score=ev["score"], eval_random_ci95=list(ev["ci95"]), eval_games=ev["games"],
                        eval_avg_len=ev["avg_len"], eval_draws=ev["draws"])
@@ -279,14 +318,15 @@ def train(args) -> dict:
         t_ck = 0.0
         if args.ckpt_every > 0 and (it % args.ckpt_every == 0 or it == args.iters):
             c0 = time.perf_counter()
-            save_ckpt(os.path.join(args.out, f"ckpt_{it:06d}.pt"), it, agent, opt, env, league, args, net_config)
+            save_ckpt(os.path.join(args.out, f"ckpt_{it:06d}.pt"), it, agent, opt, env, league, args, net_config,
+                      dist.config() if dist is not None else None)
             prune(args.out, args.keep)
             t_ck = time.perf_counter() - c0
         rec["t_ckpt"] = t_ck
         wall_all = time.perf_counter() - w0
         rec["wall"] = wall_all
         measured = sum(rec[k] for k in ("t_env", "t_infer", "t_rollout_other", "t_value", "t_gae", "t_update", "t_eval",
-                                          "t_league", "t_ckpt"))
+                                          "t_league", "t_decks", "t_ckpt"))
         rec["t_unaccounted"] = wall_all - measured
         if rec["t_unaccounted"] > max(args.warn_gap * wall_all, 0.05):
             warnings.warn(f"反復 {it}: 内訳の合計 {measured:.3f}s と実時間 {wall_all:.3f}s がずれている")

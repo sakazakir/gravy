@@ -96,6 +96,8 @@ class Collector:
         ep_sum = 0  # 終わった局の判断の数の合計（ep_len は終わっていない局で 0）
         turns_sum = 0
         has_turns = hasattr(env, "last_turns")
+        has_deck = hasattr(env, "deck_id")
+        deck_rows, deck_res = [], []
         tr0 = int(env.truncated_counts().sum()) if hasattr(env, "truncated_counts") else 0
         for t in range(b.T):
             t0 = time.perf_counter()
@@ -122,6 +124,10 @@ class Collector:
                 ep_sum += int(v.ep_len.sum())
                 if has_turns:
                     turns_sum += int((torch.from_numpy(env.last_turns()).long() * v.done.long()).sum())
+                if has_deck:
+                    dd = env.done.astype(bool)
+                    deck_rows.append(env.deck_id[dd].copy())
+                    deck_res.append(env.result[dd].copy())
             self._to_dev(v.done, b.done[t])
             self._to_dev(v.result, b.result[t])
             t_inf += t1 - t0
@@ -152,6 +158,8 @@ class Collector:
             league_games=league_games, league_score=league_score, seat0_score=first_seat,
             avg_ep_len=(ep_sum / n_done) if n_done else None, avg_turns=(turns_sum / n_done) if n_done else None,
             draws=draws, truncated=tr1 - tr0,
+            deck_id=np.concatenate(deck_rows) if deck_rows else np.zeros((0, 2), np.int32),
+            deck_res=np.concatenate(deck_res) if deck_res else np.zeros(0, np.int8),
         )
 
     @torch.inference_mode()
