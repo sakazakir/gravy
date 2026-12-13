@@ -87,6 +87,10 @@ def build_parser():
     ap.add_argument("--vf-coef", type=float, default=d.vf_coef)
     ap.add_argument("--lr", type=float, default=d.lr)
     ap.add_argument("--max-grad-norm", type=float, default=d.max_grad_norm)
+    ap.add_argument("--draw-value", type=float, default=None,
+                    help="引き分け（打ち切りを含む）の局で両席が受ける報酬。無し・0 = 零和（勝ち +1・負け −1・引き分け 0）。"
+                         "-0.3333 = 大会の勝ち点（勝ち 3・引き分け 1・負け 0）と同じ重みで、引き分けは両者とも損になる。"
+                         "再開のときは、明示すればそれを使い、無ければチェックポイントの値")
     # リーグ
     ap.add_argument("--league-frac", type=float, default=0.25)
     ap.add_argument("--league-size", type=int, default=16)
@@ -121,7 +125,8 @@ def obs_version(kind: str):
 
 def ppo_config(a) -> PPOConfig:
     return PPOConfig(n_steps=a.steps, gamma=a.gamma, lam=a.lam, epochs=a.epochs, minibatch=a.minibatch, clip=a.clip,
-                     ent_coef=a.ent_coef, vf_coef=a.vf_coef, lr=a.lr, max_grad_norm=a.max_grad_norm)
+                     ent_coef=a.ent_coef, vf_coef=a.vf_coef, lr=a.lr, max_grad_norm=a.max_grad_norm,
+                     draw_value=float(getattr(a, "draw_value", None) or 0.0))
 
 
 def latest_ckpt(out: str):
@@ -217,7 +222,7 @@ def train(args) -> dict:
         keep_now = {"iters", "out", "resume", "quiet", "eval_every", "ckpt_every", "keep", "keep_age", "warn_gap", "device",
                     "torch_threads", "threads", "eval_envs", "max_hours", "fresh_env"}
         # 打ち切りの取り決めは、続きを回すときに引数で明示すればそれを使い、無ければチェックポイントのもの
-        explicit = {"max_decisions", "max_rounds", "cap_win"}
+        explicit = {"max_decisions", "max_rounds", "cap_win", "draw_value"}
         for k, v in ck["args"].items():
             if k in keep_now or not hasattr(args, k) or (k in explicit and getattr(args, k) is not None):
                 continue

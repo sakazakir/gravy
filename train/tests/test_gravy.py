@@ -153,3 +153,51 @@ def test_cap_spec_defaults_to_checkpoint_rule():
         env.step(acts)
     assert int(env.truncated_counts().sum()) > 0
     assert env.last_turns()[env.episode_counts() > 0].max() <= 2
+
+
+def test_draw_value_resume_and_returns(tmp_path):
+    """引き分け（打ち切り）を両席とも損にする取り決め（--draw-value）: 保存・再開で引き継ぎ、明示すれば上書きできる。
+    打ち切りが引き分けの局では、両席の収益が draw_value になり、次の価値が分からない判断は学習から外れる。"""
+    from train.gae import censored_mask
+    from train.model import Agent, PolicyValue
+    from train.ppo import Collector, PPOConfig, RolloutBuffer, compute_advantages
+
+    out = str(tmp_path / "d")
+    cap = ["--max-rounds", "2", "--cap-win", "draw"]
+    run.main([x if x != "60" else "100000" for x in SMALL] + cap + ["--out", out, "--iters", "3", "--ckpt-every", "3", "--draw-value", "-0.3333"])
+    c0 = torch.load(os.path.join(out, "ckpt_000003.pt"), weights_only=False)
+    assert c0["args"]["draw_value"] == -0.3333 and c0["args"]["cap_win"] == "draw"
+    # 引数なしで続けるとチェックポイントの値のまま、明示すれば（0 でも）それを使う
+    a = run.build_parser().parse_args(["--out", out, "--iters", "4", "--ckpt-every", "4", "--resume", "--quiet"])
+    run.train(a)
+    assert a.draw_value == -0.3333 and run.ppo_config(a).draw_value == -0.3333
+    a = run.build_parser().parse_args(["--out", out, "--iters", "5", "--ckpt-every", "5", "--resume", "--quiet", "--draw-value", "0"])
+    run.train(a)
+    assert a.draw_value == 0.0 and run.ppo_config(a).draw_value == 0.0
+    # 付けなければ零和（今までと同じ）
+    assert run.ppo_config(run.build_parser().parse_args([])).draw_value == 0.0
+
+    # 収益: 2 ラウンドで打ち切り・引き分け。λ = 1 なら、終わった局の判断の収益は「その席の結果」そのもの
+    torch.manual_seed(0)
+    n, T = 48, 160
+    env = make_env("gravy", n, 2, 3, max_decisions=100000, max_rounds=2, life_win=False)
+    net = PolicyValue(env.OBS_DIM, env.COBS_DIM, env.N_ACTIONS, width=16, depth=1)
+    buf = RolloutBuffer(T, n, env.OBS_DIM, env.COBS_DIM, env.N_ACTIONS, "cpu")
+    col = Collector(env, Agent(net), buf, None)
+    col.collect()
+    col.compute_values()
+    cfg = PPOConfig(n_steps=T, gamma=1.0, lam=1.0, draw_value=-1 / 3)
+    adv, ret = compute_advantages(buf, cfg)
+    d = buf.done.long()
+    ep = torch.cumsum(d, 0) - d
+    fin = ep < d.sum(0, keepdim=True)  # 切れ目までに終わった局の判断
+    assert int(d.sum()) > 20 and bool((buf.result[buf.done.bool()] == 0).all())  # 全部が打ち切りの引き分け
+    torch.testing.assert_close(ret[fin], torch.full_like(ret[fin], -1 / 3), atol=1e-5, rtol=0)
+    cm = censored_mask(buf.seat, buf.done, buf.last_seat)
+    assert int(cm.sum()) > 0 and not bool(buf.learn[cm].any()) and bool(buf.learn[~cm].all())
+    assert bool((adv[cm] == 0).all())
+    # 零和（既定）なら同じ局の収益は 0 で、学習から外す判断も無い
+    buf.learn[:] = True
+    adv0, ret0 = compute_advantages(buf, PPOConfig(n_steps=T, gamma=1.0, lam=1.0))
+    torch.testing.assert_close(ret0[fin], torch.zeros_like(ret0[fin]), atol=1e-5, rtol=0)
+    assert bool(buf.learn.all())

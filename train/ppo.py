@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 import torch
 
-from .gae import two_seat_gae
+from .gae import censored_mask, two_seat_gae
 from .model import Agent, masked_entropy
 
 
@@ -30,6 +30,7 @@ class PPOConfig:
     max_grad_norm: float = 1.0
     adam_eps: float = 1e-5
     value_chunk: int = 65536  # ロールアウト後の価値計算の 1 回の大きさ
+    draw_value: float = 0.0  # 引き分け（打ち切りを含む）の局で両席が受ける報酬。0 = 零和。−1/3 = 大会の勝ち点と同じ重み
 
     def to_dict(self):
         return asdict(self)
@@ -176,7 +177,12 @@ class Collector:
 
 
 def compute_advantages(buf: RolloutBuffer, cfg: PPOConfig):
-    adv = two_seat_gae(buf.seat, buf.value, buf.done, buf.result, buf.last_seat, buf.last_value, cfg.gamma, cfg.lam)
+    adv = two_seat_gae(buf.seat, buf.value, buf.done, buf.result, buf.last_seat, buf.last_value, cfg.gamma, cfg.lam,
+                       draw_value=cfg.draw_value)
+    if cfg.draw_value != 0.0:
+        # 零和でないとき: 次の価値が分からない判断（gae.censored_mask）は A = 0 なので学習に使わない。
+        # buf.learn は Collector がロールアウトごとに全部書き直すので、ここで落としても次の反復には残らない。
+        buf.learn &= ~censored_mask(buf.seat, buf.done, buf.last_seat)
     ret = adv + buf.value
     return adv, ret
 
