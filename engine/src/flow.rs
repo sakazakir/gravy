@@ -1009,8 +1009,8 @@ impl Game {
         self.process_dq();
     }
 
-    /// 防御のカードから見た攻撃対象が無いか（上の MISSINGTARGET の判定）。Talishar の対象の文字列は攻撃を宣言したときの
-    /// 添字で、こちらは uid で持つので、今の添字で見る（推測: 間で Ally が減って添字がずれる場合は違いうる）。
+    /// 防御のカードから見た攻撃対象が無いか（上の MISSINGTARGET の判定）。GetAttackTarget は CCS_AttackTargetUID から今の添字を
+    /// 引き直し（Constants.php:782-792、見つからなければ -1 で空）、それを防御側から見た THEIRALLY（= 手番側の Ally）として読む。
     fn block_target_missing(&self) -> bool {
         if self.attack_target_ally == 0 {
             return false;
