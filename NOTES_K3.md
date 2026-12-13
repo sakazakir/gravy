@@ -43,6 +43,13 @@
 - 自分の記録（`--decks data/decks/gravy_best_1207.json --swap 12 --swap-from <6 枚の文字列 ID>`、手元で記録）:
   - tr2: seed 43000〜43015（16 局）16/16 最後まで一致（13,369 手）。Moray の Instant・相手の Ally を選ぶ・Oysten の ORDERTRIGGERS 両方の順（14 回）を含む。
   - tr3: seed 43100〜43131（32 局）32/32（23,065 手）。
+  - tr4: seed 43200〜43247（48 局）、tr5: seed 43300〜43315（16 局）。
+  - **合計 112 局を記録、109 局が最後まで一致（81,810 手。2000 手の打ち切り 2 局を含む）**。残りの 3 局（g43234・g43240・g43304）は
+    入れ替えで Ally のカードが 25 枚になったデッキで、`Config` が MAX_ALLY 超えとして拒否する（指示どおりの動作。記録ツール側で
+    Ally を 24 枚までに抑えるべき → 報告）。
+  - 記録の中の出現（112 局）: Ally の起動 chowder 1005・moray 879・swabbie 392・limpit 383・wailer 292・oysten 199、BUTTONINPUT Instant 73・Attack 64、
+    Oysten の ORDERTRIGGERS の `order` 94（両方の並び）、Moray の対象で自分の Ally を選ぶ 176 など。
+  - まとめ: `/mnt/project-files/gravy/traces_k/K3.tar.gz`（tr2〜tr5）。
   - 注意: `--swap-from` はカードの**文字列 ID** のカンマ区切り（数の ID ではない。数を渡すと黙って v1 だけのデッキになる）。
 - v1 の記録: traces 66/66、traces2 96/96（変更後）。
 - selfplay 300 局（k3deck = 自分の 6 枚 ×3 + Riggermortis・Sawbones ×3 = Ally 24 枚）: 不変量 OK。
@@ -50,3 +57,19 @@
 ## 速さ（参考値、6 人で共有の混んだコンテナ）
 
 - 変更前（b4170d4）: bench legal+step 639 ns/手、Game 2456 バイト。
+- 変更後: Game 2656 バイト（+200: Ally 6→8 バイト（power と詰め物）×24 体×2 人 = 384 と、16 体×6 バイト×2 = 192 の差 +192、ally_overflow など）。
+  変更前のバイナリ（/tmp/agentK3/base）と交互に 2 回: 変更前 918・865 ns/手、変更後 729・891 ns/手（負荷でぶれる。差は見えない）。
+  v1 のデッキの bench は手数（2,011,076 手）が変更前と同じ（v1 の挙動は変わっていない）。
+
+## traces_v11b（全 200 局、GRAVY_ALLOW_UNIMPL=1）
+
+- 最後まで一致 0 局、一致の中央値 8 手・最大 141 手（ほとんどが他の担当のカードで早く止まる: Crown of Dominion の開始時 Gold 84 局、
+  Balance of Justice など装備、Cheating Scoundrel、Loot、Eye of Ophidia、色違いの Saltwater Swell…）。
+- 止まる直前の入力か食い違いの文に K3 のカードが出る 6 局を見たが、原因はすべて他の担当のカード（Loot the Hold の効果、Saltwater Swell 赤・黄の
+  ピッチ、Eye of Ophidia のピッチ誘発、防御時の MAYCHOOSEMULTIZONE（Crown of Providence と推測））。K3 のカードが原因のずれは 0。
+
+## エンジン主導の照合（lock2.py、ROOT を k3 に、/tmp/agentK3/lock/）
+
+- `--policy aggro --mod many_k3.py`（両者の場に Ally 3〜10 体（7 割が K3 の 6 種）、墓地に K3 の 6 種、デッキは k3deck）12 局: 12/12 終局まで一致（7,661 手）。
+  seed 43700〜 の 8 局: 8/8 終局まで一致。
+- `--policy random`（k3deck、局面の書き換えなし）6 局: 5 局終局・1 局 1500 手の打ち切りまで一致（7,125 手）。
