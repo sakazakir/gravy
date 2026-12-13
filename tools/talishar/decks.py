@@ -107,8 +107,11 @@ def check_deck(d, sizes=(MAIN_SIZE,), pool=None):
     return bad
 
 
-def swap_deck(base, rng, swap_max, swap_from="all"):
-    """基本のリストから入れ替えデッキを作る。(デッキの辞書, 入れ替えの記録) を返す。"""
+def swap_deck(base, rng, swap_max, swap_from="all", turn=None):
+    """基本のリストから入れ替えデッキを作る。(デッキの辞書, 入れ替えの記録) を返す。
+
+    turn（局と席の通し番号 2*seed+席）を渡すと、足すカードと装備を候補の列から順番に取る（続く seed で候補が均等に出る。
+    少ない局数で全カード・全装備を出すため）。抜くカードと k は rng で無作為。turn が None なら足すカード・装備も無作為。"""
     m = meta()
     cards = []
     for c, k in sorted(base["deck"].items()):
@@ -119,15 +122,22 @@ def swap_deck(base, rng, swap_max, swap_from="all"):
     cand = main_cards(swap_from)
     k = rng.randint(0, swap_max)
     swaps = []
+    pos = None if turn is None else (turn * max(1, (swap_max + 1) // 2)) % len(cand)
     for _ in range(k):
         out = cards.pop(rng.randrange(len(cards)))
         cnt = collections.Counter(cards)
-        ok = [c for c in cand if c != out and cnt[c] < limit(c, m)]
-        new = rng.choice(ok)
+        if pos is None:
+            new = rng.choice([c for c in cand if c != out and cnt[c] < limit(c, m)])
+        else:
+            while True:
+                new = cand[pos % len(cand)]
+                pos += 1
+                if new != out and cnt[new] < limit(new, m):
+                    break
         cards.append(new)
         swaps.append([out, new])
     slots = equip_by_slot("all")
-    equip = [rng.choice(slots[s]) for s in SLOTS if slots.get(s)]
+    equip = [(rng.choice(slots[s]) if turn is None else slots[s][turn % len(slots[s])]) for s in SLOTS if slots.get(s)]
     cnt = collections.Counter(cards)
     d = {"name": f"swap({base.get('_file', base.get('name', '?'))}, k={k})", "hero": base["hero"], "weapons": [],
          "equip": equip, "deck": dict(sorted(cnt.items(), key=lambda kv: (-kv[1], kv[0])))}
@@ -135,15 +145,15 @@ def swap_deck(base, rng, swap_max, swap_from="all"):
     return d, info
 
 
-def pick_decks(seed, rng, paths, swap_max=None, swap_from="all"):
+def pick_decks(seed, rng, paths, swap_max=None, swap_from="all", rotate=True):
     """局の両席のデッキ。(d1, d2, 記録) を返す。swap_max が None なら基本のリストをそのまま使う。"""
     sides, info = [], {}
-    for p in ("p1", "p2"):
+    for j, p in enumerate(("p1", "p2")):
         base = load(paths[rng.randrange(len(paths))])
         if swap_max is None:
             d, i = base, {"base": base["_file"]}
         else:
-            d, i = swap_deck(base, rng, swap_max, swap_from)
+            d, i = swap_deck(base, rng, swap_max, swap_from, turn=2 * seed + j if rotate else None)
         bad = check_deck(d, sizes=(MAIN_SIZE,) if swap_max is not None else range(MAIN_SIZE, ENGINE_MAX_DECK + 1))
         if bad:
             raise ValueError(f"seed {seed} {p}: illegal deck {d.get('name')}: {bad}")

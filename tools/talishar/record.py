@@ -29,7 +29,7 @@ import decks as decklib  # noqa: E402
 PRIORITY = {"M", "A", "D", "B", "P", "INSTANT", "ARS", "PDECK"}
 # 一覧に無いが Talishar が受け付ける入力のうち、仕様で数えないもの（docs/TALISHAR_PROTOCOL.md「数えない入力」）
 EXCLUDED_PASS_PROMPTS = {"YESNO", "DOCRANK", "BUTTONINPUT", "CHOOSEARCANE", "CHOOSENUMBER", "CHOOSETRIGGERS", "PDECK",
-                         "ORDERTRIGGERS"}
+                         "ORDERTRIGGERS", "OPT"}
 
 
 def talishar_commit(tal):
@@ -78,6 +78,9 @@ def choose(rng, phase, legal):
         return rng.choice(acts)
     if phase == "B":
         p_act = 0.35          # ブロックは時々（1 枚ずつ聞かれるので、続けて足す確率は下がっていく）
+        # v1.1 の装備でブロックできるときは多めに（部位ごとに候補が多く、1 局に 1〜2 回しか出ないので）。v1 のデッキの局は変わらない。
+        if any(legal[i]["n"].get("from") == "char" and legal[i]["n"].get("card") in V11 for i in acts):
+            p_act = 0.7
     elif phase in PRIORITY:
         p_act = 0.8
     else:
@@ -94,8 +97,17 @@ TYPE_WEIGHT = {"play": 3.0, "ally": 2.0, "item": 1.5, "block": 1.0, "ability": 1
 CARD_WEIGHT = {"compass_of_sunken_depths": 0.3, "gravy_bones_shipwrecked_looter": 0.4}
 
 
+# v1.1 で足したカード・装備（data/pool_v11.txt）は重くする（96 局で各カードが 30 回以上出るように）。v1 のプールだけの局の重みは変わらない。
+V11 = set(decklib.read_pool("pool_v11.txt")) - set(decklib.read_pool("pool.txt"))
+V11_WEIGHT = 2.0
+V11_EQUIP_BLOCK_WEIGHT = 6.0
+
+
 def weight(n):
-    return TYPE_WEIGHT.get(n["t"], 1.0) * CARD_WEIGHT.get(n.get("card"), 1.0)
+    w = TYPE_WEIGHT.get(n["t"], 1.0) * CARD_WEIGHT.get(n.get("card"), 1.0)
+    if n.get("card") in V11:
+        w *= V11_EQUIP_BLOCK_WEIGHT if (n["t"] == "block" and n.get("from") == "char") else V11_WEIGHT
+    return w
 
 
 def check_point(t, legal, cands, phase):

@@ -107,3 +107,151 @@ def test_choose_weights_prefer_play():
     picks = [legal[record.choose(rng, "M", legal)]["n"]["t"] for _ in range(2000)]
     assert picks.count("play") > 5 * picks.count("ability")
     assert 0.1 < picks.count("pass") / len(picks) < 0.3
+
+
+# ---- v1.1: 複数デッキ・入れ替えデッキ・新しい入力 ----
+import collections  # noqa: E402
+
+import decks as decklib  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(HERE))
+HUMAN = os.path.join(ROOT, "data/decks/human_1207")
+
+
+def test_human_decks_are_legal():
+    """取り込んだ人間のリストはプールのカードだけで、同名 3 枚・Legendary 1 枚・部位の重複なしを守る。"""
+    paths = decklib.deck_paths([HUMAN])
+    assert len(paths) >= 30
+    for p in paths + [DECK]:
+        d = json.load(open(p))
+        assert decklib.check_deck(d, sizes=range(60, 81)) == [], p
+        assert "p" not in d and "player" not in d   # プレイヤー名は入れない
+
+
+def test_swap_decks_are_legal_and_vary():
+    """入れ替えデッキ: メイン 60 枚、同名 3 枚まで、Legendary 1 枚、装備は 5 部位に 1 つずつ。同じ seed なら同じデッキ。"""
+    paths = decklib.deck_paths([HUMAN])
+    m = decklib.meta()
+    ks, cards, equips = collections.Counter(), collections.Counter(), collections.Counter()
+    for seed in range(400):
+        d1, d2, info = decklib.pick_decks(seed, random.Random(seed), paths, 12, "v11")
+        assert (d1, d2, info) == decklib.pick_decks(seed, random.Random(seed), paths, 12, "v11")
+        for d, side in ((d1, "p1"), (d2, "p2")):
+            assert decklib.check_deck(d) == []
+            assert sorted(m[e]["subtype"] for e in d["equip"]) == sorted(decklib.SLOTS)
+            ks[info[side]["k"]] += 1
+            cards.update(d["deck"])
+            equips.update(d["equip"])
+    assert ks[0] > 0 and ks[12] > 0
+    # v1.1 のメインのカード・装備はすべてどこかの席に入る
+    for c in decklib.main_cards("v11"):
+        assert cards[c] > 0, c
+    for es in decklib.equip_by_slot("all").values():
+        for e in es:
+            assert equips[e] > 0, e
+
+
+def test_spec_changes_only_deck_choice():
+    """spec なしの局は以前と同じシナリオ（make_scenario の seed の使い方を変えていない）。"""
+    sc = scenario(DECK, DECK, 1000)
+    d = json.load(open(DECK))
+    assert sc["p1"]["equip"] == d["equip"] and sorted(sc["p1"]["deck"] + sc["p1"]["hand"]) == sorted(
+        c for c, n in d["deck"].items() for _ in range(n))
+    # 辞書で渡しても同じ
+    assert scenario(d, d, 1000) == sc
+
+
+V11_EQ = ["carrion_crown", "dead_threads", "gold_baited_hook", "base_of_the_mountain", "compass_of_sunken_depths"]
+
+
+def v11_scenario(h1, h2, deck):
+    side = lambda h: {"hero": "gravy_bones_shipwrecked_looter", "weapons": [], "equip": V11_EQ, "deck": list(deck), "hand": h}
+    return {"p1": side(h1), "p2": side(h2), "first": 1, "format": "cc", "turn": 0, "talishar": []}
+
+
+def push(tal, **want):
+    """一覧から want に合う入力を 1 つ選んで入れる。無ければ pass。"""
+    L = tal.send({"legal": True})["legal"]
+    for x in L:
+        if all(x["n"].get(k) == v for k, v in want.items()):
+            return tal.send(x["r"])
+    return tal.send([x for x in L if x["n"]["t"] == "pass"][0]["r"])
+
+
+def to_opt(t):
+    """Golden Tipple（赤、コスト 1）を出して Eye of Ophidia をピッチし、opt 2 のプロンプトまで進める。"""
+    push(t, t="play", card="golden_tipple_red")
+    push(t, t="pitch", card="eye_of_ophidia_blue")
+    for _ in range(8):
+        q = t.send({"legal": True, "candidates": True})
+        if q["state"]["phase"] == "OPT":
+            return q
+        push(t, t="pass")
+    raise AssertionError("OPT に来ない")
+
+
+OPT_DECK = ["sea_legs_yellow", "exorcism_red"] + ["avast_ye_blue", "jittery_bones_blue", "chart_the_high_seas_blue"] * 3
+
+
+def test_opt_inputs_round_trip():
+    """Eye of Ophidia の OPT: 上下の並べ方 6 通りが一覧に出て、検査（受け付け・パスの近道）を通り、正規化入力で並びどおりになる。"""
+    t = record.Talishar(v11_scenario(["golden_tipple_red", "eye_of_ophidia_blue", "avast_ye_blue", "avast_ye_blue"],
+                                     ["avast_ye_blue"] * 4, OPT_DECK), TAL)
+    try:
+        q = to_opt(t)
+        ns = [x["n"] for x in q["legal"]]
+        assert len(ns) == 6 and all(n["t"] == "opt" for n in ns)
+        c = record.check_point(t, q["legal"], q["candidates"], "OPT")
+        assert c["bad"] == [] and [e["kind"] for e in c["excluded"]] == ["pass_shortcut"]
+        res = t.step_norm({"t": "opt", "top": ["exorcism_red"], "bottom": ["sea_legs_yellow"]})
+        assert "error" not in res
+        deck = res["state"]["p1"]["deck"]
+        assert deck[0] == "exorcism_red" and deck[-1] == "sea_legs_yellow" and len(deck) == len(OPT_DECK)
+    finally:
+        t.close()
+
+
+def test_opt_pass_equals_keeping_order():
+    """OPT でのパスは「今の並びのまま上に戻す」と同じ状態になる（数えない入力: docs/TALISHAR_PROTOCOL.md §5.3）。"""
+    states = []
+    for inp in ({"p": 1, "mode": 99}, {"n": {"t": "opt", "top": ["sea_legs_yellow", "exorcism_red"], "bottom": []}}):
+        t = record.Talishar(v11_scenario(["golden_tipple_red", "eye_of_ophidia_blue", "avast_ye_blue", "avast_ye_blue"],
+                                         ["avast_ye_blue"] * 4, OPT_DECK), TAL)
+        try:
+            to_opt(t)
+            assert "error" not in t.send(inp)
+            states.append(t.send({"legal": True})["state"])
+        finally:
+            t.close()
+    assert states[0] == states[1]
+
+
+def test_base_of_the_mountain_prompt():
+    """Base of the Mountain でブロック → 手札のアクションを 1 枚ずつ選ぶ MAYCHOOSEMULTIZONE（パスで終わり）。検査を通る。"""
+    t = record.Talishar(v11_scenario(["back_alley_breakline_red", "avast_ye_blue", "avast_ye_blue", "avast_ye_blue"],
+                                     ["conqueror_of_the_high_seas_red", "sea_legs_yellow", "avast_ye_blue", "fiddlers_green_red"],
+                                     OPT_DECK), TAL)
+    try:
+        push(t, t="play", card="back_alley_breakline_red")
+        push(t, t="pitch", card="avast_ye_blue")
+        seen = None
+        for _ in range(12):
+            q = t.send({"legal": True, "candidates": True})
+            s = q["state"]
+            if s["phase"] == "MAYCHOOSEMULTIZONE":
+                seen = q
+                break
+            if s["phase"] == "B" and {"t": "block", "from": "char", "card": "base_of_the_mountain"} in [x["n"] for x in q["legal"]]:
+                push(t, t="block", card="base_of_the_mountain")
+            else:
+                push(t, t="pass")
+        assert seen is not None
+        ns = [x["n"] for x in seen["legal"]]
+        # アクションだけ（Block の Fiddler's Green は出ない）、パスあり
+        assert {"t": "choose", "zone": "myhand", "card": "sea_legs_yellow"} in ns and {"t": "pass"} in ns
+        assert not any(n.get("card") == "fiddlers_green_red" for n in ns)
+        assert record.check_point(t, seen["legal"], seen["candidates"], "MAYCHOOSEMULTIZONE")["bad"] == []
+        res = t.step_norm({"t": "choose", "zone": "myhand", "card": "sea_legs_yellow"})
+        assert "error" not in res and "sea_legs_yellow" not in res["state"]["p2"]["hand"]
+    finally:
+        t.close()
