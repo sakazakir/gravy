@@ -6,6 +6,7 @@
 - 文字の結果（status.json・log.jsonl・stdout.txt・bench の JSON など）→ <OUT_REPO>/<pod>/<相対パス>。
   SYNC_SEC（既定 120 秒）ごとに変わったものを 1 コミットで。BIG（256KB）を超えるものは BIG_SEC（既定 600 秒）ごと、
   TAIL_MAX（2MB）を超えるものは末尾だけ。iar-simu の outsync と同じ置き場所・同じ形なので、iar-simu の `check` も読める。
+  TAIL_MAX を超えた .jsonl（学習のログ）は、全体も <相対パス>.full として FULL_SEC（既定 1800 秒）ごとと終わりに上げる。
 - チェックポイント（ckpt_*.pt。書きかけの .tmp は見ない）→ <CKPT_REPO>/<CKPT_PREFIX>/<相対パス>。
   新しいものが出たら CKPT_SEC（既定 60 秒）以内に上げ、**消さずに残す**（台の自動削除・学習側の --keep で手元から消えても HF に残る）。
   上げたものの一覧を out/ckpt_synced.json に書く（これも文字なので外から見える）。
@@ -24,6 +25,8 @@ BIG = 256 * 1024
 TAIL_MAX = 2 * 1024 * 1024
 SKIP_EXT = (".pt", ".tmp", ".so", ".npz", ".npy", ".gz", ".tar", ".zip", ".pid", ".lock", ".bin")
 CKPT_LIST = "ckpt_synced.json"
+FULL_EXT = (".jsonl",)            # 末尾だけでは足りない記録（学習のログ）。TAIL_MAX を超えたら全体も <相対パス>.full で上げる
+FULL_MAX = 512 * 1024 * 1024
 
 
 def text_candidates(out: str) -> dict:
@@ -84,7 +87,9 @@ class Syncer:
         self.ckpt_prefix = os.environ.get("CKPT_PREFIX", "").strip("/")
         self.sent_text: dict = {}
         self.sent_ckpt: dict = {}
+        self.sent_full: dict = {}
         self.last_big = 0.0
+        self.last_full = 0.0
         if api is None:
             from huggingface_hub import HfApi   # 台の中だけで使う（pod.sh が pip で入れる）
             api = HfApi(token=os.environ.get("HF_TOKEN"))
@@ -111,6 +116,30 @@ class Syncer:
             self._commit(self.out_repo, ops, f"{self.pod}: out {len(ops)} files")
             for rel in done:
                 self.sent_text[rel] = cands[rel]
+        return len(ops)
+
+    def push_full(self) -> int:
+        """TAIL_MAX を超えた .jsonl は push_text では末尾しか上がらないので、全体を <相対パス>.full として別に上げる
+        （FULL_SEC ごとと終わりに。8 時間の学習の log.jsonl は 20 MB を超える）。書いている途中のファイルを読むので、
+        読んだ時点の最後の改行までを上げる。"""
+        if not self.out_repo:
+            return 0
+        cands = text_candidates(self.out)
+        todo = sorted(p for p, v in cands.items()
+                      if p.endswith(FULL_EXT) and TAIL_MAX < v[0] <= FULL_MAX and self.sent_full.get(p) != v)
+        ops, done = [], []
+        for rel in todo:
+            try:
+                with open(os.path.join(self.out, rel), "rb") as f:
+                    b = f.read()
+            except OSError:
+                continue
+            ops.append(self.op(path_in_repo=f"{self.pod}/{rel}.full", path_or_fileobj=b[: b.rfind(b"\n") + 1]))
+            done.append(rel)
+        if ops:
+            self._commit(self.out_repo, ops, f"{self.pod}: full {len(ops)} files")
+            for rel in done:
+                self.sent_full[rel] = cands[rel]
         return len(ops)
 
     def push_ckpt(self) -> int:
@@ -147,6 +176,14 @@ class Syncer:
                     print(f"[{time.strftime('%H:%M:%S')}] text {n}", flush=True)
             except Exception as e:   # noqa: BLE001
                 print(f"[{time.strftime('%H:%M:%S')}] text failed: {type(e).__name__}: {str(e)[:200]}", flush=True)
+            if now - self.last_full >= float(os.environ.get("FULL_SEC", 1800)):
+                self.last_full = now
+                try:
+                    n = self.push_full()
+                    if n:
+                        print(f"[{time.strftime('%H:%M:%S')}] full {n}", flush=True)
+                except Exception as e:   # noqa: BLE001
+                    print(f"[{time.strftime('%H:%M:%S')}] full failed: {type(e).__name__}: {str(e)[:200]}", flush=True)
 
     def loop(self):
         sync_sec = float(os.environ.get("SYNC_SEC", 120))
@@ -162,7 +199,7 @@ class Syncer:
 
     def final(self) -> bool:
         ok = True
-        for name, fn in (("ckpt", self.push_ckpt), ("text", lambda: self.push_text(True))):
+        for name, fn in (("ckpt", self.push_ckpt), ("text", lambda: self.push_text(True)), ("full", self.push_full)):
             for i in range(3):
                 try:
                     fn()

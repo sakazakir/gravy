@@ -378,3 +378,39 @@ def test_pod_setup_deadline_marks_slow_host(tmp_path):
     assert (out / "slow_host.txt").exists() and "pip_hf" in (out / "setup.txt").read_text()
     assert not (out / "results.json").exists() and (out / "DONE").exists()
     assert "-X DELETE" in curl
+
+
+def test_sync_full_log(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "out"
+    (out / "run").mkdir(parents=True)
+    line = b'{"iter": 1, "x": "' + b"a" * 100 + b'"}\n'
+    (out / "run" / "log.jsonl").write_bytes(line * (sync.TAIL_MAX // len(line) + 50) + b'{"iter": 2, "half')   # 書きかけの行
+    (out / "run" / "small.jsonl").write_bytes(line * 3)
+    (out / "stdout.txt").write_bytes(b"y\n" * (sync.TAIL_MAX // 2 + 50))   # .jsonl 以外は末尾だけのまま
+    monkeypatch.setenv("OUT_REPO", "o/out")
+    got = {}
+
+    class Hf:
+        def create_commit(self, repo_id, repo_type, operations, commit_message):
+            for o in operations:
+                got[o["path_in_repo"]] = o["path_or_fileobj"]
+    s = sync.Syncer(str(out), "vast-1", api=Hf(), op=lambda **k: k)
+    assert s.push_full() == 1
+    full = got["vast-1/run/log.jsonl.full"]
+    assert len(full) > sync.TAIL_MAX and full.endswith(b'"}\n') and full.count(b"\n") == sync.TAIL_MAX // len(line) + 50
+    assert list(got) == ["vast-1/run/log.jsonl.full"]
+    assert s.push_full() == 0                      # 変わっていなければ上げ直さない
+    # step からは FULL_SEC ごと、final では必ず。失敗しても外に例外を出さない
+    got.clear()
+    with open(out / "run" / "log.jsonl", "ab") as f:
+        f.write(b' line"}\n')
+    s.last_full = 100.0
+    s.step(100.0 + 1799, True, False)
+    assert "vast-1/run/log.jsonl.full" not in got
+    s.step(100.0 + 1800, True, False)
+    assert got["vast-1/run/log.jsonl.full"].endswith(b' line"}\n')
+    assert len(got["vast-1/run/log.jsonl"]) <= sync.TAIL_MAX
+    with open(out / "run" / "log.jsonl", "ab") as f:
+        f.write(line)
+    got.clear()
+    assert s.final() and "vast-1/run/log.jsonl.full" in got
