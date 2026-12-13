@@ -1,0 +1,43 @@
+# v1.1 で足す候補（12/7〜12/12 の人間の Gravy リストで 2% 以上に出たカード＋v1 のカードの色違い）。1行1枚、Talishar のカードID。
+# メイン
+loot_the_hold_blue
+last_ditch_effort_blue
+swiftwater_sloop_red
+eye_of_ophidia_blue
+oysten_heart_of_gold_yellow
+wailer_humperdinck_yellow
+fiddlers_green_red
+swabbie_yellow
+sink_below_red
+sea_floor_salvage_blue
+cheating_scoundrel_red
+violent_gusto_red
+exorcism_red
+sea_legs_yellow
+chowder_hearty_cook_yellow
+skeletal_puppetry_blue
+scrub_the_deck_blue
+loot_the_arsenal_blue
+give_no_quarter_blue
+moray_le_fay_yellow
+limpit_hop_a_long_yellow
+restless_bones_blue
+# v1 のカードの色違い
+saltwater_swell_red
+saltwater_swell_yellow
+jittery_bones_red
+jittery_bones_yellow
+golden_tipple_red
+golden_tipple_yellow
+back_alley_breakline_red
+back_alley_breakline_yellow
+# 装備
+crown_of_providence
+quickdodge_flexors
+circlet_of_eternal_end
+scuttle_toes
+base_of_the_mountain
+nullrune_hood
+balance_of_justice
+tricorn_of_saltwater_death
+crown_of_dominion

@@ -1,0 +1,129 @@
+## Loot the Hold [Blue] cost=0 pitch=3 pow= def=3 hp= | Pirate Necromancer Action
+Your next Pirate ally attack this turn gets "When this hits a hero, they discard a card. If they do, create a Gold token."
+Go again
+
+## Last Ditch Effort [Blue] cost=3 pitch=3 pow=4 def=3 hp= | Generic Action - Attack
+When this is played, if you have no cards in your deck, this gets +4{p} and go again.
+
+## Swiftwater Sloop [Red] cost=2 pitch=1 pow=6 def=2 hp= | Pirate Action - Attack
+High Tide - If there are 2 or more blue cards in your pitch zone, this gets go again.
+
+## Swiftwater Sloop [Yellow] cost=2 pitch=2 pow=5 def=2 hp= | Pirate Action - Attack
+High Tide - If there are 2 or more blue cards in your pitch zone, this gets go again.
+
+## Swiftwater Sloop [Blue] cost=2 pitch=3 pow=4 def=2 hp= | Pirate Action - Attack
+High Tide - If there are 2 or more blue cards in your pitch zone, this gets go again.
+
+## Eye of Ophidia [Blue] cost= pitch=3 pow= def= hp= | Generic Resource - Gem
+Legendary
+When this is pitched, opt 2.
+
+## Oysten, Heart of Gold [Yellow] cost=0 pitch=2 pow=3 def= hp=1 | Pirate Necromancer Action - Ally
+Action - {t}: Attack
+When this dies, create a Gold token.
+Watery Grave
+
+## Wailer Humperdinck [Yellow] cost=6 pitch=2 pow=11 def= hp=7 | Pirate Necromancer Action - Ally
+Action - {r}{r}{r} {r}{r}{r}, {t}: Attack
+Watery Grave
+
+## Fiddler's Green [Red] cost= pitch=1 pow= def=1 hp= | Generic Block
+When this is put into your graveyard from anywhere, gain 3{h}.
+
+## Fiddler's Green [Yellow] cost= pitch=2 pow= def=1 hp= | Generic Block
+When this is put into your graveyard from anywhere, gain 2{h}.
+
+## Fiddler's Green [Blue] cost= pitch=3 pow= def=1 hp= | Generic Block
+When this is put into your graveyard from anywhere, gain 1{h}.
+
+## Swabbie [Yellow] cost=3 pitch=2 pow=7 def= hp=3 | Pirate Necromancer Action - Ally
+Action - {r}{r}, {t}: Attack
+Watery Grave
+
+## Sink Below [Red] cost=0 pitch=1 pow= def=4 hp= | Generic Defense Reaction
+You may put a card from your hand on the bottom of your deck. If you do, draw a card.
+
+## Sink Below [Yellow] cost=0 pitch=2 pow= def=3 hp= | Generic Defense Reaction
+You may put a card from your hand on the bottom of your deck. If you do, draw a card.
+
+## Sink Below [Blue] cost=0 pitch=3 pow= def=2 hp= | Generic Defense Reaction
+You may put a card from your hand on the bottom of your deck. If you do, draw a card.
+
+## Sea Floor Salvage [Blue] cost=0 pitch=3 pow= def=3 hp= | Pirate Action
+Turn a card in a graveyard face-down. If it's yellow, create a Gold token.
+Go again
+
+## Cheating Scoundrel [Red] cost=0 pitch=1 pow= def=3 hp= | Pirate Action
+The next attack action card you play this turn gets +3{p} and "When this attacks, wager with the defending hero. The winner creates a Gold token."
+The next time you would lose a wager this turn, instead you may discard a card. If you do, you win the wager.
+Go again
+
+## Sea Legs [Yellow] cost=3 pitch=2 pow=6 def=3 hp= | Generic Action - Attack
+When this is discarded, create a Goldkiss Rum token.
+
+## Chowder, Hearty Cook [Yellow] cost=3 pitch=2 pow=3 def= hp=3 | Pirate Necromancer Action - Ally
+Action - {t}: Attack
+Instant - {t}: Gain 1{h}
+Watery Grave
+
+## Scrub the Deck [Blue] cost=0 pitch=3 pow= def=3 hp= | Pirate Action
+Destroy the top card of target hero's deck. If it's yellow, create a Gold token.
+Go again
+
+## Loot the Arsenal [Blue] cost=0 pitch=3 pow= def=3 hp= | Pirate Necromancer Action
+Your next Pirate ally attack this turn gets "When this hits a hero, destroy a card in their arsenal. If you do, create a Gold token."
+Go again
+
+## Give No Quarter [Blue] cost=0 pitch=3 pow= def=3 hp= | Pirate Necromancer Action
+The next 2 ally cards with watery grave you play this turn cost {r}{r}{r} less to play.
+Go again
+
+## Moray le Fay [Yellow] cost=0 pitch=2 pow=0 def= hp=3 | Pirate Necromancer Action - Ally
+Action - {t}: Attack
+Instant - {r}, {t}: Put a +1{p} counter on target ally.
+Watery Grave
+
+## Limpit, Hop-a-long [Yellow] cost=0 pitch=2 pow=2 def= hp=1 | Pirate Necromancer Action - Ally
+Action - {r}, {t}: Attack. Go again
+Watery Grave
+
+## Restless Bones [Red] cost=2 pitch=1 pow=6 def=3 hp= | Pirate Necromancer Action - Attack
+When this attacks, you may discard a card or destroy the top card of your deck. If that card has watery grave, this gets go again.
+
+## Restless Bones [Yellow] cost=2 pitch=2 pow=5 def=3 hp= | Pirate Necromancer Action - Attack
+When this attacks, you may discard a card or destroy the top card of your deck. If that card has watery grave, this gets go again.
+
+## Restless Bones [Blue] cost=2 pitch=3 pow=4 def=3 hp= | Pirate Necromancer Action - Attack
+When this attacks, you may discard a card or destroy the top card of your deck. If that card has watery grave, this gets go again.
+
+## Crown of Providence [] cost= pitch= pow= def=2 hp= | Generic Equipment - Head
+When this defends, you may put a card from your hand or arsenal on the bottom of your deck. If you do, draw a card.
+Blade Break
+
+## Quickdodge Flexors [] cost= pitch= pow= def=0 hp= | Generic Equipment - Legs
+Defense Reaction - {r}: Add this to the active chain link as a defending card. It has 2 base {d} this chain link.
+At the beginning of the end phase, if this defended this turn, destroy it.
+
+## Scuttle Toes [] cost= pitch= pow= def=0 hp= | Necromancer Equipment - Legs
+Instant - {r}{r}, destroy this: {u} target ally you control. Destroy it at the beginning of the end phase.
+Arcane Barrier 1
+
+## Base of the Mountain [] cost= pitch= pow= def=* hp= | Generic Equipment - Legs
+When this defends, banish any number of action cards from your hand, then add them to the chain link as defending cards.
+This card's {d} is equal to the number of action cards defending on the active chain link.
+Blade Break
+
+## Nullrune Hood [] cost= pitch= pow= def=0 hp= | Generic Equipment - Head
+Arcane Barrier 1
+
+## Balance of Justice [] cost= pitch= pow= def=2 hp= | Generic Equipment - Head
+Instant - Destroy this: Draw a card. Activate this only if an opponent has drawn 2 or more cards this turn.
+Guardwell
+
+## Tricorn of Saltwater Death [] cost= pitch= pow= def=1 hp= | Pirate Necromancer Equipment - Head
+When this defends, you may discard a card with watery grave. If you do, draw a card.
+Blade Break
+
+## Crown of Dominion [] cost= pitch= pow= def= hp= | Generic Equipment - Head
+Your hero is Royal.
+When this is equipped, create a Gold token.
