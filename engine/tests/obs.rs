@@ -40,36 +40,38 @@ fn cobs(g: &Game, v: u8) -> Vec<u8> {
     o
 }
 
-fn shuffle(x: &mut [u8], rng: &mut Rng) {
-    for i in (1..x.len()).rev() {
-        let j = rng.below(i + 1);
-        x.swap(i, j);
-    }
-}
-
-/// 席 v から見えない情報だけを並べ直す: 相手の手札＋デッキ＋裏向きアーセナルを混ぜて配り直し、自分のデッキの順も混ぜる。
+/// 席 v から見えない情報だけを並べ直す（エンジンの determinize: 既知情報を保ったまま、相手の手札＋裏向きアーセナル＋デッキの
+/// 知られていない位置を配り直し、自分のデッキの知らない部分を混ぜる）。
 fn perturb_hidden(g: &Game, v: u8, seed: u64) -> Game {
     let mut h = *g;
-    let mut rng = Rng::new(seed);
+    h.determinize(v, seed);
+    h
+}
+
+/// 相手のリストを知らない前提の確認用: 相手の隠れたカードのうち既知でない 1 枚を、別の種類のカードに差し替える
+/// （相手のデッキの中身が違っても方策の観測は変わらないはず）。差し替えられる所が無ければ None。
+fn swap_unknown_opp_card(g: &Game, v: u8, rng: &mut Rng) -> Option<Game> {
+    let mut h = *g;
     let o = (1 - v) as usize;
     let p = &mut h.p[o];
-    let nh = p.hand.len();
-    let nd = p.deck.len();
-    let ars = p.arsenal != 0 && !p.arsenal_up;
-    let mut buf: Vec<u8> = p.hand.as_slice().iter().chain(p.deck.as_slice()).copied().collect();
-    if ars {
-        buf.push(p.arsenal);
+    let len = p.deck.len();
+    let lo = (p.kn.top_pub as usize).min(len);
+    let hi = (len - (p.kn.bot_pub as usize).min(len)).max(lo);
+    // デッキの知られていない位置で、kdeck・khid に無い種類
+    let cands: Vec<usize> =
+        (lo..hi).filter(|&j| p.kn.kdeck.find(p.deck.c[j]).is_none() && p.kn.khid.find(p.deck.c[j]).is_none()).collect();
+    if cands.is_empty() {
+        return None;
     }
-    shuffle(&mut buf, &mut rng);
-    p.hand.c[..nh].copy_from_slice(&buf[..nh]);
-    p.deck.c[..nd].copy_from_slice(&buf[nh..nh + nd]);
-    if ars {
-        p.arsenal = buf[nh + nd];
+    let j = cands[rng.below(cands.len())];
+    let old = p.deck.c[j];
+    // 置き換える種類（表にある実装済みのカードのうち、別のもの）
+    let new = if old == gravy_engine::cards_gen::AVAST_YE_BLUE { gravy_engine::cards_gen::JITTERY_BONES_BLUE } else { gravy_engine::cards_gen::AVAST_YE_BLUE };
+    p.deck.c[j] = new;
+    if j < p.kn.top_own as usize {
+        p.kn.ktop[j] = new;
     }
-    let d = &mut h.p[v as usize].deck;
-    let n = d.len();
-    shuffle(&mut d.c[..n], &mut rng);
-    h
+    Some(h)
 }
 
 /// 席を入れ替えた局面（プレイヤー 0 と 1 の中身と、席の番号を持つ項目をすべて入れ替える）。
@@ -144,8 +146,76 @@ fn policy_obs_does_not_leak_hidden_info() {
         }
     }
     // critic 用は隠れ情報を見るので、並べ直すと多くは変わる（デッキの上 4 枚・相手の手札の内訳。無作為の長い局では
-    // デッキが尽きた局面が多く、変わらないこともある）
-    assert!(critic_changed * 2 > checks, "critic が変わった割合 {critic_changed}/{checks}");
+    // デッキが尽きた局面や、デッキが既知の下の区間だけになった局面が多く、変わらないこともある）
+    assert!(critic_changed * 3 > checks, "critic が変わった割合 {critic_changed}/{checks}");
+}
+
+#[test]
+fn policy_obs_does_not_depend_on_opponent_list() {
+    // 版 2: 相手のデッキリストは知らない前提。相手の隠れたカード（既知でないもの）の種類を変えても方策の観測は変わらない
+    let states = sample_states(30, 7, 3000);
+    let mut rng = Rng::new(99);
+    let mut n = 0;
+    for (i, g) in states.iter().enumerate() {
+        for v in 0..2u8 {
+            if let Some(h) = swap_unknown_opp_card(g, v, &mut rng) {
+                assert!(h.kn_check().is_ok());
+                assert_eq!(pobs(g, v), pobs(&h, v), "局面 {i} 席 {v}: 相手のデッキの中身を変えたら方策の観測が変わった");
+                n += 1;
+            }
+        }
+    }
+    assert!(n > 200, "確かめた数 {n}");
+}
+
+#[test]
+fn determinize_keeps_known_info_and_card_counts() {
+    let states = sample_states(30, 5, 3000);
+    let mut moved = 0;
+    for (i, g) in states.iter().enumerate() {
+        for v in 0..2u8 {
+            let h = perturb_hidden(g, v, i as u64 * 7 + v as u64);
+            assert!(h.kn_check().is_ok(), "局面 {i} 席 {v}: {:?}", h.kn_check());
+            for k in 0..2 {
+                assert_eq!(g.card_count(k), h.card_count(k));
+                // 種類ごとの総数（手札＋アーセナル＋デッキ）も同じ
+                let multiset = |x: &Game| {
+                    let p = &x.p[k];
+                    let mut m: Vec<u8> = p.hand.as_slice().iter().chain(p.deck.as_slice()).copied().collect();
+                    m.push(p.arsenal);
+                    m.sort_unstable();
+                    m
+                };
+                assert_eq!(multiset(g), multiset(&h));
+            }
+            let (me, op) = (v as usize, 1 - v as usize);
+            // viewer の手札・アーセナルは動かない
+            assert_eq!(g.p[me].hand.as_slice(), h.p[me].hand.as_slice());
+            assert_eq!(g.p[me].arsenal, h.p[me].arsenal);
+            // 全員が知っている上・下、自分が知っている上は動かない
+            let (gd, hd) = (&g.p[op].deck, &h.p[op].deck);
+            let k = &g.p[op].kn;
+            for j in 0..gd.len() {
+                if k.is_pub_pos(j, gd.len()) {
+                    assert_eq!(gd.c[j], hd.c[j], "局面 {i}: 相手のデッキの公開の位置 {j}");
+                }
+            }
+            let (gd, hd) = (&g.p[me].deck, &h.p[me].deck);
+            let k = &g.p[me].kn;
+            for j in 0..gd.len() {
+                if k.is_own_pos(j, gd.len()) {
+                    assert_eq!(gd.c[j], hd.c[j], "局面 {i}: 自分のデッキの知っている位置 {j}");
+                }
+            }
+            // 「手札にあると知られている」相手のカードは手札（か裏向きアーセナル）に残る
+            for &c in g.p[op].kn.khand.as_slice() {
+                let p = &h.p[op];
+                assert!(p.hand.find(c).is_some() || (p.arsenal == c && !p.arsenal_up), "局面 {i}: 手札の既知 {c}");
+            }
+            moved += (g.p[op].hand.as_slice() != h.p[op].hand.as_slice()) as usize;
+        }
+    }
+    assert!(moved > 100, "相手の手札が配り直された数 {moved}");
 }
 
 #[test]

@@ -229,6 +229,8 @@ pub struct Player {
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
     /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
     pub card_adj: i8,
+    /// 既知情報（規則では読まない。観測と determinize 用。know.rs）
+    pub kn: crate::know::Know,
 }
 
 /// 対局全体。`Copy` の POD（ヒープなし）。
@@ -436,6 +438,7 @@ impl Game {
         }
         let c = self.p[pl].deck.remove(0);
         self.p[pl].hand.push(c);
+        self.kn_deck_removed(player, 0, c, true);
         if main_phase {
             // Anka: 相手が次に引いたとき 1 枚捨てる（CoreLogic.php:4189-4197）
             // 効果は後ろから全部見る（1 つごとに誘発を 1 つ積んで効果を消す）

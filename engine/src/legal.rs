@@ -313,9 +313,15 @@ impl Game {
                 let Some(i) = self.p[pl].hand.find(arg) else { return };
                 self.p[pl].hand.remove(i);
                 if self.phase == PH_P {
+                    self.kn_hand_public(p, arg);
                     self.pitch_card(arg);
                 } else {
+                    let pend = self.pending_naa[pl];
                     self.play_card(arg, F_HAND, i as u8);
+                    // 解決ステップ中のアクションは手札に戻る（StorePendingNAA）。そのときは公開されていない
+                    if !(self.pending_naa[pl] == arg && pend != arg) {
+                        self.kn_hand_public(p, arg);
+                    }
                 }
             }
             A_EQUIP => {
@@ -345,6 +351,10 @@ impl Game {
                 self.p[pl].arsenal = 0;
                 self.p[pl].arsenal_up = false;
                 self.play_card(c, F_ARS, 0);
+                // 解決ステップ中のアクションはアーセナルに戻る（公開されていない）
+                if self.p[pl].arsenal != c {
+                    self.kn_hand_public(p, c);
+                }
             }
             A_TO_ARS => {
                 let Some(i) = self.p[pl].hand.find(arg) else { return };
@@ -422,6 +432,7 @@ impl Game {
                     if let Some(c) = self.forced_pitch() {
                         let pl = self.current as usize;
                         self.p[pl].hand.remove(0);
+                        self.kn_hand_public(pl as u8, c);
                         changed = true;
                         self.pitch_card(c);
                     }
@@ -480,6 +491,9 @@ impl Game {
                         if cards::hand_playable(self, self.main, c, PH_M, true, F_HAND, true) {
                             self.p[m].hand.remove(hi);
                             self.play_card(c, F_HAND, hi as u8);
+                            if self.pending_naa[m] != c {
+                                self.kn_hand_public(m as u8, c);
+                            }
                             changed = true;
                         }
                     }

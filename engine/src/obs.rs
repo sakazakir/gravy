@@ -1,30 +1,37 @@
 //! 観測の符号化（学習・探索用。ルールとは別のモジュール。版番号 `OBS_VERSION` つき）。
 //!
 //! - 方策の観測 `write_policy_obs`: 席 `viewer` から見える情報だけ（`OBS_DIM` バイトの u8）。
-//!   人が見られる情報（公開ゾーン、枚数、自分の手札・アーセナル）と、自分・相手のリストから導ける情報
-//!   （自分のデッキの残りの内訳、相手の「見えていないカード（手札＋デッキ＋裏向きアーセナル）」の合計の内訳）を入れる。
-//!   **入れない**: 相手の手札の中身、相手の裏向きアーセナル、両者のデッキの順番。
-//!   「デッキの上を知っている」状態（Compass で見た、Murderous Rabble・Saltwater Swell で公開された等）はエンジンが追跡していないので
-//!   この版には無い（次の版で足す。足す場所の案は pyenv/README.md）。
-//! - critic 用の追加 `write_critic_extra`: 隠れ情報（相手の手札の内訳、相手の裏向きアーセナル、両者のデッキの上から `TOP_K` 枚）。
+//!   人が見られる情報（公開ゾーン、枚数、自分の手札・アーセナル）と、自分のリストから導ける情報（自分のデッキの残りの内訳）、
+//!   既知情報（know.rs: 自分が知っている自分のデッキの上、相手のデッキの上の公開カード、相手・自分について「デッキにある」
+//!   「手札にある」「どこかにある」と全員が知っているカード）を入れる。
+//!   **入れない**: 相手の手札の中身、相手の裏向きアーセナル、両者のデッキの順番（知っている所を除く）、
+//!   **相手のデッキリスト**（版 1 にあった「相手の見えていないカードの合計の内訳」は相手のリストを知っている前提なので外した）。
+//! - critic 用の追加 `write_critic_extra`: 隠れ情報（相手の手札・裏向きアーセナル・デッキの内訳、両者のデッキの上から `TOP_K` 枚）。
 //! - `obs_layout()` / `critic_layout()`: 各区間の（名前、長さ、最大値の目安）。Python 側の正規化（1/最大値）と解析に使う。
 //!
 //! 符号化は 1 本の関数（`encode_policy`）を「書き込み」と「区間の名前の記録」の 2 つの受け手で呼ぶので、
 //! 書き込みと名前の表がずれない（テストで長さの合計 == OBS_DIM を確かめる）。書き込みの経路は確保なし。
 //! 値は 0..=255 に切り詰める。符号つきの値は「正の部分」「負の部分」の 2 次元に分ける。
 //! 席に依らない（me = viewer、op = 相手。席の番号そのものは入れない）ので、席を入れ替えた局面は同じ観測になる。
+//!
+//! カードの種類の次元は「表にあるカードの数」`NC`（= cards_gen::N_CARDS - 1。ID 順）。カードを表に足すと `NC` が増え、
+//! カードの区間の後ろの区間の位置がずれるので `OBS_DIM` が変わる（版は同じ番号のまま、Python 側は OBS_DIM と obs_layout() の
+//! 名前で区間を引く）。学習済みのネットを引き継ぐときは、区間の名前と ID 順の並び（新しいカードは各区間の末尾に入る）で
+//! 重みを写す（engine/README.md「観測の版」）。
 
 use crate::cards_gen::*;
 use crate::game::*;
 use crate::types::*;
 
 /// 観測の版。中身・並びを変えたら上げる（学習済みのネットは版が違うと使えない）。
-pub const OBS_VERSION: u32 = 1;
+pub const OBS_VERSION: u32 = 2;
 
 /// カードの種類の数（ID 1..N_CARDS-1。0 は「なし」なので入れない）。
 pub const NC: usize = N_CARDS - 1;
 /// critic に入れるデッキの上の枚数。
 pub const TOP_K: usize = 4;
+/// 方策に入れる既知のデッキの上の枚数（know::KTOP と同じ）。
+pub const KN_TOP: usize = crate::know::KTOP;
 /// 観測に入れる Ally のスロット数（行動 A_ALLY の引数と同じ上限）。
 pub const OBS_ALLIES: usize = 16;
 /// 装備（ヒーロー含む）のスロット数。
@@ -34,17 +41,7 @@ const N_LK: usize = 13; // 層の種類 0..=12
 const N_FROM: usize = 7; // F_NONE..=F_DECK
 const N_EFF_IDS: usize = 15; // E_GRAVY(1)..=E_LEY_B(15)
 
-/// Ally のカード（観測の one-hot の並び）。これ以外の Ally は「その他」。
-const ALLY_CARDS: [u8; 5] = [
-    ANKA_DRAG_UNDER_YELLOW,
-    CHUM_FRIENDLY_FIRST_MATE_YELLOW,
-    RIGGERMORTIS_YELLOW,
-    SAWBONES_DOCK_HAND_YELLOW,
-    SCOOBA_SALTY_SEA_DOG_YELLOW,
-];
-/// 装備スロットのカード（ヒーロー＋装備 5 種）。これ以外は「その他」。
-const EQUIP_CARDS: [u8; 6] =
-    [GRAVY_BONES_SHIPWRECKED_LOOTER, CARRION_CROWN, COMPASS_OF_SUNKEN_DEPTHS, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS];
+// Ally・装備スロットの one-hot の並びは cards_gen::ALLY_CARDS・EQUIP_CARDS（表にある Ally・ヒーローと装備、ID 順）。それ以外は「その他」。
 
 // ---------------- 長さ（手で数えた値。tests/obs.rs で obs_layout() の合計と一致を確かめる） ----------------
 const EQUIP_SLOT_DIM: usize = (EQUIP_CARDS.len() + 2) + 3 + 2 + 3; // カード(なし・6種・その他)、状態、防御±、uses・on_chain・tapped
@@ -54,10 +51,11 @@ const PLAYER_DIM: usize = PLAYER_SCALARS + 3 + OBS_EQUIP * EQUIP_SLOT_DIM + OBS_
 const GLOBAL_DIM: usize = N_PHASES * 2 + 4 + (NC + 1) * 3 + N_FROM + 3 + 4 + 2 * N_EFF_IDS;
 const CHAIN_DIM: usize = 4 + (NC + 1) + 1 + N_FROM + 18 + 2 + NC * 2 + 11;
 const LAYER_DIM: usize = 1 + N_LK + (NC + 1) + 1 + N_LK + NC * 2;
-const CARDVEC_DIM: usize = NC * 13;
+const CARDVEC_DIM: usize = NC * 12;
+const KNOW_DIM: usize = 2 * KN_TOP * (NC + 1) + 5 + 6 * NC;
 
 /// 方策の観測の長さ。
-pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM;
+pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM;
 /// critic 用の追加の長さ。
 pub const COBS_DIM: usize = NC * 3 + 2 * TOP_K * (NC + 1);
 
@@ -401,16 +399,45 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     if op.arsenal_up {
         s.add(b, op.arsenal);
     }
-    // 相手の見えていないカード（手札＋デッキ＋裏向きのアーセナル）の合計の内訳（相手のリストが分かっている前提）
-    let b = s.cards("op.", "cards.unseen", 3);
-    for &c in op.hand.as_slice() {
+
+    // ---------------- 既知情報（know.rs） ----------------
+    // 自分のデッキの上で自分が知っているカード（Compass・Chart で見た、公開された）
+    let mk = &me.kn;
+    let own_n = mk.top_owner().min(me.deck.len());
+    for k in 0..KN_TOP {
+        s.oh("me.known_", TOP_NAMES[k], NC + 1, if k < own_n { (me.deck.c[k] & 0x7f) as usize } else { usize::MAX });
+    }
+    // 相手が自分について知っていること
+    s.s("me.", "kn.top_pub", mk.top_pub as i32, 2);
+    s.s("me.", "kn.bot_pub", mk.bot_pub as i32, 12);
+    let b = s.cards("me.", "known.deck", 3);
+    g.kn_for_each_known_deck(v, |c| s.add(b, c));
+    let b = s.cards("me.", "known.hand", 2);
+    for &c in mk.khand.as_slice() {
         s.add(b, c);
     }
-    for &c in op.deck.as_slice() {
+    let b = s.cards("me.", "known.hidden", 2);
+    for &c in mk.khid.as_slice() {
         s.add(b, c);
     }
-    if !op.arsenal_up {
-        s.add(b, op.arsenal);
+    // 相手のデッキの上の公開カード
+    let ok = &op.kn;
+    let pub_n = (ok.top_pub as usize).min(op.deck.len());
+    for k in 0..KN_TOP {
+        s.oh("op.known_", TOP_NAMES[k], NC + 1, if k < pub_n { (op.deck.c[k] & 0x7f) as usize } else { usize::MAX });
+    }
+    s.s("op.", "kn.top_pub", ok.top_pub as i32, 2);
+    s.s("op.", "kn.top_own", ok.top_own as i32, 2); // 相手が自分のデッキの上を何枚見たか（中身は入れない）
+    s.s("op.", "kn.bot_pub", ok.bot_pub as i32, 12);
+    let b = s.cards("op.", "known.deck", 3);
+    g.kn_for_each_known_deck(o, |c| s.add(b, c));
+    let b = s.cards("op.", "known.hand", 2);
+    for &c in ok.khand.as_slice() {
+        s.add(b, c);
+    }
+    let b = s.cards("op.", "known.hidden", 2);
+    for &c in ok.khid.as_slice() {
+        s.add(b, c);
     }
 }
 
@@ -509,4 +536,16 @@ pub fn critic_layout() -> Vec<(String, usize, u8)> {
     let mut l = Layout { v: Vec::new() };
     encode_critic(&g, 0, &mut l);
     l.v
+}
+
+/// 方策の観測の j 番目の次元の区間の名前（診断用。確保あり）。
+pub fn obs_layout_name(j: usize) -> String {
+    let mut at = 0;
+    for (name, len, _) in obs_layout() {
+        if j < at + len {
+            return format!("{name}[{}]", j - at);
+        }
+        at += len;
+    }
+    format!("?{j}")
 }

@@ -650,6 +650,8 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             CARRION_CROWN => {
                 g.draw(p, true);
             }
+            // LookAtTopCard（PEEKTOPCARD、持ち主だけ）。規則の状態は変わらない
+            COMPASS_OF_SUNKEN_DEPTHS => g.kn_peek_top(p, 1),
             _ => {}
         },
         F_PLAY => match l.card {
@@ -690,6 +692,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 g.add_dq(OP_C_CALL_DO, p, 0, true);
             }
             CHART_THE_HIGH_SEAS_BLUE => {
+                g.kn_peek_top(p, 2); // 上 2 枚は本人の SETDQCONTEXT だけ（持ち主だけが見る）
                 let d = &g.p[pl].deck;
                 let n = d.len().min(2);
                 let blue = (0..n).any(|i| color(d.c[i]) == 3);
@@ -721,6 +724,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             }
             MURDEROUS_RABBLE_BLUE => {
                 if !g.p[pl].deck.is_empty() {
+                    g.kn_reveal_top(p, 1); // Deck::Reveal（公開）
                     let top = g.p[pl].deck.c[0];
                     let pv = ci(top).pitch.max(0);
                     if g.n_chain > 0 {
@@ -742,6 +746,9 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 g.add_effect(E_LEY_B, p, 0);
             }
             SALTWATER_SWELL_BLUE => {
+                if !g.p[pl].deck.is_empty() {
+                    g.kn_reveal_top(p, 1); // Deck::Reveal（公開）。青ならそのままピッチ置き場へ
+                }
                 if !g.p[pl].deck.is_empty() && color(g.p[pl].deck.c[0]) == 3 {
                     g.pitch_from_deck(p, 0);
                 }
@@ -1098,6 +1105,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
                 let c = g.p[dl].arsenal;
                 g.p[dl].arsenal = 0;
                 g.p[dl].arsenal_up = false;
+                g.kn_hand_public(d, c);
                 g.add_graveyard(c, d, false);
                 n = 1;
             }
@@ -1141,6 +1149,7 @@ fn discard_from_hand(g: &mut Game, p: u8, i: usize) -> u8 {
         return 0;
     }
     let c = g.p[pl].hand.remove(i);
+    g.kn_hand_public(p, c);
     g.add_graveyard(c, p, false);
     c
 }
@@ -1218,6 +1227,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 Lr::Mz(Z_MYDECK, i) => {
                     if (i as usize) < g.p[pl].deck.len() {
                         let c = g.p[pl].deck.remove(i as usize);
+                        g.kn_deck_removed(p, i as usize, c, false);
                         // Back Alley Breakline の誘発は効果の元（EffectContext）が A・AA・E のときだけ（CardSetters.php:803-806）。
                         // Blood in the Water は防御リアクション（DR）なので誘発しない（trace g1002 #60）。
                         g.add_graveyard(c, p, f.p as u8 == JITTERY_BONES_BLUE);
@@ -1293,6 +1303,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             let rem = rem.min(g.p[pl].deck.len());
             for _ in 0..rem {
                 let c = g.p[pl].deck.remove(0);
+                g.kn_deck_removed(p, 0, c, false);
                 g.add_graveyard(c, p, true);
                 if color(c) == 2 {
                     g.put_item(GOLD, p, 1);
@@ -1327,6 +1338,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 g.add_graveyard(TIP_THE_BARKEEP_BLUE, p, false);
             } else {
                 g.p[pl].deck.push(TIP_THE_BARKEEP_BLUE);
+                g.kn_put_bottom(p);
             }
             Ret::Static(last)
         }
@@ -1359,6 +1371,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if i < g.p[ol].grave.len() {
                 let c = g.p[ol].grave.remove(i) & 0x7f;
                 g.p[ol].deck.push(c);
+                g.kn_put_bottom(owner);
             }
             g.put_item(GOLD, p, 1);
             Ret::Static(last)
@@ -1452,6 +1465,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if let Lr::Mz(Z_MYDECK, i) = last {
                 if (i as usize) < g.p[pl].deck.len() {
                     let c = g.p[pl].deck.remove(i as usize);
+                    g.kn_deck_removed(p, i as usize, c, false);
                     g.add_graveyard(c, p, true);
                 }
                 g.shuffle_deck(p);

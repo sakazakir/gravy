@@ -122,9 +122,9 @@ def gen(order):
     allies = [cid for cid, _ in order if cards[cid]["subtype"] == "Ally"]
     equips = [cid for cid, _ in order if cards[cid]["type"] in ("C", "E")]
     w("/// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。")
-    w(f"pub static ALLY_CARDS: [u8; {len(allies)}] = [{', '.join(a.upper() for a in allies)}];")
+    w(f"pub const ALLY_CARDS: [u8; {len(allies)}] = [{', '.join(a.upper() for a in allies)}];")
     w("/// 表にあるヒーロー・装備のカード（ID 順）。観測の装備スロットの one-hot の並び。")
-    w(f"pub static EQUIP_CARDS: [u8; {len(equips)}] = [{', '.join(a.upper() for a in equips)}];")
+    w(f"pub const EQUIP_CARDS: [u8; {len(equips)}] = [{', '.join(a.upper() for a in equips)}];")
     w("")
     w("/// Talishar の文字列 ID からカード ID を引く（設定・照合用。対局の経路では使わない）。")
     w("pub fn card_by_id(s: &str) -> Option<u8> {")
