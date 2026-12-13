@@ -1,0 +1,9 @@
+target/
+__pycache__/
+*.pyc
+*.so
+/traces/
+/runs/
+.venv/
+*.npz
+*.pt

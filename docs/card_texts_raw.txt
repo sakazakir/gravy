@@ -1,0 +1,247 @@
+## Gravy Bones [] cost= pitch= pow= def= hp=20 int=4 | Pirate Necromancer Hero - Young
+Instant - {t}, destroy a Gold you control: Draw a card, then discard a card.
+If a blue card has been put into your graveyard this turn, you may play cards with watery grave from your graveyard.
+
+## Gravy Bones, Shipwrecked Looter [] cost= pitch= pow= def= hp=40 int=4 | Pirate Necromancer Hero
+Instant - {t}, destroy a Gold you control: Draw a card, then discard a card.
+If a blue card has been put into your graveyard this turn, you may play cards with watery grave from your graveyard.
+
+## Anka, Drag Under [Yellow] cost=2 pitch=2 pow=5 def= hp=3 int= | Pirate Necromancer Action - Ally
+Action - {r}, {t}: Attack
+Instant - {t}, discard a card with watery grave: The next time an opponent draws one or more cards this action phase, they discard a card.
+Watery Grave
+
+## Avast Ye! [Blue] cost=0 pitch=3 pow= def=3 hp= int= | Pirate Necromancer Action
+Your next Pirate ally attack this turn gets go again and "When this hits a hero, create a Gold token."
+Go again
+
+## Blood in the Water [Red] cost=0 pitch=1 pow= def=4 hp= int= | Pirate Necromancer Defense Reaction
+When this defends, you may discard a card or destroy the top card of your deck. If that card has watery grave, this gets +2{d}.
+
+## Call to the Grave [Blue] cost=0 pitch=3 pow= def=2 hp= int= | Generic Action
+Search your deck for a card, put it into your graveyard, then shuffle.
+Go again
+
+## Chart the High Seas [Blue] cost=0 pitch=3 pow= def=3 hp= int= | Pirate Necromancer Action
+Look at the top 2 cards of your deck. You may pitch a blue card from among them. Put the rest into your graveyard.
+Create a Gold token for each yellow card put into your graveyard this way.
+Go again
+
+## Chum, Friendly First Mate [Yellow] cost=4 pitch=2 pow=4 def= hp=6 int= | Pirate Necromancer Action - Ally
+Action - {t}: Attack
+Instant - {t}, discard a card with watery grave: Until end of turn, opponents must choose this as the target of attacks if able.
+Watery Grave
+
+## Conqueror of the High Seas [Red] cost=4 pitch=1 pow=7 def=3 hp= int= | Pirate Action - Attack
+When this hits a hero, destroy all cards in their arsenal. Create a Gold token for each card destroyed this way.
+High Tide - If there are 2 or more blue cards in your pitch zone, this gets +1{p} and go again.
+
+## Golden Tipple [Red] cost=1 pitch=1 pow=3 def=2 hp= int= | Pirate Action - Attack
+When this attacks, you may discard a yellow card. If you do, draw a card and create a Gold token.
+Go again
+
+## Golden Tipple [Yellow] cost=1 pitch=2 pow=2 def=2 hp= int= | Pirate Action - Attack
+When this attacks, you may discard a yellow card. If you do, draw a card and create a Gold token.
+Go again
+
+## Golden Tipple [Blue] cost=1 pitch=3 pow=1 def=2 hp= int= | Pirate Action - Attack
+When this attacks, you may discard a yellow card. If you do, draw a card and create a Gold token.
+Go again
+
+## Jittery Bones [Red] cost=0 pitch=1 pow=4 def=3 hp= int= | Pirate Necromancer Action - Attack
+When this attacks, you may discard a card or destroy the top card of your deck. If that card has watery grave, this gets go again.
+
+## Jittery Bones [Yellow] cost=0 pitch=2 pow=3 def=3 hp= int= | Pirate Necromancer Action - Attack
+When this attacks, you may discard a card or destroy the top card of your deck. If that card has watery grave, this gets go again.
+
+## Jittery Bones [Blue] cost=0 pitch=3 pow=2 def=3 hp= int= | Pirate Necromancer Action - Attack
+When this attacks, you may discard a card or destroy the top card of your deck. If that card has watery grave, this gets go again.
+
+## Murderous Rabble [Blue] cost=0 pitch=3 pow=0 def=3 hp= int= | Pirate Action - Attack
+When this attacks, reveal the top card of your deck. This gets +X{p}, where X is the pitch value of the card revealed this way.
+Go again
+
+## Portside Exchange [Blue] cost=0 pitch=3 pow= def=3 hp= int= | Pirate Action
+Discard a card, then draw a card. If a yellow card is discarded this way, create a Gold token.
+Go again
+
+## Prismatic Leyline [Yellow] cost=0 pitch=2 pow= def=3 hp= int= | Generic Action
+Your next red attack this turn gets +1{p}, your next yellow gets +2{p}, and your next blue gets +3{p}.
+Go again
+
+## Riggermortis [Yellow] cost=1 pitch=2 pow=6 def= hp=1 int= | Pirate Necromancer Action - Ally
+Action - {r}, {t}: Attack
+Watery Grave
+
+## Saltwater Swell [Red] cost=1 pitch=1 pow=3 def=3 hp= int= | Pirate Action - Attack
+When this attacks, reveal the top card of your deck. If it's blue, pitch it.
+Go again
+
+## Saltwater Swell [Yellow] cost=1 pitch=2 pow=2 def=3 hp= int= | Pirate Action - Attack
+When this attacks, reveal the top card of your deck. If it's blue, pitch it.
+Go again
+
+## Saltwater Swell [Blue] cost=1 pitch=3 pow=1 def=3 hp= int= | Pirate Action - Attack
+When this attacks, reveal the top card of your deck. If it's blue, pitch it.
+Go again
+
+## Sawbones, Dock Hand [Yellow] cost=2 pitch=2 pow=6 def= hp=2 int= | Pirate Necromancer Action - Ally
+Action - {r}, {t}: Attack
+Instant - {t}: The next time you or a Pirate you control would be dealt damage this turn, prevent 1 of that damage.
+Watery Grave
+
+## Scooba, Salty Sea Dog [Yellow] cost=0 pitch=2 pow=4 def= hp=4 int= | Pirate Necromancer Action - Ally
+Action - {r}{r}{r}, {t}: Attack
+When this attacks, you may put a yellow card from a graveyard on the bottom of its owner's deck. If you do, create a Gold token.
+Watery Grave
+
+## Sunken Treasure [Blue] cost= pitch=3 pow= def=3 hp= int= | Pirate Block
+When this defends, you may turn a card in a graveyard face-down. If it's yellow, create a Gold token.
+
+## Tip the Barkeep [Blue] cost=0 pitch=3 pow= def=3 hp= int= | Pirate Action
+Create a Goldkiss Rum token.
+You may give a Gold token you control to another hero. If you do, put this on the bottom of its owner's deck.
+Go again
+
+## Fearless Confrontation [Blue] cost=3 pitch=3 pow=5 def=3 hp= int= | Generic Action - Attack
+Instant - Discard this: Target attack gets -1{p} and loses and can't gain dominate.
+
+## Loan Shark [Yellow] cost=0 pitch=2 pow= def=3 hp= int= | Pirate Action - Aura
+Go again
+When this enters the arena, create 2 Gold tokens.
+At the beginning of your end phase, if you haven't created or stolen a Gold this turn, destroy this, then lose 2{h} unless you discard a card.
+
+## Back Alley Breakline [Red] cost=1 pitch=1 pow=5 def=2 hp= int= | Generic Action - Attack
+When an activated ability or action card effect puts this face-up into a zone from your deck, gain 1 action point.
+
+## Back Alley Breakline [Yellow] cost=1 pitch=2 pow=4 def=2 hp= int= | Generic Action - Attack
+When an activated ability or action card effect puts this face-up into a zone from your deck, gain 1 action point.
+
+## Back Alley Breakline [Blue] cost=1 pitch=3 pow=3 def=2 hp= int= | Generic Action - Attack
+When an activated ability or action card effect puts this face-up into a zone from your deck, gain 1 action point.
+
+## Riches of Trōpal-Dhani [Yellow] cost= pitch=2 pow= def= hp= int= | Generic Resource - Gem
+Legendary
+When this is pitched, create a Gold token.
+
+## Carrion Crown [] cost= pitch= pow= def=2 hp= int= | Necromancer Equipment - Head
+Action - Discard an ally, destroy this: Draw a card. Go again
+Blade Break
+
+## Compass of Sunken Depths [] cost= pitch= pow= def= hp= int= | Pirate Necromancer Equipment - Off-Hand
+Instant - {t}: Look at the top card of your deck.
+The first card with watery grave you play from your graveyard each turn gets go again.
+
+## Dead Threads [] cost= pitch= pow= def=1 hp= int= | Necromancer Equipment - Chest
+Instant - {t}: Gain {r}. Activate this only if an ally has been put into your graveyard this turn.
+Blade Break
+
+## Gold-Baited Hook [] cost= pitch= pow= def=1 hp= int= | Pirate Equipment - Arms
+Action - {t}: Your next Pirate attack this turn gets "When this hits a hero, steal a Gold token they control, otherwise create a Gold token." At the beginning of your end phase, if you haven't created or stolen a Gold this turn, destroy this. Go again
+Battleworn
+
+## Mage Master Boots [] cost= pitch= pow= def=0 hp= int= | Generic Equipment - Legs
+Action - {r}, destroy this: The next non-attack action card you play this turn gets go again. Go again
+
+## Gold [] cost= pitch= pow= def= hp= int= | Generic Token - Item
+Action - {r}{r}, destroy this: Draw a card. Go again
+
+## Gold Hunter Ketch [Yellow] cost=4 pitch=2 pow=7 def=2 hp= int= | Pirate Action - Attack
+If you control less Gold than an opponent, this costs {r}{r} less to play.
+
+## Gold Hunter Lightsail [Yellow] cost=1 pitch=2 pow=4 def=2 hp= int= | Pirate Action - Attack
+When this attacks, if you control less Gold than an opponent, this gets go again.
+
+## Gold Hunter Longboat [Yellow] cost=0 pitch=2 pow=3 def=2 hp= int= | Pirate Action - Attack
+If you control less Gold than an opponent, this gets +2{p}.
+
+## Gold Hunter Marauder [Yellow] cost=3 pitch=2 pow=6 def=2 hp= int= | Pirate Action - Attack
+If you control less Gold than an opponent, this gets overpower.
+
+## Gold the Tip [Yellow] cost=0 pitch=2 pow= def=2 hp= int= | Pirate Ranger Action
+Your next arrow attack this turn gets +3{p}.
+If there is a yellow arrow face-up in your arsenal, create a Gold token.
+Go again
+
+## Gold-Baited Hook [] cost= pitch= pow= def=1 hp= int= | Pirate Equipment - Arms
+Action - {t}: Your next Pirate attack this turn gets "When this hits a hero, steal a Gold token they control, otherwise create a Gold token." At the beginning of your end phase, if you haven't created or stolen a Gold this turn, destroy this. Go again
+Battleworn
+
+## Golden Cog [] cost= pitch= pow= def= hp= int= | Mechanologist Token - Cog Item
+Crank
+This enters the arena with a steam counter. At the start of your turn, destroy this unless you remove a steam counter from it.
+
+## Golden Company [Red] cost=2 pitch=1 pow= def=6 hp= int= | Warrior Defense Reaction
+You may destroy a Gold you control rather than pay this card's {r} cost.
+
+## Golden Company [Yellow] cost=2 pitch=2 pow= def=5 hp= int= | Warrior Defense Reaction
+You may destroy a Gold you control rather than pay this card's {r} cost.
+
+## Golden Company [Blue] cost=2 pitch=3 pow= def=4 hp= int= | Warrior Defense Reaction
+You may destroy a Gold you control rather than pay this card's {r} cost.
+
+## Golden Gait [] cost= pitch= pow= def=2 hp= int= | Warrior Equipment - Legs
+Legendary Olympia Specialization
+This counts as a Gold.
+Temper
+
+## Golden Galea [] cost= pitch= pow= def=2 hp= int= | Warrior Equipment - Head
+Legendary Olympia Specialization
+This counts as a Gold.
+Temper
+
+## Golden Gauntlets [] cost= pitch= pow= def=2 hp= int= | Warrior Equipment - Arms
+Legendary Olympia Specialization
+This counts as a Gold.
+Temper
+
+## Golden Glare [] cost= pitch= pow= def=2 hp= int= | Guardian Equipment - Head
+Victor Specialization
+When this defends together with 2 or more yellow cards, create a Gold token.
+Blade Break
+
+## Golden Grail [] cost= pitch= pow=3 def= hp= int= | Warrior Weapon - Sword (2H)
+Once per Turn Action - {r}{r} or destroy a Gold you control: Attack. If this attack has wagered, it gets +1{p}.
+
+## Golden Heart Plate [] cost= pitch= pow= def=2 hp= int= | Warrior Equipment - Chest
+Legendary Olympia Specialization
+This counts as a Gold.
+Temper
+
+## Golden Skull [Yellow] cost=0 pitch=2 pow= def= hp= int= | Pirate Necromancer Action - Item
+Go again
+This counts as a Gold.
+Watery Grave
+
+## Golden Skywarden [Yellow] cost=4 pitch=2 pow=7 def=2 hp= int= | Pirate Mechanologist Action - Attack
+Galvanize - When this defends, you may destroy an item you control. If you do, this gets +1{d}. If a Golden Cog is destroyed this way, create a Gold token and repeat this process.
+
+## Golden Tipple [Red] cost=1 pitch=1 pow=3 def=2 hp= int= | Pirate Action - Attack
+When this attacks, you may discard a yellow card. If you do, draw a card and create a Gold token.
+Go again
+
+## Golden Tipple [Yellow] cost=1 pitch=2 pow=2 def=2 hp= int= | Pirate Action - Attack
+When this attacks, you may discard a yellow card. If you do, draw a card and create a Gold token.
+Go again
+
+## Golden Tipple [Blue] cost=1 pitch=3 pow=1 def=2 hp= int= | Pirate Action - Attack
+When this attacks, you may discard a yellow card. If you do, draw a card and create a Gold token.
+Go again
+
+## Goldfin Harpoon [Yellow] cost=0 pitch= pow=2 def= hp= int= | Pirate Ranger Action - Arrow Attack
+If this would be put into a graveyard, instead remove it from the game.
+
+## Goldkiss Rum [] cost= pitch= pow= def= hp= int= | Generic Token - Item
+Instant - {t} your hero, destroy this: Your next action this turn gets go again. Your hero can't {u} this turn unless they're a Pirate.
+
+## Goldwing Turbine [Red] cost=2 pitch=1 pow= def=3 hp= int= | Mechanologist Action
+Your next Mechanologist attack this turn gets +3{p}.
+Create a Golden Cog token.
+
+## Goldwing Turbine [Yellow] cost=2 pitch=2 pow= def=3 hp= int= | Mechanologist Action
+Your next Mechanologist attack this turn gets +2{p}.
+Create a Golden Cog token.
+
+## Goldwing Turbine [Blue] cost=2 pitch=3 pow= def=3 hp= int= | Mechanologist Action
+Your next Mechanologist attack this turn gets +1{p}.
+Create a Golden Cog token.
