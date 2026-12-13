@@ -6,7 +6,7 @@ use gravy_engine::{Config, Game};
 
 #[test]
 fn index_roundtrip_and_fixed_layout() {
-    assert_eq!(N_ACTIONS, 2868);
+    assert_eq!(N_ACTIONS, 2876); // v1.1 K2: A_OPT（8）を足した
     for i in 0..N_ACTIONS {
         let a = Action::from_index(i);
         assert_eq!(a.index(), i, "番号 {i}");
@@ -32,6 +32,8 @@ fn index_roundtrip_and_fixed_layout() {
     assert_eq!(Action::new(A_ORDER, 0).index(), 2772);
     assert_eq!(Action::new(A_EFFECT, 0).index(), 2804);
     assert_eq!(Action::new(A_EFFECT, 63).index(), 2867);
+    assert_eq!(Action::new(A_OPT, 0).index(), 2868);
+    assert_eq!(Action::new(A_OPT, 7).index(), 2875);
     // A_CHOOSE の分解
     let a = Action::choose(Z_MYDECK, BACK_ALLEY_BREAKLINE_BLUE);
     assert_eq!((a.kind(), a.zone(), a.card()), (A_CHOOSE, Z_MYDECK, BACK_ALLEY_BREAKLINE_BLUE));

@@ -776,6 +776,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             BLOOD_IN_THE_WATER_RED => {
                 g.add_layer(Layer { kind: LK_TRIGGER, player: p, card: BLOOD_IN_THE_WATER_RED, ..Default::default() });
             }
+            c if v11_k2::is_mine_play(c) => v11_k2::play_ability(g, l),
             _ => {}
         },
     }
@@ -937,6 +938,7 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
         E_AVAST => ci(a.card).pirate && a.from == F_PLAY && is_ally_card(a.card),
         // SEAShared.php:168,196、MPGShared.php:44
         E_GOLDKISS | E_JITTERY | E_FEARLESS => true,
+        id if v11_k2::is_my_effect(id) => true,
         _ => false,
     }
 }
@@ -959,6 +961,7 @@ pub fn effect_name(id: u8) -> &'static str {
         E_SAWBONES => "sawbones_dock_hand_yellow",
         E_FEARLESS => "fearless_confrontation_blue",
         E_CARRION => "carrion_crown",
+        id if v11_k2::is_my_effect(id) => v11_k2::effect_name(id),
         _ => "?",
     }
 }
@@ -988,6 +991,7 @@ pub fn effect_card(id: u8) -> u8 {
         E_FEARLESS => FEARLESS_CONFRONTATION_BLUE,
         E_CARRION => CARRION_CROWN,
         E_GRAVY => GRAVY_BONES_SHIPWRECKED_LOOTER,
+        id if v11_k2::is_my_effect(id) => v11_k2::effect_card(id),
         _ => 0,
     }
 }
@@ -1120,6 +1124,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
                 g.put_item(GOLD, g.main, n);
             }
         }
+        c if v11_k2::is_mine_trigger(c) => v11_k2::process_trigger(g, l),
         _ => {}
     }
 }
@@ -1157,7 +1162,7 @@ fn discard_from_hand(g: &mut Game, p: u8, i: usize) -> u8 {
     }
     let c = g.p[pl].hand.remove(i);
     g.kn_hand_public(p, c);
-    g.add_graveyard(c, p, false);
+    g.add_graveyard_from(c, p, F_HAND, false); // v1.1 K2: 手札から（Sea Legs が $from を見る）
     c
 }
 
@@ -1237,7 +1242,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                         g.kn_deck_removed(p, i as usize, c, false);
                         // Back Alley Breakline の誘発は効果の元（EffectContext）が A・AA・E のときだけ（CardSetters.php:803-806）。
                         // Blood in the Water は防御リアクション（DR）なので誘発しない（trace g1002 #60）。
-                        g.add_graveyard(c, p, f.p as u8 == JITTERY_BONES_BLUE);
+                        g.add_graveyard(c, p, v11_k2::is_jittery(f.p as u8));
                         c
                     } else {
                         0
@@ -1246,11 +1251,12 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 _ => return Ret::Static(Lr::Pass),
             };
             if c != 0 && ci(c).watery_grave {
-                if f.p as u8 == JITTERY_BONES_BLUE {
-                    g.add_effect(E_JITTERY, p, 0);
+                if v11_k2::is_jittery(f.p as u8) {
+                    let eid = v11_k2::jittery_effect(f.p as u8); // v1.1 K2: 色違い・Restless は自分の ID の効果
+                    g.add_effect(eid, p, 0);
                     // 今の攻撃に当たる（SEAShared.php:168）。リンクの終わりで消える
                     let n = g.n_eff as usize;
-                    if n > 0 && g.eff[n - 1].id == E_JITTERY {
+                    if n > 0 && g.eff[n - 1].id == eid {
                         g.eff[n - 1].active = true;
                     }
                     g.cc_ga = true;
@@ -1501,6 +1507,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             }
             Ret::Static(last)
         }
+        op if v11_k2::is_my_op(op) => v11_k2::exec_op(g, f, last),
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)
@@ -1523,6 +1530,7 @@ pub fn in_transit(g: &Game, p: u8) -> (usize, usize) {
         })
         .count();
     let gy = (g.pend_from == F_GY && g.current == p) as usize;
+    let tip = tip + v11_k2::in_transit(g, p); // v1.1 K2: OPT で見ている間はデッキから取り除かれている
     (tip, gy)
 }
 

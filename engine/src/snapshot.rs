@@ -339,6 +339,7 @@ pub fn normalize(&self, a: Action) -> Value {
             json!({"t": "order", "cards": perm[..n].iter().map(|&c| id(c)).collect::<Vec<_>>()})
         }
         A_EFFECT => json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(arg))}),
+        A_OPT => crate::cards::v11_k2::normalize_opt(g, arg), // v1.1 K2
         A_BUTTON => {
             let label = if arg == BTN_ATTACK {
                 "Attack"

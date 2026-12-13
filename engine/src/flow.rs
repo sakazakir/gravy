@@ -548,7 +548,7 @@ impl Game {
     /// ProcessInput mode 99 → PassInput
     pub fn pass_input(&mut self) {
         match self.phase {
-            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK | PH_STARTTURN | PH_ENDPHASE => {
+            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK | PH_STARTTURN | PH_ENDPHASE | PH_OPT => {
                 self.continue_dq(Lr::Pass);
             }
             PH_YESNO => self.continue_dq(Lr::No),
@@ -848,6 +848,7 @@ impl Game {
             // 誘発の持ち主は PitchAbility の $currentPlayer（推測: ここでは常にピッチした本人）
             self.add_layer(Layer { kind: LK_TRIGGER, player, card: c, ..Default::default() });
         }
+        cards::v11_k2::on_pitch(self, player, c); // v1.1 K2: Eye of Ophidia（CoreLogic.php:4047-4056）
         self.p[pl].res += ci(c).pitch;
     }
 
@@ -861,6 +862,7 @@ impl Game {
         if card == RICHES_OF_TROPAL_DHANI_YELLOW {
             self.add_layer(Layer { kind: LK_TRIGGER, player: cur, card, ..Default::default() });
         }
+        cards::v11_k2::on_pitch(self, cur, card); // v1.1 K2: Eye of Ophidia
         self.after_pitch_check();
     }
 

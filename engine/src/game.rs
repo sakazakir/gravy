@@ -172,6 +172,7 @@ pub const PH_CHOOSEDECK: u8 = 17;
 pub const PH_ORDERTRIG: u8 = 18;
 pub const PH_STARTTURN: u8 = 19;
 pub const PH_MAYCHOOSEDECK: u8 = 20;
+pub const PH_OPT: u8 = 24; // v1.1 K2: OPT（Eye of Ophidia。cards/v11_k2.rs）
 
 pub fn phase_name(p: u8) -> &'static str {
     match p {
@@ -196,6 +197,7 @@ pub fn phase_name(p: u8) -> &'static str {
         PH_ORDERTRIG => "ORDERTRIGGERS",
         PH_STARTTURN => "STARTTURN",
         PH_MAYCHOOSEDECK => "MAYCHOOSEDECK",
+        PH_OPT => "OPT",
         _ => "?",
     }
 }
@@ -418,13 +420,13 @@ impl Game {
     /// 墓地に置く（Talishar の AddGraveyard、`$from` つき）。Gravy の「青が墓地に置かれた」と Back Alley の誘発もここ。
     /// `from` は F_*（F_HAND・F_DECK・F_ARS など。分からなければ F_NONE）。
     /// v1.1: 「墓地に置かれたとき」の誘発（Fiddler's Green・Sea Legs）の入口は担当 K2 がこの関数に足す。
-    pub fn add_graveyard_from(&mut self, card: u8, player: u8, _from: u8, from_deck_by_effect: bool) {
+    pub fn add_graveyard_from(&mut self, card: u8, player: u8, from: u8, from_deck_by_effect: bool) {
         let pl = player as usize;
         let hero = self.p[pl].hero();
         if hero == GRAVY_BONES_SHIPWRECKED_LOOTER && color(card) == 3 && !self.has_effect(E_GRAVY, player) {
             self.add_effect(E_GRAVY, player, 0);
         }
-        if from_deck_by_effect && card == BACK_ALLEY_BREAKLINE_BLUE {
+        if from_deck_by_effect && crate::cards::v11_k2::is_back_alley(card) {
             // OBKCards: back_alley_breakline の BackAlleyTrigger（効果でデッキから表向きでゾーンへ置かれた）
             self.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
         }
@@ -435,11 +437,14 @@ impl Game {
         if info.sub == SUB_ALLY {
             self.p[pl].allies_to_grave += 1;
         }
+        // v1.1 K2: 「墓地に置かれたとき」の誘発（Fiddler's Green・Sea Legs。CardSetters.php:851-859）
+        crate::cards::v11_k2::grave_trigger(self, card, player, from);
         self.p[pl].grave.push(card);
     }
 
-    /// ライフ回復（Talishar の GainHealth）。v1.1（Fiddler's Green・Chowder）用の共通の入口。
-    /// 中身（上限なし・クラス状態など）を Talishar に合わせて確かめるのは担当 K2。K3 はこの関数を呼ぶだけにする。
+    /// ライフ回復（Talishar の GainHealth、CoreLogic.php:1153-1190）。v1.1（Fiddler's Green・Chowder）用の共通の入口。
+    /// 上限なし（40 を超えてよい）。回復を止める効果（dread_scythe など）はプールに無い。class state の HealthGained は
+    /// 規則で読まない（照合もしない）ので持たない（K2 が確認。K3 はこの関数を呼ぶだけにする）。
     pub fn gain_life(&mut self, player: u8, n: i16) {
         self.p[player as usize].life += n;
     }
