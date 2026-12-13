@@ -174,7 +174,7 @@ echo "[boot] apt $(( $(date +%s) - T0 ))s"
 (git clone -q "$TALISHAR_URL" /root/Talishar && git -C /root/Talishar checkout -q "$TALISHAR_COMMIT" && echo "[boot] talishar $TALISHAR_COMMIT") &
 TAL=$!
 PIP="python3 -m pip install --progress-bar off --break-system-packages --root-user-action=ignore --disable-pip-version-check --timeout 20 --retries 2"
-timeout 300 $PIP huggingface_hub || exit 1
+timeout 300 $PIP huggingface_hub numpy || exit 1
 echo "[boot] pip $(( $(date +%s) - T0 ))s"
 if [ "${BOX_FULL:-0}" = 1 ]; then
   ( $PIP torch --index-url https://download.pytorch.org/whl/cpu && echo "[boot] torch ok" ) &
@@ -438,7 +438,7 @@ def cmd_record(a):
 
 FUZZ_SETUP = ("(command -v cargo >/dev/null || [ -x $HOME/.cargo/bin/cargo ] || (curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal)) && "
               "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/root/cargo-target && "
-              "(python3 -c 'import torch' 2>/dev/null || python3 -m pip install -q --break-system-packages --root-user-action=ignore "
+              "(python3 -c 'import torch, numpy' 2>/dev/null || python3 -m pip install -q --break-system-packages --root-user-action=ignore numpy "
               "torch --index-url https://download.pytorch.org/whl/cpu) && "
               "(cd engine && cargo build --release -q -j \"$VCPUS\" --bin policy_serve) && ")
 
