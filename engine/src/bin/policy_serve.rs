@@ -14,7 +14,7 @@
 //! 返す内容: {"state": Snapshot, "x": snapshot_x, "legal": [[index, 正規化入力], …], "current": 答える席(1/2, 0 は終局),
 //!           "winner": Option<0/1/2>, "obs": [u8…]（答える席から見た write_policy_obs）, "diff": […]（check のときだけ）,
 //!           "error": 文字列（あれば）}
-//! 開始の返答には加えて "obs_version"・"obs_dim"・"n_actions" を付ける（obs.rs・types.rs の定数。版を変えても書き換え不要）。
+//! 開始の返答には加えて "obs_version"・"obs_dim"・"cobs_dim"・"n_actions" を付ける（obs.rs・types.rs の定数。版を変えても書き換え不要）。
 //! マスクは "legal" の index の集合（返す量を減らすため 528 個の 0/1 は送らない）。
 
 use gravy_engine::obs::{self, OBS_DIM, OBS_VERSION};
@@ -148,6 +148,7 @@ fn main() {
     let mut hello = Map::new();
     hello.insert("obs_version".into(), json!(OBS_VERSION));
     hello.insert("obs_dim".into(), json!(OBS_DIM));
+    hello.insert("cobs_dim".into(), json!(gravy_engine::obs::COBS_DIM));
     hello.insert("n_actions".into(), json!(N_ACTIONS));
     reply(&g, hello, &mut out);
     let mut l = ActionList::default();
