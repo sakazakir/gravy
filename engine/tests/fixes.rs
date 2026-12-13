@@ -424,3 +424,130 @@ fn scenario_zones_are_read_or_rejected() {
     let bad = format!(r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#, side(r#","banish":["avast_ye_blue"]"#), side(""));
     assert!(gravy_engine::Config::from_scenario_json(&bad).is_err());
 }
+
+/// 連鎖の今のリンクに p1 のブロックを並べ、`k` 枚目（攻撃が 0）に p1 の装備 `eq`（スロット `slot`）を置いた INSTANT の局面。
+/// p1 はほかに出せるものが無い（手札なし・Gold なし・Dead Threads / Compass はタップ済み）。
+fn chain_equip_state(k: usize, eq: u8, slot: u8) -> Game {
+    let mut g = setup(&[], &[], &[], &[]);
+    g.main = 1;
+    g.current = 0;
+    g.phase = PH_INSTANT;
+    g.ap = 0;
+    for e in g.p[0].chr.iter_mut() {
+        if e.card == DEAD_THREADS || e.card == COMPASS_OF_SUNKEN_DEPTHS {
+            e.tapped = true;
+        }
+    }
+    g.chain[0] = ChainCard { card: SALTWATER_SWELL_BLUE, player: 1, from: F_HAND, ..Default::default() };
+    for i in 1..k {
+        g.chain[i] = ChainCard { card: MURDEROUS_RABBLE_BLUE, player: 0, from: F_HAND, ..Default::default() };
+    }
+    g.chain[k] = ChainCard { card: eq, player: 0, from: F_EQUIP, idx: slot, ..Default::default() };
+    g.n_chain = k as u8 + 1;
+    g.p[0].chr[slot as usize].on_chain = true;
+    g.p[0].allies_to_grave = 1;
+    g
+}
+
+/// 連鎖上の Dead Threads / Compass が「出せる」か（自動パスの判定）。Talishar の HasPlayableCard は今のリンクの k 枚目を
+/// IsPlayable(…, "CC", k) で見て（AI/PlayerMacros.php:565-570）、制限の CheckTapped("MYCHAR-k") は判断するプレイヤーの
+/// キャラクター配列の平らな添字 k+14 を読む（SEAShared.php:1238-1249、1 枚 16 piece）。k=7 は char[1]（Carrion Crown）の
+/// 使用回数 = 1 なので出せない（seed 807・811 の lockstep で Talishar が自動でパスすることを確認。PR #1 レビュー 重大1）。
+/// k=6 は char[1] の防御カウンター 0、k=8 は char[1] の「連鎖の上」、k=1 は char[0] の slot（文字列）を読む（runner で配列を出力して確認）。
+#[test]
+fn chain_equipment_playable_reads_raw_character_index() {
+    // 添字 7: Crown の使用回数 1 → タップ扱い → 出せない（自動パス）
+    let g = chain_equip_state(7, DEAD_THREADS, 2);
+    assert!(g.char_flat_is_one(0, 7 + 14));
+    assert!(!g.has_playable(0, PH_INSTANT), "Dead Threads が連鎖の 8 枚目なら Talishar は自動でパスする（seed 807）");
+    let g = chain_equip_state(7, COMPASS_OF_SUNKEN_DEPTHS, 5);
+    assert!(!g.has_playable(0, PH_INSTANT));
+    // 添字 6: Crown の防御カウンター 0 → 出せる（Dead Threads は Ally が墓地に置かれたときだけ）
+    let mut g = chain_equip_state(6, DEAD_THREADS, 2);
+    assert!(g.has_playable(0, PH_INSTANT));
+    g.p[0].allies_to_grave = 0;
+    assert!(!g.has_playable(0, PH_INSTANT), "Dead Threads は NumAllyPutInGraveyard が 0 なら出せない");
+    // 添字 8: char[1] の「連鎖の上」。Crown が連鎖に無ければ出せる、あればタップ扱い
+    let mut g = chain_equip_state(8, COMPASS_OF_SUNKEN_DEPTHS, 5);
+    assert!(g.has_playable(0, PH_INSTANT));
+    g.p[0].chr[1].on_chain = true;
+    assert!(!g.has_playable(0, PH_INSTANT));
+    // 添字 1: char[0] の piece 15（slot の文字列）は 1 にならない → 出せる
+    let g = chain_equip_state(1, COMPASS_OF_SUNKEN_DEPTHS, 5);
+    assert!(g.has_playable(0, PH_INSTANT));
+}
+
+/// 対象の無いブロック（MISSINGTARGET）で、IsActivated が真のカードは行き先へ送られない（NetworkingLibraries.php:4911-4912）。
+/// Fearless Confrontation（種類 "I,AA"）は防御側の CS_AbilityIndex が 1（"AA"）以外なら IsActivated が真になり、どこにも置かれず消える
+/// （CardDictionary.php:1710-1721,3422-3427。runner で CS_AbilityIndex を "-",0,1,2,3 にして IsActivated を確かめた: 1 だけ偽）。
+/// seed 801（defend の lockstep、161 手目）で Talishar の墓地に Fearless が無いことを確認（PR #1 レビュー 重大2）。
+#[test]
+fn fearless_block_with_missing_target_vanishes_unless_ability_index_is_attack() {
+    for (ab, vanishes) in [(AB_NONE, true), (0u8, true), (BTN_ATTACK, false)] {
+        let mut g = setup(&[], &[FEARLESS_CONFRONTATION_BLUE, TIP_THE_BARKEEP_BLUE], &[], &[]);
+        g.p[0].allies[0] = Ally { card: RIGGERMORTIS_YELLOW, status: 2, life: 4, uid: 101, ..Default::default() };
+        g.p[0].n_allies = 1;
+        for (i, uid) in [(0usize, 201u16), (1, 202)] {
+            g.p[1].allies[i] = Ally { card: SAWBONES_DOCK_HAND_YELLOW, status: 2, life: 2, uid, ..Default::default() };
+        }
+        g.p[1].n_allies = 2;
+        g.p[0].res = 3;
+        act(&mut g, Action::new(A_ALLY, 0));
+        g.apply(Action::new(A_TARGET, 2));
+        for _ in 0..20 {
+            if g.phase == PH_B {
+                break;
+            }
+            g.apply(PASS);
+        }
+        assert_eq!((g.phase, g.current), (PH_B, 1));
+        g.ab_idx[1] = ab;
+        let (g0, g1) = (g.p[0].grave.len(), g.p[1].grave.len());
+        let base = [g.card_count(0), g.card_count(1)];
+        g.apply(hand(FEARLESS_CONFRONTATION_BLUE));
+        g.macros();
+        assert_eq!(g.n_chain, 0, "チェインが閉じていない");
+        assert_eq!(g.p[0].grave.len(), g0, "AA なので手番側の墓地には置かれない");
+        assert_eq!(g.p[1].grave.len(), g1 + (!vanishes) as usize, "CS_AbilityIndex {ab}");
+        assert!(!g.p[1].hand.as_slice().contains(&FEARLESS_CONFRONTATION_BLUE));
+        // カードの総数の不変量（selfplay と同じ数え方）は card_adj で合う
+        let (tip, _) = gravy_engine::cards::in_transit(&g, 1);
+        assert_eq!(g.card_count(1) + tip, base[1], "p2 のカード総数（消えた分は card_adj で数え直す）");
+        assert_eq!(g.card_count(0), base[0]);
+    }
+}
+
+/// 相手の Ally が 16 体だと攻撃対象の行動番号（A_TARGET、1+スロットの下 4 ビット）がヒーローと重なるので、
+/// Ally のカードが 15 枚を超えるデッキと、場の Ally が 15 体を超えるシナリオは設定の時点でエラーにする（PR #1 レビュー 重大3）。
+/// 溢れ（17 体目）は release でも Game::overflowed で分かる。
+#[test]
+fn too_many_allies_are_rejected_and_overflow_is_flagged() {
+    let deck = |n: usize| {
+        format!(
+            r#"{{"hero":"gravy_bones_shipwrecked_looter","equip":["carrion_crown"],"deck":{{"riggermortis_yellow":{n},"murderous_rabble_blue":{}}}}}"#,
+            40 - n
+        )
+    };
+    assert!(Config::from_deck_json(&deck(15), 1).is_ok());
+    assert!(Config::from_deck_json(&deck(16), 1).is_err());
+    let side = |n: usize| {
+        let a = vec![r#""riggermortis_yellow""#; n].join(",");
+        format!(r#"{{"hero":"gravy_bones_shipwrecked_looter","equip":["carrion_crown"],"hand":[],"deck":["avast_ye_blue"],"allies":[{a}]}}"#)
+    };
+    let sc = |n: usize| format!(r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#, side(0), side(n));
+    assert!(Config::from_scenario_json(&sc(15)).is_ok());
+    assert!(Config::from_scenario_json(&sc(16)).is_err());
+    let mut g = Game::new(&Config::from_scenario_json(&sc(15)).unwrap(), 1);
+    assert!(!g.overflowed());
+    for _ in 0..2 {
+        let a = g.p[1].allies[0];
+        g.p[1].add_ally(a);
+    }
+    assert_eq!(g.p[1].n_allies as usize, MAX_ALLY);
+    assert!(g.overflowed(), "17 体目は捨てられ、印が残る");
+    let mut h = Game::new(&Config::from_scenario_json(&sc(0)).unwrap(), 1);
+    for _ in 0..MAX_HAND + 1 {
+        h.p[0].hand.push(AVAST_YE_BLUE);
+    }
+    assert!(h.overflowed(), "ゾーンの溢れも印が残る");
+}
