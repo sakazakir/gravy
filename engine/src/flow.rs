@@ -863,6 +863,7 @@ impl Game {
         let cur = self.current;
         let pl = cur as usize;
         let card = self.pend_card;
+        self.ctx = card; // PlayCard の支払いの後（NetworkingLibraries.php:2928）
         let from = self.pend_from;
         let idx = self.pend_idx;
         let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
@@ -979,6 +980,7 @@ impl Game {
             cards::resolve_permanent(self, card, from, player);
         }
         if !is_block {
+            self.ctx = card; // PlayCardEffect（NetworkingLibraries.php:5038）
             if from == F_PLAY && ci(card).sub == SUB_ALLY && opened_chain {
                 cards::ally_attack_abilities(self, card, l.idx);
             }
@@ -1189,6 +1191,11 @@ impl Game {
             self.cc_damage += dmg;
             cards::hit_effects(self, self.attack_target_ally == 0);
         }
+        // ResolveCombatDamage の末尾の ResolveWagers が $EffectContext を攻撃のカードにする（Keywords.php:479、
+        // NetworkingLibraries.php:2117。ヒットしてもしなくても）
+        if self.n_chain > 0 {
+            self.ctx = self.chain[0].card;
+        }
         self.current = self.main;
         self.process_dq();
     }
@@ -1220,6 +1227,12 @@ impl Game {
             }
         }
         cards::chain_link_resolved(self);
+        // CopyCurrentTurnEffectsFromCombat（NetworkingLibraries.php:2226）
+        for k in 0..self.n_eff_cc as usize {
+            let e = self.eff_cc[k];
+            self.add_effect(e.id, e.player, e.uid);
+        }
+        self.n_eff_cc = 0;
         self.links += 1;
         self.n_chain = 0;
         self.cc_go_again = false;
@@ -1292,6 +1305,10 @@ impl Game {
         }
         self.reset_combat_chain_state();
         cards::begin_end_phase_abilities(self);
+        // BeginEndPhaseEffects は今ターンの効果を順に $EffectContext にする（CurrentEffectAbilities.php:2287-2293）
+        if self.n_eff > 0 {
+            self.ctx = CTX_EFFECT | self.eff[self.n_eff as usize - 1].id;
+        }
         self.add_dq(OP_PASSTURN, self.main, 0, false);
         self.process_dq();
     }
@@ -1399,6 +1416,7 @@ impl Game {
         self.ap = 1;
         self.n_chain = 0;
         self.n_eff = 0;
+        self.n_eff_cc = 0;
         for pl in 0..2 {
             let p = &mut self.p[pl];
             p.gold_created = 0;
@@ -1412,6 +1430,15 @@ impl Game {
             }
         }
         self.pending_naa = [0, 0];
+        self.ctx = 0; // FinalizeTurn（NetworkingLibraries.php:2495）
+        // 新しいターンの始め: AuraStartTurnAbilities が手番 → 非手番のオーラを後ろから、続けて開始フェイズの能力が
+        // 手番のオーラを後ろから $EffectContext にする（AuraAbilities.php:643-655、880-891、915-923）
+        let nm = (1 - self.main) as usize;
+        if !self.p[nm].auras.is_empty() {
+            self.ctx = self.p[nm].auras.c[0];
+        } else if !self.p[1 - nm].auras.is_empty() {
+            self.ctx = self.p[1 - nm].auras.c[0];
+        }
         self.ab_idx = [AB_NONE, AB_NONE]; // ResetMainClassState を両者に（NetworkingLibraries.php:2556,2594）
         self.main = 1 - self.main;
         self.current = self.main;

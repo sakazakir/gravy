@@ -207,3 +207,47 @@ fn order_triggers_prompt_for_hit_effects() {
     act(&mut g, l[1]);
     assert_eq!(g.layers()[0].card, GOLD_BAITED_HOOK);
 }
+
+/// Goldkiss Rum を攻撃の層の上（層のステップ）で使うと「次の攻撃」の効果は currentTurnEffectsFromCombat に入り、
+/// 今のリンクが終わるまで効果にならない（CardLogic.php:76-81、NetworkingLibraries.php:2226）。その攻撃は go again を得ない。
+/// trace g1017 #493。
+#[test]
+fn goldkiss_on_attack_layer_is_deferred() {
+    let mut g = setup(&[], &[], &[], &[]);
+    g.p[0].allies[0] = Ally { card: RIGGERMORTIS_YELLOW, status: 2, life: 4, uid: 101, ..Default::default() };
+    g.p[0].n_allies = 1;
+    g.p[0].res = 1;
+    g.p[0].items.push(GOLDKISS_RUM);
+    act(&mut g, Action::new(A_ALLY, 0));
+    // 攻撃の層の上で優先権（手番）。Goldkiss Rum を使う
+    assert_eq!((g.phase, g.current), (PH_INSTANT, 0));
+    act(&mut g, Action::new(A_ITEM, GOLDKISS_RUM));
+    // Goldkiss の層を解決する（攻撃の層はまだ残る）
+    while g.layers().len() > 1 {
+        act(&mut g, PASS);
+    }
+    assert!(!g.has_effect(E_GOLDKISS, 0));
+    assert_eq!(g.n_eff_cc, 1);
+    pass_until(&mut g, PH_M, 0);
+    // go again を得ていない。リンクが終わると効果に入る
+    assert_eq!(g.ap, 0);
+    assert!(g.has_effect(E_GOLDKISS, 0));
+}
+
+/// $EffectContext が Gravy Bones のまま（ヒーローの能力の後）だと、Sawbones の防止の選択（全部同じカード）は自動で先頭が
+/// 選ばれる（AI/PlayerMacros.php:351-380）。trace g1030 #485。
+#[test]
+fn gravy_context_auto_chooses_same_cards() {
+    let mut g = setup(&[BACK_ALLEY_BREAKLINE_BLUE, TIP_THE_BARKEEP_BLUE], &[], &[], &[]);
+    g.add_effect(E_SAWBONES, 1, 0);
+    g.add_effect(E_SAWBONES, 1, 0);
+    let life = g.p[1].life;
+    act(&mut g, hand(BACK_ALLEY_BREAKLINE_BLUE));
+    pay(&mut g);
+    pass_until(&mut g, PH_D, 1);
+    g.ctx = GRAVY_BONES_SHIPWRECKED_LOOTER;
+    act(&mut g, PASS);
+    pass_until(&mut g, PH_M, 0);
+    assert_eq!(g.p[1].life, life - 1);
+    assert!(!g.has_effect(E_SAWBONES, 1));
+}

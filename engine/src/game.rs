@@ -287,12 +287,22 @@ pub struct Game {
     // 今ターンの効果
     pub eff: [Effect; MAX_EFF],
     pub n_eff: u8,
+    /// currentTurnEffectsFromCombat: 層のステップ・チェイン中に「次の攻撃」の効果を足すと、今のリンクが終わる
+    /// （FinalizeChainLink の CopyCurrentTurnEffectsFromCombat）まで効果に入らない（CardLogic.php:76-81,203-219）
+    pub eff_cc: [Effect; 4],
+    pub n_eff_cc: u8,
     /// CS_AbilityIndex（能力の種類 "I,AA" の添字。AB_NONE が "-"）。ボタンの選択と層の解決で書かれ、ターンの終わりに戻る
     pub ab_idx: [u8; 2],
     pub pending_naa: [u8; 2], // 解決ステップ中に出そうとした手札のアクション（StorePendingNAA）
+    /// $EffectContext（効果の元）。0 = "-"、1..=127 カード、CTX_EFFECT|効果 ID = 今ターンの効果の名前、CTX_WATERYGRAVE。
+    /// 自動選択の判定（AI/PlayerMacros.php:351-380 の「Gravy Bones が元で選択肢が全部同じカード」）に使う
+    pub ctx: u8,
     pub rng: Rng,
     pub steps: u32,
 }
+
+pub const CTX_EFFECT: u8 = 0x80;
+pub const CTX_WATERYGRAVE: u8 = 0xFE;
 
 #[inline]
 pub fn ci(c: u8) -> &'static CardInfo {

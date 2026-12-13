@@ -443,7 +443,16 @@ impl Game {
                     }
                 }
                 PH_CHOOSEMZ | PH_CHOOSEHAND => {
-                    if self.n_opts == 1 {
+                    // 効果の元（$EffectContext）が Gravy Bones（ヒーロー、または同じ名前の今ターンの効果）で、選択肢が全部同じカードなら
+                    // 先頭を自動で選ぶ（AI/PlayerMacros.php:351-380。$EffectContext は古い値が残る: trace g1030 #485）
+                    let gravy_ctx = self.phase == PH_CHOOSEMZ
+                        && (self.ctx == GRAVY_BONES_SHIPWRECKED_LOOTER || self.ctx == CTX_EFFECT | E_GRAVY)
+                        && self.n_opts > 1
+                        && {
+                            let c0 = self.opt_card(self.opts[0]);
+                            self.opts[1..self.n_opts as usize].iter().all(|&o| self.opt_card(o) == c0)
+                        };
+                    if self.n_opts == 1 || gravy_ctx {
                         changed = true;
                         let o = self.opts[0];
                         self.continue_dq(Lr::Mz(o.zone, o.idx));

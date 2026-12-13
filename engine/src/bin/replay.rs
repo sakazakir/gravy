@@ -65,6 +65,8 @@ fn replay(path: &str, verbose: bool) -> (usize, String) {
     let mut g = Game::new(&cfg, head["seed"].as_u64().unwrap_or(1));
     let mut l = ActionList::default();
     let mut matched = 0usize;
+    let ctx_diag = std::env::var("CTX_DIAG").is_ok();
+    let mut ctx_reported = false;
     for line in lines {
         let row: Value = match serde_json::from_str(line) {
             Ok(v) => v,
@@ -73,6 +75,10 @@ fn replay(path: &str, verbose: bool) -> (usize, String) {
         let t = &row["state"];
         sync_decks(&mut g, t);
         let e = g.snapshot();
+        if ctx_diag && !ctx_reported && e["context"] != t["x"]["context"] {
+            ctx_reported = true;
+            println!("  context #{}: engine {} / talishar {}", row["k"], e["context"], t["x"]["context"]);
+        }
         let d = diff_state(&e, t);
         if !d.is_empty() {
             return (matched, format!("状態 #{}: {}", row["k"], d[..d.len().min(3)].join(" | ")));

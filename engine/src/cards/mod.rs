@@ -113,7 +113,7 @@ fn hand_has_ally(g: &Game, p: u8) -> bool {
 /// IsLayerStep: 攻撃ステップ・防御ステップの層がある。
 /// IsLayerStep / IsAttackLayer（CombatChain.php:1983-2005）: 今のリンクがなく、一番下の層
 /// （一番下が RESOLUTIONSTEP ならその 1 つ上）がターンプレイヤーの戦闘連鎖に乗るカードのとき。
-fn is_layer_step(g: &Game) -> bool {
+pub fn is_layer_step(g: &Game) -> bool {
     if g.n_chain > 0 {
         return false;
     }
@@ -643,7 +643,20 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             GOLD => {
                 g.draw(p, true);
             }
-            GOLDKISS_RUM => g.add_effect(E_GOLDKISS, p, 0),
+            GOLDKISS_RUM => {
+                // SEAShared.php:954-958: AddCurrentTurnEffectNextAttack（層のステップ・チェイン中は今のリンクの後で効果になる）と
+                // "goldkiss_rum-PREVENTION"（Pirate でないヒーローはアンタップできない。Gravy は Pirate なので働かない）
+                if is_layer_step(g) || g.n_chain > 0 {
+                    let n = g.n_eff_cc as usize;
+                    if n < 4 {
+                        g.eff_cc[n] = Effect { id: E_GOLDKISS, player: p, uid: 0 };
+                        g.n_eff_cc += 1;
+                    }
+                } else {
+                    g.add_effect(E_GOLDKISS, p, 0);
+                }
+                g.add_effect(E_GOLDKISS_PREV, p, 0);
+            }
             CHUM_FRIENDLY_FIRST_MATE_YELLOW if l.ability == BTN_INSTANT => {
                 let i = l.idx as usize;
                 let uid = if i < g.p[pl].n_allies as usize { g.p[pl].allies[i].uid } else { 0 };
@@ -743,6 +756,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
 
 /// CONVERTLAYERTOABILITY 後の層の解決（ProcessAbility）。
 pub fn process_ability(g: &mut Game, l: Layer) {
+    g.ctx = l.card; // ProcessAbility（CardLogic.php:1810）
     if l.card == FEARLESS_CONFRONTATION_BLUE && !g.is_resolution_step() {
         // CardLogic.php:1904: 攻撃側に -1 の効果（解決ステップ中は前の攻撃が対象なので何もしない）
         g.add_effect(E_FEARLESS, g.main, 0);
@@ -870,6 +884,38 @@ pub fn ally_damage_prevention(g: &mut Game, player: u8, i: usize, dmg: i16) -> i
     d
 }
 
+/// 効果 ID → Talishar の効果の名前（currentTurnEffects の ID）。
+pub fn effect_name(id: u8) -> &'static str {
+    match id {
+        E_GRAVY => "gravy_bones_shipwrecked_looter",
+        E_AVAST => "avast_ye_blue",
+        E_HOOK => "gold_baited_hook",
+        E_LEYLINE => "prismatic_leyline_yellow-RED",
+        E_LEY_Y => "prismatic_leyline_yellow-YELLOW",
+        E_LEY_B => "prismatic_leyline_yellow-BLUE",
+        E_BOOTS => "mage_master_boots",
+        E_GOLDKISS => "goldkiss_rum",
+        E_GOLDKISS_PREV => "goldkiss_rum-PREVENTION",
+        E_JITTERY => "jittery_bones_blue",
+        E_CHUM => "chum_friendly_first_mate_yellow",
+        E_ANKA => "anka_drag_under_yellow",
+        E_SAWBONES => "sawbones_dock_hand_yellow",
+        E_FEARLESS => "fearless_confrontation_blue",
+        E_CARRION => "carrion_crown",
+        _ => "?",
+    }
+}
+
+/// $EffectContext の値を Talishar の文字列に（照合用）。
+pub fn ctx_name(c: u8) -> &'static str {
+    match c {
+        0 => "-",
+        CTX_WATERYGRAVE => "WATERYGRAVE",
+        c if c & CTX_EFFECT != 0 => effect_name(c & !CTX_EFFECT),
+        c => ci(c).id,
+    }
+}
+
 /// 効果 ID → 効果の元のカード（CURRENTTURNEFFECTS の選択肢の表示・正規化入力用）。
 pub fn effect_card(id: u8) -> u8 {
     match id {
@@ -955,6 +1001,8 @@ pub fn end_turn_abilities(_g: &mut Game) {}
 pub fn process_trigger(g: &mut Game, l: Layer) {
     let p = l.player;
     let pl = p as usize;
+    // ProcessTrigger（CardLogic.php:1953）: $EffectContext = 誘発のパラメータ
+    g.ctx = if l.ability == TRIG_WATERY_GRAVE { CTX_WATERYGRAVE } else { l.card };
     if l.ability == TRIG_WATERY_GRAVE {
         let gi = l.idx as usize;
         let gr = &mut g.p[pl].grave;

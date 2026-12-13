@@ -135,8 +135,11 @@ impl Game {
             cc_fearless: 0,
             eff: [Effect::default(); MAX_EFF],
             n_eff: 0,
+            eff_cc: [Effect::default(); 4],
+            n_eff_cc: 0,
             ab_idx: [AB_NONE, AB_NONE],
             pending_naa: [0, 0],
+            ctx: 0,
             rng: Rng::new(seed),
             steps: 0,
         };

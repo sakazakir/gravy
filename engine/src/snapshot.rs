@@ -120,6 +120,7 @@ impl Game {
             "past_links": past_links,
             "past_link_cards": past_link_cards,
             "discard_pieces": 3,
+            "context": crate::cards::ctx_name(self.ctx),
             "option_cards": self.opts[..self.n_opts as usize].iter().map(|&o| id(self.opt_card(o))).collect::<Vec<_>>(),
         });
         for k in 0..2 {
