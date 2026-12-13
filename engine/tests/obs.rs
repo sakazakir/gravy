@@ -113,6 +113,13 @@ fn layout_matches_dims() {
     assert_eq!(c.iter().map(|x| x.1).sum::<usize>(), COBS_DIM, "critic_layout の長さの合計");
     assert!(l.iter().chain(c.iter()).all(|x| x.2 >= 1 && x.1 >= 1));
     assert!(OBS_VERSION >= 1);
+    // 名前はスロットごとの繰り返し（equip.* / ally.*）以外は重ならない
+    let mut seen = std::collections::HashSet::new();
+    for (name, _, _) in l.iter().chain(c.iter()) {
+        if !name.contains("equip.") && !name.contains("ally.") {
+            assert!(seen.insert(name.clone()), "名前が重なる: {name}");
+        }
+    }
     // 書き込みは長さちょうど（debug_assert も見る）。前のゴミを残さない
     let g = sample_states(1, 1, 5)[0];
     let mut o = vec![0xAAu8; OBS_DIM];

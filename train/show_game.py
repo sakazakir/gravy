@@ -4,8 +4,8 @@
     python3 -m train.show_game runs/g1/ckpt_000030.pt --b random --seed 3 # 席 1 は無作為
     python3 -m train.show_game runs/g1/ckpt_000030.pt --greedy --out /tmp/game.txt
 
-判断（合法手が 2 つ以上の判断点）ごとに 1 行: 判断の番号、ラウンド、手番の席（* は自分のターン）、フェイズ、ライフ、
-選んだ手（エンジンの正規化入力: 種類とカード ID）、その確率、合法手の数。ラウンドの始まりには両者の局面（手札・Ally・Gold など）を出す。
+判断（合法手が 2 つ以上の判断点）ごとに 1 行: 判断の番号、ラウンド、判断する席（* はその席のターン）、フェイズ、ライフ、
+選んだ手（エンジンの正規化入力: 種類とカード ID）、その確率、合法手の数。各ターンの始め（最初の判断）には両者の局面（手札・Ally・Gold など）を出す。
 自動で進んだ判断点（合法手が 1 つ）は出ない。席は 0/1（エンジンの p1/p2）。
 """
 from __future__ import annotations
@@ -56,9 +56,9 @@ def show_game(pols, kind="gravy", seed=0, greedy=False, decks=None, max_decision
     while n < max_lines:
         d = json.loads(env.describe(0))
         seat = d["seat"]
-        if d["turn"] != last_round:
-            last_round = d["turn"]
-            print(f"--- ラウンド {d['turn']}（ターンの持ち主 席{d['main']}） ---", file=out)
+        if (d["turn"], d["main"]) != last_round:
+            last_round = (d["turn"], d["main"])
+            print(f"--- ラウンド {d['turn']} 席{d['main']} のターン ---", file=out)
             for k in (0, 1):
                 print(side_line(d["snapshot"], k), file=out)
         pol = pols[seat]
@@ -84,7 +84,7 @@ def show_game(pols, kind="gravy", seed=0, greedy=False, decks=None, max_decision
             res = "引き分け（判断の数の上限で打ち切り）" if trunc else ("席0 の勝ち" if r > 0 else "席1 の勝ち" if r < 0 else "引き分け")
             print(f"=== 終局: {res}、判断 {int(v.ep_len[0])}、ラウンド {int(env.last_turns()[0])} ===", file=out)
             return dict(result=r, truncated=trunc, decisions=int(v.ep_len[0]), rounds=int(env.last_turns()[0]))
-    return dict(result=None, truncated=None, decisions=n, rounds=last_round)
+    return dict(result=None, truncated=None, decisions=n, rounds=last_round[0] if last_round != -1 else 0)
 
 
 def main(argv=None):

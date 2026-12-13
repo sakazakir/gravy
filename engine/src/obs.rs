@@ -360,49 +360,49 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     }
 
     // ---------------- カードの種類ごとの枚数 ----------------
-    let b = s.cards("me.", "hand", 3);
+    let b = s.cards("me.", "cards.hand", 3);
     for &c in me.hand.as_slice() {
         s.add(b, c);
     }
-    let gu = s.cards("me.", "grave_up", 3);
-    let gd = s.cards("me.", "grave_down", 3);
+    let gu = s.cards("me.", "cards.grave_up", 3);
+    let gd = s.cards("me.", "cards.grave_down", 3);
     for &c in me.grave.as_slice() {
         s.add(if c & FACE_DOWN != 0 { gd } else { gu }, c);
     }
-    let b = s.cards("me.", "pitch", 2);
+    let b = s.cards("me.", "cards.pitch", 2);
     for &c in me.pitch.as_slice() {
         s.add(b, c);
     }
-    let b = s.cards("me.", "banish", 1);
+    let b = s.cards("me.", "cards.banish", 1);
     for &c in me.banish.as_slice() {
         s.add(b, c);
     }
-    let b = s.cards("me.", "arsenal", 1);
+    let b = s.cards("me.", "cards.arsenal", 1);
     s.add(b, me.arsenal);
     // 自分のデッキの残り（順序なしの内訳。自分のリストと公開情報から導ける）
-    let b = s.cards("me.", "deck", 3);
+    let b = s.cards("me.", "cards.deck", 3);
     for &c in me.deck.as_slice() {
         s.add(b, c);
     }
-    let gu = s.cards("op.", "grave_up", 3);
-    let gd = s.cards("op.", "grave_down", 3);
+    let gu = s.cards("op.", "cards.grave_up", 3);
+    let gd = s.cards("op.", "cards.grave_down", 3);
     for &c in op.grave.as_slice() {
         s.add(if c & FACE_DOWN != 0 { gd } else { gu }, c);
     }
-    let b = s.cards("op.", "pitch", 2);
+    let b = s.cards("op.", "cards.pitch", 2);
     for &c in op.pitch.as_slice() {
         s.add(b, c);
     }
-    let b = s.cards("op.", "banish", 1);
+    let b = s.cards("op.", "cards.banish", 1);
     for &c in op.banish.as_slice() {
         s.add(b, c);
     }
-    let b = s.cards("op.", "arsenal_up", 1);
+    let b = s.cards("op.", "cards.arsenal_up", 1);
     if op.arsenal_up {
         s.add(b, op.arsenal);
     }
     // 相手の見えていないカード（手札＋デッキ＋裏向きのアーセナル）の合計の内訳（相手のリストが分かっている前提）
-    let b = s.cards("op.", "unseen", 3);
+    let b = s.cards("op.", "cards.unseen", 3);
     for &c in op.hand.as_slice() {
         s.add(b, c);
     }
