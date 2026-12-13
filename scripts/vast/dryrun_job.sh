@@ -1,7 +1,7 @@
 #!/bin/bash
 # 予行（約 5〜10 分）: GPU で動く・保存できる・結果を取れるを確かめ、本番の見積もりの根拠になる数値を取る。
-#   python3 -m scripts.vast.launch --max-hours 0.75 --budget 0.5 --watch --cmd "bash scripts/vast/dryrun_job.sh"
-# 台の中（pod.sh の準備のあと）でリポジトリの根から走る。$OUT（HF に写る）と $VCPUS を使う。結果は $OUT/dry/ に:
+#   python3 -m scripts.vast.launch --max-hours 0.75 --budget 0.5 --watch --cmd-file scripts/vast/dryrun_job.sh
+# 台の中（pod.sh の準備のあと）でリポジトリの根から走る（--cmd-file で送るので、起動するコミットに無くてよい）。$OUT（HF に写る）と $VCPUS を使う。結果は $OUT/dry/ に:
 #   gpu.txt          nvidia-smi と torch の CUDA
 #   tests.txt        テストの一部（pyenv・GAE・gravy の配管）
 #   bench_env.json   VecEnv（本物のエンジン）の 判断/秒。スレッド数 1,2,4,…,VCPUS ごと（ここが本番の律速の見込み）

@@ -1,6 +1,6 @@
 """Vast.ai の GPU を借りて、指定のコミットで任意のコマンド（学習・予行）を回し、終わったら台が自分で消える。
 
-    python3 -m scripts.vast.launch --max-hours 0.75 --budget 0.5 --cmd "bash scripts/vast/dryrun_job.sh" --dry-run
+    python3 -m scripts.vast.launch --max-hours 0.75 --budget 0.5 --cmd-file scripts/vast/dryrun_job.sh --dry-run
     python3 -m scripts.vast.launch --max-hours 6 --budget 4 --name g-main1 \\
         --cmd 'python3 -m train.run --env gravy --out "$OUT/run" --threads "$VCPUS" --amp --iters 100000 --ckpt-every 50 --keep 0'
 
@@ -71,11 +71,15 @@ def plan_budget(price: float, max_hours: float, budget: float) -> dict:
                 worst_usd=round(worst, 3), cap_hours=round(cap_sec / 3600, 3))
 
 
-def pick_offer(offers: list, max_price: float | None) -> dict | None:
-    for o in sorted(offers, key=lambda o: float(o["dph_total"])):
-        if max_price is None or float(o["dph_total"]) <= max_price:
-            return o
-    return None
+def pick_offer(offers: list, max_price: float | None, sort: str = "price") -> dict | None:
+    """price: いちばん安いもの。vcpu: 1 ドルあたりの vCPU がいちばん多いもの（エンジンが CPU で回るので、学習の本番向け。
+    同じなら安い方）。"""
+    ok = [o for o in offers if max_price is None or float(o["dph_total"]) <= max_price]
+    if not ok:
+        return None
+    if sort == "vcpu":
+        return max(ok, key=lambda o: (float(o.get("cpu_cores_effective") or 0) / float(o["dph_total"]), -float(o["dph_total"])))
+    return min(ok, key=lambda o: float(o["dph_total"]))
 
 
 def pod_env(a, offer: dict, plan: dict, commit: str, name: str) -> dict:
@@ -101,8 +105,8 @@ def mask_env(env: dict) -> dict:
     return {k: ("***" if k in SECRET_KEYS else v) for k, v in env.items()}
 
 
-def boot_script(env: dict) -> str:
-    """export ＋ sync.py ＋ pod.sh を 1 本にした台本。"""
+def boot_script(env: dict, job_file: str | None = None) -> str:
+    """export ＋ sync.py ＋（--cmd-file の中身）＋ pod.sh を 1 本にした台本。"""
     with open(os.path.join(HERE, "sync.py")) as f:
         sync_src = f.read()
     with open(os.path.join(HERE, "pod.sh")) as f:
@@ -110,7 +114,13 @@ def boot_script(env: dict) -> str:
     assert "GV_SYNC_EOF" not in sync_src
     lines = ["#!/bin/bash"]
     lines += [f"export {k}={shlex.quote(str(v))}" for k, v in env.items() if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", k)]
-    lines += ["mkdir -p /root/gv", "cat > /root/gv/sync.py <<'GV_SYNC_EOF'", sync_src.rstrip("\n"), "GV_SYNC_EOF", pod_src]
+    lines += ['GV="${GV_DIR:-/root/gv}"; mkdir -p "$GV"', "cat > \"$GV/sync.py\" <<'GV_SYNC_EOF'", sync_src.rstrip("\n"), "GV_SYNC_EOF"]
+    if job_file:   # 手元のファイルを台へ送る（そのコミットに無い台本、例えば予行の dryrun_job.sh も走らせられる）
+        with open(job_file) as f:
+            job_src = f.read()
+        assert "GV_JOB_EOF" not in job_src
+        lines += ["cat > \"$GV/job.sh\" <<'GV_JOB_EOF'", job_src.rstrip("\n"), "GV_JOB_EOF"]
+    lines += [pod_src]
     return "\n".join(lines) + "\n"
 
 
@@ -174,7 +184,8 @@ def watch(pid: str, rec: dict, startup_min: float, poll: float = 30.0, sleep=tim
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--cmd", required=True, help="台の中で走らせるコマンド（リポジトリの根で bash -c。$OUT と $VCPUS が使える）")
+    p.add_argument("--cmd", default=None, help="台の中で走らせるコマンド（リポジトリの根で bash -c。$OUT と $VCPUS が使える）")
+    p.add_argument("--cmd-file", default=None, help="手元の bash の台本を台へ送って走らせる（--cmd の代わり。そのコミットに無くてよい）")
     p.add_argument("--max-hours", type=float, required=True, help="台の寿命の上限（作成から。超える前に台が自分で消える）")
     p.add_argument("--budget", type=float, required=True, help="この台の総額の上限（USD）。料金から台の中の上限秒を決める")
     p.add_argument("--gpu", default="RTX 4090", help="GPU の名前（Vast の表記。4090 / 5090 などの略も可）")
@@ -182,6 +193,7 @@ def main(argv=None) -> int:
     p.add_argument("--min-ram-gb", type=int, default=32)
     p.add_argument("--disk-gb", type=int, default=40)
     p.add_argument("--max-price", type=float, default=None, help="1 時間あたりの上限（USD、ディスク込み）")
+    p.add_argument("--sort", choices=("price", "vcpu"), default="price", help="price: 最安 / vcpu: 1 ドルあたりの vCPU 最大")
     p.add_argument("--min-reliability", type=float, default=api.MIN_RELIABILITY)
     p.add_argument("--monthly-cap-usd", type=float, default=600.0,
                    help="pods.json（iar-simu と共有）の今月の合計（実績＋動いている台の上限）＋今回の上限がこれを超えたら起動しない")
@@ -201,6 +213,12 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true", help="何も借りず、選ばれる出品・料金・見積もり・台本を表示する")
     p.add_argument("--show-script", action="store_true", help="--dry-run で台本の全文も出す（秘密は *** に伏せる）")
     a = p.parse_args(argv)
+    if bool(a.cmd) == bool(a.cmd_file):
+        p.error("--cmd か --cmd-file のどちらか 1 つを渡す")
+    if a.cmd_file:
+        if not os.path.isfile(a.cmd_file):
+            p.error(f"--cmd-file が無い: {a.cmd_file}")
+        a.cmd = f'bash "$GV_DIR/job.sh"  # {os.path.basename(a.cmd_file)}'
 
     name = a.name or time.strftime("gravy-%m%d-%H%M")
     if not name.startswith("gravy"):
@@ -219,14 +237,16 @@ def main(argv=None) -> int:
             return 3
         print(f"出品を検索できないので仮の料金 ${a.price_per_hr}/h で見積もる: {api.redact(e)}")
         offers = [dict(id=0, machine_id=0, dph_total=a.price_per_hr, cpu_cores_effective=a.min_vcpu, gpu_name=api.gpu_name(a.gpu))]
-    offer = pick_offer(offers, a.max_price)
+    offer = pick_offer(offers, a.max_price, a.sort)
+    if offer is not None:   # 借りに行く順: 選んだものを先頭に、残りは安い順
+        offers = [offer] + [o for o in offers if o is not offer]
     if not offer:
         print(f"条件に合う出品が無い（{api.gpu_name(a.gpu)}、vCPU≥{a.min_vcpu}、RAM≥{a.min_ram_gb}GB、"
               f"${a.max_price or '-'}/h 以下、除外したマシン {len(exclude)}）", file=sys.stderr)
         return 4
     plan = plan_budget(float(offer["dph_total"]), a.max_hours, a.budget)
     env = pod_env(a, offer, plan, commit, name)
-    script = boot_script(env)
+    script = boot_script(env, a.cmd_file)
     s = state.load()
     spent = state.month_spend(s)
     print(f"出品 {len(offers)} 件（除外マシン {len(exclude)}）。選んだもの: " + json.dumps(api.offer_summary(offer), ensure_ascii=False))
@@ -247,7 +267,7 @@ def main(argv=None) -> int:
         print("台の環境変数: " + json.dumps(mask_env(env), ensure_ascii=False))
         print(f"台本 {len(script)} 文字（gzip+base64 で {len(boot_args(script)[2])} 文字）")
         if a.show_script:
-            print(boot_script(mask_env(env)))
+            print(boot_script(mask_env(env), a.cmd_file))
         print("dry-run: 借りていない（作成の API は呼んでいない）")
         return 0
 
@@ -266,7 +286,7 @@ def main(argv=None) -> int:
             e = dict(env, VCPUS=str(int(float(o.get("cpu_cores_effective") or 0)) or ""), PRICE_PER_HR=str(round(float(o["dph_total"]), 4)))
             pl = plan_budget(float(o["dph_total"]), a.max_hours, a.budget)
             e["MAX_SEC"] = str(pl["max_sec"])
-            return create_body(a.image, a.disk_gb, name, boot_script(e))
+            return create_body(a.image, a.disk_gb, name, boot_script(e, a.cmd_file))
         num, o = create(offers, body_for, name)
         pid = f"{api.PREFIX}{num}"
         rec = state.update(pid, project="gravy", kind="gravy", name=name, created=time.time(), max_hours=a.max_hours,

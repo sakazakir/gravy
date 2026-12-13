@@ -58,6 +58,9 @@ def test_pick_offer_cheapest_under_cap():
     assert launch.pick_offer(offs, None)["id"] == 2
     assert launch.pick_offer(offs, 0.3) is None
     assert launch.pick_offer([offer(1, 0.6), offer(3, 0.45)], 0.5)["id"] == 3
+    offs = [offer(1, 0.35, vcpu=16), offer(2, 0.39, vcpu=64), offer(3, 0.38, vcpu=64)]
+    assert launch.pick_offer(offs, None, "vcpu")["id"] == 3
+    assert launch.pick_offer(offs, 0.36, "vcpu")["id"] == 1
 
 
 def test_plan_budget_respects_budget_and_hours():
@@ -109,7 +112,7 @@ def test_boot_script_bash_syntax(env, tmp_path):
 
 def test_dry_run_no_create_no_secret(env, monkeypatch, capsys):
     monkeypatch.setattr(api, "search_offers", lambda q: [offer(1, 0.5), offer(2, 0.38, vcpu=64)])
-    rc = launch.main(["--max-hours", "0.75", "--budget", "0.5", "--cmd", "bash scripts/vast/dryrun_job.sh",
+    rc = launch.main(["--max-hours", "0.75", "--budget", "0.5", "--cmd-file", os.path.join(HERE, "dryrun_job.sh"),
                       "--github-token-env", "FAKE_GH_ENV", "--dry-run", "--show-script"])
     out = capsys.readouterr()
     text = out.out + out.err
@@ -118,6 +121,7 @@ def test_dry_run_no_create_no_secret(env, monkeypatch, capsys):
     for secret in (FAKE_HF, FAKE_VAST, FAKE_GH):
         assert secret not in text
     assert not os.path.exists(state.state_path())   # 記録も書かない
+    assert "GV_JOB_EOF" in text and "bench_env.json" in text   # 予行の台本が台本の中に入る
 
 
 def test_dry_run_without_search_uses_given_price(env, monkeypatch, capsys):
@@ -323,3 +327,54 @@ def test_read_text_tail_and_binary(tmp_path):
     assert len(b) <= sync.TAIL_MAX and b.startswith(b"line\n")
     (tmp_path / "b.txt").write_bytes(b"ab\0cd")
     assert sync.read_text(str(tmp_path), "b.txt") is None
+
+
+# ---------------- 台の中の本体（pod.sh）の終わり方: 準備を飛ばし、curl を差し替えて手元で走らせる ----------------
+def _run_pod(tmp_path, job_cmd, extra=None, skip_setup=True):
+    gv = tmp_path / "gv"
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    (stub / "curl").write_text('#!/bin/bash\necho "$@" >> "$CURL_LOG"; echo -n 200\n')
+    (stub / "curl").chmod(0o755)
+    e = dict(REPO="sakazakir/gravy", COMMIT="d" * 40, JOB_CMD=job_cmd, MAX_SEC="500", SETUP_DEADLINE_SEC="900",
+             KEEP_ALIVE_SEC="0", VCPUS="4")
+    e.update(extra or {})
+    script = launch.boot_script(e)
+    p = tmp_path / "boot.sh"
+    p.write_text(script)
+    run_env = {k: v for k, v in os.environ.items() if k not in ("HF_TOKEN", "VAST_API_KEY")}
+    run_env.update(PATH=f"{stub}:{os.environ['PATH']}", GV_DIR=str(gv), CONTAINER_ID="123",
+                   CONTAINER_API_KEY="ckey", CURL_LOG=str(tmp_path / "curl.log"))
+    if skip_setup:
+        run_env["GV_TEST_SKIP_SETUP"] = "1"
+    r = subprocess.run(["bash", str(p)], env=run_env, capture_output=True, text=True, timeout=60)
+    return gv / "out", (tmp_path / "curl.log").read_text() if (tmp_path / "curl.log").exists() else "", r
+
+
+def test_pod_success_path(tmp_path):
+    out, curl, r = _run_pod(tmp_path, 'echo hello; echo "$VCPUS" > "$OUT/v.txt"; exit 0')
+    res = json.loads((out / "results.json").read_text())
+    assert res["status"] == "done" and res["exit_code"] == 0 and res["pod"] == "vast-123"
+    assert "hello" in (out / "stdout.txt").read_text() and (out / "v.txt").read_text().strip() == "4"
+    assert (out / "DONE").read_text() == "vast-123"
+    st = json.loads((out / "status.json").read_text())
+    assert st["state"] == "deleting" and st["pod"] == "vast-123"
+    assert "-X DELETE" in curl and "/instances/123/" in curl and "ckey" in curl
+    assert "stop=" in (out / "self_delete.txt").read_text()
+
+
+def test_pod_job_error_and_no_time(tmp_path):
+    out, curl, r = _run_pod(tmp_path, "exit 7")
+    assert json.loads((out / "results.json").read_text())["status"] == "error"
+    assert "-X DELETE" in curl
+    out2, curl2, r2 = _run_pod(tmp_path / "b", "echo never", extra=dict(MAX_SEC="100")) if (tmp_path / "b").mkdir() is None else None
+    assert not (out2 / "results.json").exists()
+    assert "no time left" in (out2 / "status.json").read_text() or "deleting" in (out2 / "status.json").read_text()
+    assert "-X DELETE" in curl2
+
+
+def test_pod_setup_deadline_marks_slow_host(tmp_path):
+    out, curl, r = _run_pod(tmp_path, "echo never", extra=dict(SETUP_DEADLINE_SEC="1"), skip_setup=False)
+    assert (out / "slow_host.txt").exists() and "pip_hf" in (out / "setup.txt").read_text()
+    assert not (out / "results.json").exists() and (out / "DONE").exists()
+    assert "-X DELETE" in curl

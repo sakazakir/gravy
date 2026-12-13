@@ -6,13 +6,13 @@
 #              (4) 外の `ctl check`（上限超過・止まった台・動き出さない台・状態が届かない台を消す）
 # 秘密（HF_TOKEN・GH_TOKEN）は表示しない。status.json・out/ には書かない（out/ は HF に写る）。
 set -u
-W=/root/gv; OUT=$W/out; SRC=$W/src
+W=${GV_DIR:-/root/gv}; OUT=$W/out; SRC=$W/src
 mkdir -p "$OUT"
 [ -z "${CONTAINER_ID:-}" ] && [ -n "${VAST_CONTAINERLABEL:-}" ] && CONTAINER_ID="${VAST_CONTAINERLABEL#C.}"
 POD="vast-${CONTAINER_ID:-unknown}"
 [ -f "$W/t0" ] || date +%s > "$W/t0"; T0=$(cat "$W/t0")
 FAILED=0
-export OUT VCPUS POD
+export OUT VCPUS POD GV_DIR="$W"
 clean() { printf '%s' "$1" | tr -d '"\\' | tr '\n' ' ' | head -c 300; }
 el() { echo $(( $(date +%s) - T0 )); }
 st() {   # 状態（iar-simu の status.json と同じ形: state・pod・at・elapsed_sec・detail）
@@ -34,7 +34,7 @@ sync_final() {
 finish() {
   local rc=$?
   trap - EXIT
-  GRACE=${KEEP_ALIVE_SEC:-120}; [ "$FAILED" = 1 ] && GRACE=60
+  GRACE=${KEEP_ALIVE_SEC:-120}; [ "$FAILED" = 1 ] && [ "$GRACE" -gt 60 ] && GRACE=60
   st "finished" "failed=$FAILED rc=$rc grace=${GRACE}s"
   printf '%s' "$POD" > "$OUT/DONE"   # 中身は自分の id（iar-simu の check もこれで完了と見る）
   sync_final || echo "[final sync failed]" >> "$W/sync.txt"
@@ -43,12 +43,15 @@ finish() {
   sync_final
   self_delete
   sync_final   # ここまで来た = 消せていない。self_delete.txt を外に見せる
+  if [ -f "$W/hard.pid" ]; then kill "$(cat "$W/hard.pid")" 2>/dev/null; fi
 }
 trap finish EXIT
 # (3) 何があっても MAX_SEC＋120 秒で自分を消す（launch.py の HARD_EXTRA_SEC）
-( sleep $(( ${MAX_SEC:-3600} + 120 )); echo "hard deadline $(el)s" > "$OUT/hard_deadline.txt"; self_delete ) </dev/null >/dev/null 2>&1 &
+( trap 'kill $SP 2>/dev/null; exit 0' TERM; sleep $(( ${MAX_SEC:-3600} + 120 )) & SP=$!; wait $SP; echo "hard deadline $(el)s" > "$OUT/hard_deadline.txt"; self_delete ) </dev/null >/dev/null 2>&1 &
+echo $! > "$W/hard.pid"
 echo "{\"vcpus_offer\":\"${VCPUS:-}\",\"nproc\":\"$(nproc)\",\"max_sec\":\"${MAX_SEC:-}\",\"commit\":\"${COMMIT:-}\"}" > "$OUT/pod.json"
 
+if [ "${GV_TEST_SKIP_SETUP:-}" = 1 ]; then SRC=$W; fi   # テスト専用（test_vast.py）: 準備を飛ばして終わり方の経路だけを通す
 # ---------- (1) 準備（段ごとの秒数を setup.txt に。締め切りは T0 から数える） ----------
 SETUP_DEADLINE_SEC=${SETUP_DEADLINE_SEC:-900}
 step() {   # step 名前 コマンド…: 残り時間で timeout をかけ、秒数を記録する
@@ -58,11 +61,12 @@ step() {   # step 名前 コマンド…: 残り時間で timeout をかけ、�
   echo "$name $(( $(date +%s) - t ))s rc=$rc" >> "$OUT/setup.txt"
   if [ "$rc" != 0 ]; then
     FAILED=1
-    if [ "$(el)" -ge "$SETUP_DEADLINE_SEC" ]; then echo "setup over ${SETUP_DEADLINE_SEC}s at $name" > "$OUT/slow_host.txt"; fi
+    if [ "$rc" = 124 ] || [ "$(el)" -ge $(( SETUP_DEADLINE_SEC - 5 )) ]; then echo "setup over ${SETUP_DEADLINE_SEC}s at $name" > "$OUT/slow_host.txt"; fi
     st "failed" "setup $name rc=$rc"; exit 1
   fi
 }
 retry() { local i; for i in 1 2 3; do "$@" && return 0; sleep 5; done; return 1; }
+if [ "${GV_TEST_SKIP_SETUP:-}" != 1 ]; then
 st "setup" "pip"
 step pip_hf retry pip install -q --no-cache-dir huggingface_hub
 if [ -n "${HF_TOKEN:-}" ] && { [ -n "${OUT_REPO:-}" ] || [ -n "${CKPT_REPO:-}" ]; }; then
@@ -93,6 +97,8 @@ step build python3 pyenv/build.py
 step gpu python3 -c 'import torch,sys; ok=torch.cuda.is_available(); print(torch.__version__, torch.version.cuda, ok, torch.cuda.get_device_name(0) if ok else "-"); sys.exit(0 if ok else 3)'
 cp "$OUT/setup_log.txt" "$OUT/setup_log_done.txt" 2>/dev/null
 echo "total $(el)s" >> "$OUT/setup.txt"
+fi
+cd "$SRC"
 
 # ---------- (2) 本体 ----------
 END_MARGIN=$(( 300 + ${KEEP_ALIVE_SEC:-120} ))   # 終わりの同期（最大 300 秒）と公開待ちの分を残す（launch.py の END_MARGIN_SEC）
