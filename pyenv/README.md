@@ -62,8 +62,12 @@ env.first        # (n,) u8: 同じく先攻の席
 env.deck_pool_ids(0)                                 # 集合の ID の一覧
 env.action_cards(actions)                            # 各局で actions[i] を選んだら動く札の ID（装備・Ally のスロット、アーセナル、攻撃対象も札に）。統計用
 gravy_py.gravy_validate_deck(text)                   # 集合に入れるときと同じ検査（違反なら ValueError）
-gravy_py.gravy_card_ids()                            # エンジンのカード ID → Talishar の ID（0 は ""）
-gravy_py.gravy_action_table()                        # (N_ACTIONS, 3) int32: 行動番号ごとの (種類 A_*, ゾーン or -1, カード ID or -1)。仮（A1 の action_table() に置き換える）
+gravy_py.gravy_deck_rules()                          # 検査の数: min_cards・max_cards（MAX_DECK）・max_copies・max_legendary_copies・max_equip・max_ally_cards（MAX_ALLY）・banned
+gravy_py.gravy_card_ids()                            # エンジンのカード ID → Talishar の ID（0 は ""。未実装のカードも含む）
+gravy_py.gravy_card_table()                          # カード表（添字 = カード ID）の dict の列: id・name・type・subtype・color・class・pitch・cost・power・block・legendary・implemented など
+gravy_py.action_table()                              # (N_ACTIONS, 4) int32: エンジンの types::action_table() そのもの = (種類 A_*, ゾーン Z_* or -1, カード ID or -1, その他の引数 or -1)
+gravy_py.gravy_action_name(i)                        # "hand:avast_ye_blue"・"choose:mygrave:anka_drag_under_yellow"・"equip:2"（種類はエンジンの kind_name()）
+gravy_py.GRAVY_MAX_CARD_ID, gravy_py.GRAVY_OBS_VERSION
 gravy_py.gravy_phase_names()                         # 観測の phase の one-hot の並び
 ```
 
@@ -72,34 +76,16 @@ gravy_py.gravy_phase_names()                         # 観測の phase の one-h
 - デッキは集合を作るときに開始時の `Player`（POD）にしておき、reset ではそれを写して切り混ぜるだけ（1 手の経路で確保なし）。
   計測（4,096 局、無作為の手）で集合の有無による速さの差は見えなかった（step 1 スレッド 0.53〜0.59 M 判断/秒、共有 CPU）。
 - 差し替えは次の reset から効く。進行中の局は元のデッキのまま（その局の deck_id も元のまま）。固定が新しい集合の範囲を超えるなら外れる。
-- 検査（Rust、`parse_side`）: 知らないカード（エンジンの Config のエラー）、ヒーローの種類、装備の種類・部位の重複・5 つまで、
-  メインに装備/ヒーロー/トークン、メインの枚数（`min_cards`（既定 60）以上・エンジンの MAX_DECK 以下）、同じカード 3 枚まで。
-  Legendary はエンジンのカード表に印が無いので `train/decks.py`（data/cards.json）が確かめる。失敗したら集合は変わらない。
+- 検査（Rust、`parse_side`。**デッキの合法性の規則の正**）: カード表に無いカード・CC の禁止カード（`data/banned_cc.txt`）・
+  未実装のカード（開発用の `GRAVY_ALLOW_UNIMPL` を立てても VecEnv は必ず拒否）、ヒーローの種類、武器なし、装備の種類・部位の重複・5 つまで、
+  メインに装備/ヒーロー/トークン、メインの枚数（`min_cards`（既定 60）以上・エンジンの MAX_DECK 以下。合計を最初に見る）、
+  同じカード 3 枚まで・Legendary 1 枚、Ally のカードがエンジンの MAX_ALLY 以下。失敗したら集合は変わらない。
+  `train/decks.py`（入れ替え候補を作る写し）と `tools/talishar/decks.py`（記録用の写し。未実装と Ally の上限は見ない）が
+  食い違わないことは train/tests/test_decks.py が候補 200 個で確かめる。
 - 状態に `deck_ids` を足したので、この版より前の `get_state` のバイト列は `set_state` できない（大きさが違う）。
 
-### 観測（engine/src/obs.rs、版 1、方策 1454・critic 追加 338）
-手番の席を me、相手を op とする（席の番号そのものは入れない。席を入れ替えた局面は同じ観測になる。テストあり）。値は u8 に切り詰め、
-符号つきの値は正・負の 2 次元。区間ごとの最大値の目安を `gravy_obs_layout()` が返し、学習側は 1/最大値を掛ける。
-
-| 区間 | 次元 | 中身 |
-|---|---|---|
-| 全体 | 183 | フェイズ・turn2 の one-hot、判断するのが自分か・自分のターンか・先攻か、ラウンド数、プロンプトの文脈のカード・支払い中のカード・自分の pending NAA（各 one-hot 31）、支払い元・能力の種類・対象、支払い済み、AP、今ターンの効果（ID 15 種 × 自分/相手の数） |
-| プレイヤー ×2 | 各 314 | ライフ、資源・支払い中のコスト（±）、各ゾーンの枚数、アーセナルの有無・表向きか、Gold・Goldkiss Rum・他のアイテム・Loan Shark の数、Ally の数、今ターンのカウンター（Gold を作った数、Ally が墓地へ行った数、墓地からの watery grave の回数、次の NAA の go again、アクションの数）、能力の種類（ab_idx）、装備 6 スロット（カード、状態、防御カウンター±、uses、チェイン上、タップ）、Ally 16 スロット（カード、ライフ、使用済み、タップ、Chum の対象強制、攻撃中、攻撃対象） |
-| チェイン | 134 | リンク数など、攻撃のカード・攻撃者が自分か・攻撃元、対象（ヒーロー / Ally スロット）、今のパワーと防御の合計（evaluate_combat）、ブロックしたカードの内訳、攻撃側の追加のカードの内訳、go again・ダメージ・パワー修整・ヒット時 Gold・Hook・Leyline・Fearless など |
-| 層 | 119 | 層の数、一番上の種類・カード・持ち主、種類ごとの数、層のカードの内訳（自分/相手） |
-| カードの内訳 | 390 | 30 種 × 13（名前は `me.cards.hand` など）: 自分の手札・墓地（表）・墓地（裏）・ピッチ・追放・アーセナル・デッキの残り（順序なし）、相手の墓地（表/裏）・ピッチ・追放・表向きのアーセナル・**見えていないカード（手札＋デッキ＋裏向きアーセナル）の合計** |
-
-- **入れないもの**: 相手の手札の中身、相手の裏向きアーセナル、両者のデッキの順番、相手の pending NAA。テスト（engine/tests/obs.rs）で、
-  相手の手札・デッキ・裏アーセナルを混ぜて配り直し、自分のデッキ順を混ぜても方策の観測が 1 バイトも変わらないことを確かめる。
-- 墓地の裏向きのカードは両者とも内訳を入れた（表で公開された後に裏になるので、覚えていれば分かる。相手のリストと「見えていないカード」からも導ける）。
-- critic 追加（338）: 相手の手札・裏向きアーセナル・デッキの内訳（各 30）、両者のデッキの上 4 枚（各 one-hot 31）。
-- 速さ（参考、test プロファイル、他の負荷あり）: 方策 約 550 ns/回、critic 約 110〜140 ns/回。
-
-### 未対応: デッキの上の既知情報（次の版で足す）
-Compass of Sunken Depths で見た上のカード、Saltwater Swell・Murderous Rabble で公開されて上に残ったカードなど「デッキの上を知っている」状態は、
-エンジンが追跡していないので観測に無い（いまの方策はそれを使えない）。足す場所の案:
-1. engine/src/game.rs の `Player` に「席 v から見て、このデッキの上の何枚が分かっているか」`top_known: [u8; 2]` を足す
-   （公開なら両席、Compass なら持ち主だけ。引く・上から取り除くたびに 1 減らす、上に置けば 1 増やす、切り混ぜで 0）。
-   更新は engine/src/cards/mod.rs の該当カード（Compass の能力、SALTWATER_SWELL_BLUE、MURDEROUS_RABBLE_BLUE）と `Game::draw`・`shuffle_deck`。
-2. obs.rs に「自分のデッキの上の既知のカード（K 枚の one-hot）」「相手のデッキの上の既知のカード」を足し、`OBS_VERSION` を 2 にする。
-3. `Game::determinize` は既知の上のカードを動かさないようにする（探索用）。
+### 観測（engine/src/obs.rs、版 2）
+次元は `GravyVecEnv.OBS_DIM`・`COBS_DIM`（カード表の枚数で決まるので数を書かない。2026-12-13、プール 59 枚で 3112・657）。区間の表は
+`gravy_obs_layout()`・`gravy_critic_layout()`（名前・長さ・最大値の目安）、中身は engine/README.md「観測の版」。
+手番の席から見た形で、相手の手札・裏向きアーセナル・両者のデッキの順番・**相手のリスト**は入れない（版 2 で外した）。
+デッキの上の既知の部分（Compass・Saltwater Swell などで見た・公開されたカード）は engine/src/know.rs が追跡して観測に入れる。
