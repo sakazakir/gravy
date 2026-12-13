@@ -129,11 +129,12 @@ def test_cap_spec_defaults_to_checkpoint_rule():
     from train.envs import cap_env_kwargs, cap_spec
 
     ck = dict(max_decisions=6000, max_rounds=50, cap_win="life")
-    assert cap_spec(ck) == dict(max_decisions=6000, max_rounds=50, life_win=True)
-    assert cap_spec(ck, max_rounds=30) == dict(max_decisions=6000, max_rounds=30, life_win=True)
+    assert cap_spec(ck) == dict(max_decisions=6000, max_rounds=50, life_win=True, draw_value=0.0)
+    assert cap_spec(ck, max_rounds=30) == dict(max_decisions=6000, max_rounds=30, life_win=True, draw_value=0.0)
     assert cap_spec(ck, cap_win="draw")["life_win"] is False
-    assert cap_spec({"max_decisions": 2000}) == dict(max_decisions=2000, max_rounds=0, life_win=False)  # 古いチェックポイント
-    assert cap_spec(None) == dict(max_decisions=None, max_rounds=0, life_win=False)
+    assert cap_spec({"max_decisions": 2000}) == dict(max_decisions=2000, max_rounds=0, life_win=False, draw_value=0.0)  # 古いチェックポイント
+    assert cap_spec(None) == dict(max_decisions=None, max_rounds=0, life_win=False, draw_value=0.0)
+    assert cap_spec(dict(ck, draw_value=-0.3333)) == dict(max_decisions=6000, max_rounds=50, life_win=True, draw_value=-0.3333)
     assert cap_env_kwargs(None) == {} and cap_env_kwargs(2000) == dict(max_decisions=2000)
     assert cap_env_kwargs(cap_spec(ck)) == dict(max_decisions=6000, max_rounds=50, life_win=True)
     # 評価の env にそのまま渡せて、ラウンドの上限が効く

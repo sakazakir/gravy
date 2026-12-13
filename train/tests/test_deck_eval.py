@@ -124,3 +124,35 @@ def test_search_with_meta_confirms_on_holdout(tmp_path):
     assert s1["opp_names"] == ["m01", "m02", "s001"] and len(s1["opp_weights"]) == 3
     assert s3["opp_names"] == ["m03", "s002"] and abs(s3["opp_weights"][0] - 0.75) < 1e-9
     assert json.load(open(out / "search.json"))["confirm_opps"] == ["m03", "s002"]
+
+
+def test_draw_value_scoring():
+    """引き分けの数え方: 学習の引き分けの報酬（draw_value）と同じ重み。0 なら 0.5 点、−1/3 なら 1/3 点（勝ち 1・負け 0）。"""
+    from train.deck_eval import _score
+    from train.envs import cap_env_kwargs, cap_spec
+
+    res = np.array([1.0, 0.0, -1.0, 0.0])
+    np.testing.assert_allclose(_score(res), [1, 0.5, 0, 0.5])
+    np.testing.assert_allclose(_score(res, -1 / 3), [1, 1 / 3, 0, 1 / 3])
+    # 候補 0 は 1 勝 1 分、候補 1 は 2 分。零和では同点の差 0.25、−1/3 では 1/3
+    rec = dict(cand=np.array([0, 0, 1, 1]), opp=np.zeros(4, int), rep=np.zeros(4, int), ep=np.array([0, 1, 0, 1]),
+               first=np.array([0, 1, 0, 1]), result=np.array([1, 0, 0, 0]), turns=np.full(4, 9), len=np.full(4, 99),
+               trunc=np.array([0, 1, 1, 1]))
+    cs = [dict(BASE, name="a"), dict(BASE, name="b")]
+    for dv, sa, sb in ((0.0, 0.75, 0.5), (-1 / 3, 2 / 3, 1 / 3)):
+        sm = summarize(rec, cs, [BASE], ref=1, draw_value=dv)
+        assert abs(sm["cands"][0]["score"] - sa) < 1e-9 and abs(sm["cands"][1]["score"] - sb) < 1e-9
+        assert sm["cands"][0]["wins"] == 1 and sm["cands"][0]["draws"] == 1 and sm["cands"][1]["draws"] == 2
+        assert abs(sm["pairs"][0]["diff"] - (sa - sb)) < 1e-9
+    # cap_spec: チェックポイントの値が既定、明示すれば上書き。make_env に渡す引数には入らない
+    assert cap_spec({"draw_value": -0.3333, "max_rounds": 30, "cap_win": "draw"})["draw_value"] == -0.3333
+    assert cap_spec({"draw_value": -0.3333}, draw_value=0.0)["draw_value"] == 0.0
+    assert cap_spec({})["draw_value"] == 0.0 and cap_spec(None)["draw_value"] == 0.0
+    assert "draw_value" not in cap_env_kwargs(cap_spec({"draw_value": -0.3333, "max_rounds": 30}))
+    # evaluate: cap_spec の dict を渡すと、その draw_value で数える（無作為の方策、2 ラウンドで打ち切り = ほぼ全部引き分け）
+    spec = cap_spec({"draw_value": -1 / 3, "max_rounds": 2, "cap_win": "draw", "max_decisions": 100000})
+    sm = evaluate("random", cs, [BASE], games=4, seed=1, max_decisions=spec)
+    assert abs(sm["draw_value"] + 1 / 3) < 1e-12
+    x = sm["cands"][0]
+    assert x["draws"] >= 3 and abs(x["score"] - (x["wins"] + x["draws"] / 3) / x["games"]) < 1e-9
+    assert "引き分けは 0.333 点" in to_markdown(sm)
