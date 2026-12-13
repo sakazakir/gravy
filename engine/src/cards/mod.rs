@@ -20,10 +20,10 @@ use crate::types::*;
 
 // v1.1 のカード（追加 39 枚）。担当ごとのファイルに分ける（並行して書くため）。
 // このファイル・flow.rs・legal.rs の共有の match からは、1 行で各ファイルの関数へ渡す。
-pub mod v11_k1; // 「次の攻撃」効果・命中時の誘発・wager・代替コスト・オーラ・MAYCHOOSEHAND（Loot ×2、Exorcism、Puppetry、Scoundrel、Gusto、Last Ditch、Sink Below）
-pub mod v11_k2; // OPT・墓地に置かれたときの誘発・対象つきのプレイ・コスト軽減・Jittery 系・色違い（Eye、Fiddler's、Sea Legs、Scrub、Give No Quarter、Restless、Sloop、Salvage、色違い 8）
+pub mod v11_k1; // 「次の攻撃」効果・命中時の誘発・wager・代替コスト・MAYCHOOSEHAND（Loot ×2、Puppetry、Scoundrel、Last Ditch、Sink Below、Sloop、Salvage。相手用: Gusto、Exorcism）
+pub mod v11_k2; // OPT・墓地に置かれたときの誘発・コスト軽減・Jittery 系・色違い（Eye、Fiddler's、Sea Legs、Give No Quarter、Restless、色違い 8。相手用: Scrub the Deck）
 pub mod v11_k3; // Ally 6 種（Oysten、Wailer、Swabbie、Chowder、Moray、Limpit）
-pub mod v11_k4; // 装備 9 種（Providence、Flexors、Circlet、Scuttle Toes、Base of the Mountain、Nullrune Hood、Balance of Justice、Tricorn、Dominion）
+pub mod v11_k4; // 装備（Providence、Flexors、Base of the Mountain、Balance of Justice、Tricorn、Dominion。相手用: Nullrune Hood、Circlet、Scuttle Toes）
 
 // ---- カード固有の決定キュー操作（100 以上）----
 pub const OP_C_CHOOSEHAND: u8 = 100; // FINDINDICES HAND → CHOOSEHAND（空なら PASS）

@@ -124,11 +124,19 @@ def swap_deck(base, rng, swap_max, swap_from="all", turn=None):
         trimmed.append(cards.pop(rng.randrange(len(cards))))
     cand = main_cards(swap_from)
     k = rng.randint(0, swap_max)
+    if not cand:
+        k = 0  # 足す候補にメインのカードが無い（--swap-from が装備だけ）: 装備だけ入れ替える
     swaps = []
-    pos = None if turn is None else (turn * max(1, (swap_max + 1) // 2)) % len(cand)
+    pos = None if (turn is None or not cand) else (turn * max(1, (swap_max + 1) // 2)) % len(cand)
     for _ in range(k):
+        cnt = collections.Counter(cards)
+        if not any(cnt[c] < limit(c, m) for c in cand):
+            break  # 候補が全部上限（同名 3 枚・Legendary 1 枚）に達した: 候補が少ないときはここで止める
         out = cards.pop(rng.randrange(len(cards)))
         cnt = collections.Counter(cards)
+        if not any(c != out and cnt[c] < limit(c, m) for c in cand):
+            cards.append(out)  # 抜いたカードしか候補が残っていない: 戻して止める
+            break
         if pos is None:
             new = rng.choice([c for c in cand if c != out and cnt[c] < limit(c, m)])
         else:
@@ -139,7 +147,14 @@ def swap_deck(base, rng, swap_max, swap_from="all", turn=None):
                     break
         cards.append(new)
         swaps.append([out, new])
-    slots = equip_by_slot("all")
+    if swap_from in ("v1", "v11", "all"):
+        slots = equip_by_slot("all")
+    else:
+        # --swap-from がカード ID の列のとき: 装備の候補は v1 の装備と、列にある装備だけ
+        # （列に無い v1.1 の装備を混ぜない。カードを実装している途中に、自分のカードだけの記録を作るため）
+        listed = set(pool_ids(swap_from))
+        v1 = equip_by_slot("v1")
+        slots = {sl: [c for c in lst if c in listed or c in v1.get(sl, [])] for sl, lst in equip_by_slot("all").items()}
     equip = [(rng.choice(slots[s]) if turn is None else slots[s][turn % len(slots[s])]) for s in SLOTS if slots.get(s)]
     cnt = collections.Counter(cards)
     d = {"name": f"swap({base.get('_file', base.get('name', '?'))}, k={k})", "hero": base["hero"], "weapons": [],

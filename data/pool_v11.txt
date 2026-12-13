@@ -1,4 +1,5 @@
 # v1.1 で足す候補（12/7〜12/12 の人間の Gravy リストで 2% 以上に出たカード＋v1 のカードの色違い）。1行1枚、Talishar のカードID。
+# これはエンジンが実装するカードの一覧。デッキ探索の候補はここから data/search_exclude.txt（ユーザーが外したカード）と data/banned_cc.txt（CC の禁止カード）を除いたもの。
 # メイン
 loot_the_hold_blue
 last_ditch_effort_blue
