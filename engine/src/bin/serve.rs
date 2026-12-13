@@ -20,6 +20,10 @@ fn reply(g: &Game, out: &mut impl Write) {
 }
 
 fn main() {
+    // 開発用: GRAVY_ALLOW_UNIMPL=1 なら、未実装の印のカードを含むデッキも受け付ける（config.rs）
+    if gravy_engine::config::allow_unimplemented_from_env() {
+        eprintln!("注意: GRAVY_ALLOW_UNIMPL=1（未実装の印のカードも受け付ける。開発用）");
+    }
     let stdin = std::io::stdin();
     let mut lines = stdin.lock().lines();
     let first = lines.next().unwrap().unwrap();

@@ -22,11 +22,25 @@ pub struct Config {
     pub turn: u16,
 }
 
+/// 開発用: 未実装の印（`implemented` が false）のカードを含むデッキも受け付ける。カードを実装している途中に
+/// replay・serve・selfplay などのバイナリからだけ使う（環境変数 `GRAVY_ALLOW_UNIMPL=1` のとき `allow_unimplemented_from_env` が立てる）。
+/// VecEnv（pyenv）からは呼ばない: 学習・評価で未実装のカードを黙って「効果なし」で動かさないため。
+pub static ALLOW_UNIMPLEMENTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// バイナリの最初に呼ぶ。環境変数 `GRAVY_ALLOW_UNIMPL=1` なら未実装のカードも受け付ける。立てたら真を返す。
+pub fn allow_unimplemented_from_env() -> bool {
+    let on = std::env::var("GRAVY_ALLOW_UNIMPL").map(|v| v == "1").unwrap_or(false);
+    if on {
+        ALLOW_UNIMPLEMENTED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    on
+}
+
 /// 文字列 ID → カード ID。表に無いカードと、表にあっても効果が未実装のカード（`CardInfo.implemented` が false）は
 /// エラーにする（未実装のカードを黙って「効果なし」で動かさない）。
 pub fn implemented_card(s: &str) -> Result<u8, String> {
     let id = card_by_id(s).ok_or_else(|| format!("unknown card {s}"))?;
-    if !CARDS[id as usize].implemented {
+    if !CARDS[id as usize].implemented && !ALLOW_UNIMPLEMENTED.load(std::sync::atomic::Ordering::Relaxed) {
         return Err(format!("card {s} is not implemented in the engine yet"));
     }
     Ok(id)

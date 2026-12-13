@@ -13,6 +13,10 @@ use std::time::Instant;
 const STEP_CAP: u32 = 6000;
 
 fn main() {
+    // 開発用: GRAVY_ALLOW_UNIMPL=1 なら、未実装の印のカードを含むデッキも受け付ける（config.rs）
+    if gravy_engine::config::allow_unimplemented_from_env() {
+        eprintln!("注意: GRAVY_ALLOW_UNIMPL=1（未実装の印のカードも受け付ける。開発用）");
+    }
     let args: Vec<String> = std::env::args().collect();
     let n: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1000);
     let seed0: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1);

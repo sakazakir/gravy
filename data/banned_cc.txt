@@ -1,0 +1,5 @@
+# CC（Classic Constructed）の禁止カードのうち、このリポジトリのプール（data/pool.txt・data/pool_v11.txt）に入っているもの。
+# 出どころ: Talishar の APIs/JoinGame.php isBannedInFormat の "cc"（commit b34ad12b、2026-12-12）。
+# エンジンは挙動を実装する（Talishar の記録に出るので照合に要る）が、デッキ探索の候補と合法性の検査では使用不可として扱う。
+golden_tipple_red
+golden_tipple_yellow
