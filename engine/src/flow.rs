@@ -969,6 +969,7 @@ impl Game {
                 // 普通は自動パスされるので、自動処理の 10 回の上限（unsettled）で止まった B でしか起きない（trace g1003 #296 など）。
                 // さらに末尾の ResolveCard は CloseCombatChain の後（フェイズ M・$currentPlayer = 手番）に GoesOnCombatChain を見るので、
                 // 攻撃カード（AA）・Ally・オーラ以外は手番側の墓地へもう 1 枚置かれる（CoreLogic.php:4688-4702。trace g1014 #555 で両方の墓地に入る）。
+                // 攻撃カードのうち Fearless Confrontation だけは手番側の添字しだいで置かれる（下の attack_stays）。
                 // Tip the Barkeep は行き先が "-"（CardDictionary.php:2165-2168）なので、どちらにも置かれず消える。
                 // 行き先へ送るのは !IsActivated のときだけ（NetworkingLibraries.php:4911-4912）。このプールで手札・アーセナルから
                 // ブロックできて IsActivated が真になりうるのは Fearless Confrontation だけ（runner で全カードを確かめた）で、
@@ -984,7 +985,11 @@ impl Game {
                     self.add_graveyard(card, player, false);
                 }
                 self.close_combat_chain();
-                if from != F_EQUIP && from != F_PLAY && info.ty != TY_ATTACK && card != TIP_THE_BARKEEP_BLUE && info.sub != SUB_ALLY && info.sub != SUB_AURA {
+                // Fearless Confrontation は GoesOnCombatChain の特例（CardDictionary.php:3359-3360）で、この時点の $currentPlayer = 手番側の
+                // CS_AbilityIndex から種類 "I,AA" を引く。手番側の添字が 1（"AA"）以外（手札の 0・2 枚目以降から出した、アーセナル、"-" など）なら
+                // チェインに入る扱いにならず、攻撃カードでも手番側の墓地へ置かれる（B の自動パスだけを止めた Talishar で確かめた。tests/fixes.rs）。
+                let attack_stays = info.ty == TY_ATTACK && !(card == FEARLESS_CONFRONTATION_BLUE && self.ab_idx[self.main as usize] != BTN_ATTACK);
+                if from != F_EQUIP && from != F_PLAY && !attack_stays && card != TIP_THE_BARKEEP_BLUE && info.sub != SUB_ALLY && info.sub != SUB_AURA {
                     let enc = card as u16 | (from as u16) << 8;
                     self.add_dq(OP_GOESWHERE, self.main, enc, false);
                     let m = self.main as usize;
