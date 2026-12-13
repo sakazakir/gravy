@@ -18,7 +18,7 @@ Talishar の版は `tools/talishar/TALISHAR_COMMIT`（b34ad12b）。行番号は
 | `tools/talishar/coverage.py` | trace の集計（カード・能力・プロンプトの分岐の出現回数、終局率、手数） |
 | `tools/talishar/test_record.py` | record.py のテスト |
 | `tools/talishar/decks.py` | v1.1: 複数デッキからの選び方、入れ替えデッキ（`record.py --decks … --swap K`）、デッキの合法性の確認 |
-| `tools/talishar/import_human_lists.py` | v1.1: 人間の Gravy リストを `data/decks/human_1207/` に取り込む（相手のデッキ・候補プールの出どころ。学習の教師にはしない） |
+| `tools/talishar/import_human_lists.py` | v1.1: ミラー（Gravy 対 Gravy）用の相手のリストを `data/decks/mirror_1207/` に取り込む（ミラーの対局のリスト m??＋ミラーに弱いカードを含まない他対面のリスト s???。重みと train/holdout は `data/decks_meta/mirror_1207.json`。学習の教師にはしない） |
 | `tools/talishar/pool_meta.json` | v1.1: プール（pool.txt ∪ pool_v11.txt）のカードの種類・部位・Legendary など（`dump_cards.php` の出力） |
 
 runner.php に足した要求（`--serve` で 1 行の JSON）:
@@ -410,7 +410,12 @@ Sea Floor Salvage・Circlet の裏向き）は乱数を使わない（Talishar �
 - 出ていないもの（v1 のプールでは起きない、または未確認）: `multi`（複数選択）、`number`、`opt`、`handtop`/`handbottom`、`choosetop`/`choosebottom`、
   `aura`（Loan Shark には起動能力が無い）、Ally・装備以外からのブロック（アーセナルからのブロックは条件が無く不可）。
 
-## 9.2 出現回数（v1.1 の trace、担当 T1）
+## 9.2 出現回数（v1.1 の trace、担当 T1。**古いプールでの記録**）
+
+> この節の記録（`traces_v11/`）は、プールが 69 枚（その後に外した Violent Gusto・Exorcism・Circlet of Eternal End・Scuttle Toes・Nullrune Hood・
+> Scrub the Deck と、CC 禁止の Golden Tipple 赤・黄を含む）で、相手を問わない人間のリスト 40（`data/decks/human_1207/`、削除済み）を使っていたときのもの。
+> 外したカードが出てくる局は今のエンジンの照合に使えない。今のプール（61 枚）とミラー用のリスト（`data/decks/mirror_1207/`）での記録は §9.3。
+
 
 作り方（`/tmp/agentT1/run_v11.sh` と `run_focus.sh` の中身）:
 ```

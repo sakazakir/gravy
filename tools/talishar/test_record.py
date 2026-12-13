@@ -115,7 +115,7 @@ import collections  # noqa: E402
 import decks as decklib  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
-HUMAN = os.path.join(ROOT, "data/decks/human_1207")
+HUMAN = os.path.join(ROOT, "data/decks/mirror_1207")
 
 
 def test_human_decks_are_legal():

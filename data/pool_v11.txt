@@ -1,5 +1,5 @@
-# v1.1 で足す候補（12/7〜12/12 の人間の Gravy リストで 2% 以上に出たカード＋v1 のカードの色違い）。1行1枚、Talishar のカードID。
-# これはエンジンが実装するカードの一覧。デッキ探索の候補はここから data/search_exclude.txt（ユーザーが外したカード）と data/banned_cc.txt（CC の禁止カード）を除いたもの。
+# v1.1 で足すカード（12/7〜12/12 の人間の Gravy リストで 2% 以上に出たカード＋v1 のカードの色違い）。1行1枚、Talishar のカードID。
+# エンジンが実装するカードの一覧で、そのままデッキ探索の候補でもある（CC の禁止カードは入れない: data/banned_cc.txt）。
 # メイン
 loot_the_hold_blue
 last_ditch_effort_blue
@@ -12,12 +12,9 @@ swabbie_yellow
 sink_below_red
 sea_floor_salvage_blue
 cheating_scoundrel_red
-violent_gusto_red
-exorcism_red
 sea_legs_yellow
 chowder_hearty_cook_yellow
 skeletal_puppetry_blue
-scrub_the_deck_blue
 loot_the_arsenal_blue
 give_no_quarter_blue
 moray_le_fay_yellow
@@ -28,17 +25,24 @@ saltwater_swell_red
 saltwater_swell_yellow
 jittery_bones_red
 jittery_bones_yellow
-golden_tipple_red
-golden_tipple_yellow
 back_alley_breakline_red
 back_alley_breakline_yellow
 # 装備
 crown_of_providence
 quickdodge_flexors
-circlet_of_eternal_end
-scuttle_toes
 base_of_the_mountain
-nullrune_hood
 balance_of_justice
 tricorn_of_saltwater_death
 crown_of_dominion
+# 外したカード（ユーザーの指示、2026-12-13 21:14・21:17 JST「候補から抜いて」。実装するかの問いに 21:20 JST「実装もしない」）。
+# エンジンに実装しない。これらを含む人間のリストは相手のデッキに使わない（相手のリストはミラーの対局のものを主にする: data/decks/mirror_1207/INDEX.md）。
+# 6 枚のうち Nullrune Hood・Circlet of Eternal End・Scuttle Toes はミラーの対局のリスト（改定前後 68 登場）で 0 回、Violent Gusto・Scrub the Deck は 1 回。
+# violent_gusto_red
+# exorcism_red
+# circlet_of_eternal_end
+# scuttle_toes
+# nullrune_hood
+# scrub_the_deck_blue
+# CC の禁止カード（data/banned_cc.txt）。候補にできず、人間のリスト（11/6〜12/12 の 2,930 登場）にも 1 回も出ないので実装しない。
+# golden_tipple_red
+# golden_tipple_yellow

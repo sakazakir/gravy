@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SLOTS = ["Head", "Chest", "Arms", "Legs", "Off-Hand"]
 MAIN_SIZE = 60
-ENGINE_MAX_DECK = 64   # engine/src/game.rs MAX_DECK
+ENGINE_MAX_DECK = 80   # engine/src/game.rs MAX_DECK
 
 
 def read_pool(name):

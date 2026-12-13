@@ -102,7 +102,7 @@ fn card_table_ids_and_implemented() {
     assert!(eye.legendary && eye.sub == SUB_GEM && eye.ty == TY_RESOURCE && eye.class == CL_GENERIC);
     assert_eq!(CARDS[QUICKDODGE_FLEXORS as usize].sub, SUB_LEGS);
     assert_eq!(CARDS[WAILER_HUMPERDINCK_YELLOW as usize].sub, SUB_ALLY);
-    assert!(ALLY_CARDS.contains(&SWABBIE_YELLOW) && EQUIP_CARDS.contains(&NULLRUNE_HOOD));
+    assert!(ALLY_CARDS.contains(&SWABBIE_YELLOW) && EQUIP_CARDS.contains(&CROWN_OF_PROVIDENCE));
 }
 
 #[test]

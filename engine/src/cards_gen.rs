@@ -5,7 +5,7 @@
 
 use crate::types::*;
 
-pub const N_CARDS: usize = 70;
+pub const N_CARDS: usize = 62;
 /// v1（data/pool.txt）のカードの数（ID 1..=N_V1）
 pub const N_V1: usize = 30;
 pub const GRAVY_BONES_SHIPWRECKED_LOOTER: u8 = 1;
@@ -49,34 +49,26 @@ pub const SWABBIE_YELLOW: u8 = 38;
 pub const SINK_BELOW_RED: u8 = 39;
 pub const SEA_FLOOR_SALVAGE_BLUE: u8 = 40;
 pub const CHEATING_SCOUNDREL_RED: u8 = 41;
-pub const VIOLENT_GUSTO_RED: u8 = 42;
-pub const EXORCISM_RED: u8 = 43;
-pub const SEA_LEGS_YELLOW: u8 = 44;
-pub const CHOWDER_HEARTY_COOK_YELLOW: u8 = 45;
-pub const SKELETAL_PUPPETRY_BLUE: u8 = 46;
-pub const SCRUB_THE_DECK_BLUE: u8 = 47;
-pub const LOOT_THE_ARSENAL_BLUE: u8 = 48;
-pub const GIVE_NO_QUARTER_BLUE: u8 = 49;
-pub const MORAY_LE_FAY_YELLOW: u8 = 50;
-pub const LIMPIT_HOP_A_LONG_YELLOW: u8 = 51;
-pub const RESTLESS_BONES_BLUE: u8 = 52;
-pub const SALTWATER_SWELL_RED: u8 = 53;
-pub const SALTWATER_SWELL_YELLOW: u8 = 54;
-pub const JITTERY_BONES_RED: u8 = 55;
-pub const JITTERY_BONES_YELLOW: u8 = 56;
-pub const GOLDEN_TIPPLE_RED: u8 = 57;
-pub const GOLDEN_TIPPLE_YELLOW: u8 = 58;
-pub const BACK_ALLEY_BREAKLINE_RED: u8 = 59;
-pub const BACK_ALLEY_BREAKLINE_YELLOW: u8 = 60;
-pub const CROWN_OF_PROVIDENCE: u8 = 61;
-pub const QUICKDODGE_FLEXORS: u8 = 62;
-pub const CIRCLET_OF_ETERNAL_END: u8 = 63;
-pub const SCUTTLE_TOES: u8 = 64;
-pub const BASE_OF_THE_MOUNTAIN: u8 = 65;
-pub const NULLRUNE_HOOD: u8 = 66;
-pub const BALANCE_OF_JUSTICE: u8 = 67;
-pub const TRICORN_OF_SALTWATER_DEATH: u8 = 68;
-pub const CROWN_OF_DOMINION: u8 = 69;
+pub const SEA_LEGS_YELLOW: u8 = 42;
+pub const CHOWDER_HEARTY_COOK_YELLOW: u8 = 43;
+pub const SKELETAL_PUPPETRY_BLUE: u8 = 44;
+pub const LOOT_THE_ARSENAL_BLUE: u8 = 45;
+pub const GIVE_NO_QUARTER_BLUE: u8 = 46;
+pub const MORAY_LE_FAY_YELLOW: u8 = 47;
+pub const LIMPIT_HOP_A_LONG_YELLOW: u8 = 48;
+pub const RESTLESS_BONES_BLUE: u8 = 49;
+pub const SALTWATER_SWELL_RED: u8 = 50;
+pub const SALTWATER_SWELL_YELLOW: u8 = 51;
+pub const JITTERY_BONES_RED: u8 = 52;
+pub const JITTERY_BONES_YELLOW: u8 = 53;
+pub const BACK_ALLEY_BREAKLINE_RED: u8 = 54;
+pub const BACK_ALLEY_BREAKLINE_YELLOW: u8 = 55;
+pub const CROWN_OF_PROVIDENCE: u8 = 56;
+pub const QUICKDODGE_FLEXORS: u8 = 57;
+pub const BASE_OF_THE_MOUNTAIN: u8 = 58;
+pub const BALANCE_OF_JUSTICE: u8 = 59;
+pub const TRICORN_OF_SALTWATER_DEATH: u8 = 60;
+pub const CROWN_OF_DOMINION: u8 = 61;
 
 pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, implemented: false },
@@ -121,12 +113,9 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "sink_below_red", name: "Sink Below", ty: TY_DR, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "sea_floor_salvage_blue", name: "Sea Floor Salvage", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE, legendary: false, temper: false, implemented: false },
     CardInfo { id: "cheating_scoundrel_red", name: "Cheating Scoundrel", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_PIRATE, legendary: false, temper: false, implemented: false },
-    CardInfo { id: "violent_gusto_red", name: "Violent Gusto", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
-    CardInfo { id: "exorcism_red", name: "Exorcism", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "sea_legs_yellow", name: "Sea Legs", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "chowder_hearty_cook_yellow", name: "Chowder, Hearty Cook", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 3, pitch: 2, power: 3, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 3, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: false },
     CardInfo { id: "skeletal_puppetry_blue", name: "Skeletal Puppetry", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: true, cost: 2, pitch: 3, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_NECRO, legendary: false, temper: false, implemented: false },
-    CardInfo { id: "scrub_the_deck_blue", name: "Scrub the Deck", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE, legendary: false, temper: false, implemented: false },
     CardInfo { id: "loot_the_arsenal_blue", name: "Loot the Arsenal", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: false },
     CardInfo { id: "give_no_quarter_blue", name: "Give No Quarter", ty: TY_ACTION, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: false },
     CardInfo { id: "moray_le_fay_yellow", name: "Moray le Fay", ty: TY_ACTION, sub: SUB_ALLY, pirate: true, necro: true, cost: 0, pitch: 2, power: 0, block: -1, go_again: false, watery_grave: true, high_tide: false, blade_break: false, battleworn: false, ally_health: 3, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: false },
@@ -136,16 +125,11 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "saltwater_swell_yellow", name: "Saltwater Swell", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: false, cost: 1, pitch: 2, power: 2, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_PIRATE, legendary: false, temper: false, implemented: false },
     CardInfo { id: "jittery_bones_red", name: "Jittery Bones", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 1, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: false },
     CardInfo { id: "jittery_bones_yellow", name: "Jittery Bones", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: true, cost: 0, pitch: 2, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: false },
-    CardInfo { id: "golden_tipple_red", name: "Golden Tipple", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: false, cost: 1, pitch: 1, power: 3, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_PIRATE, legendary: false, temper: false, implemented: false },
-    CardInfo { id: "golden_tipple_yellow", name: "Golden Tipple", ty: TY_ATTACK, sub: SUB_NONE, pirate: true, necro: false, cost: 1, pitch: 2, power: 2, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_PIRATE, legendary: false, temper: false, implemented: false },
     CardInfo { id: "back_alley_breakline_red", name: "Back Alley Breakline", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 5, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "back_alley_breakline_yellow", name: "Back Alley Breakline", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 2, power: 4, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "crown_of_providence", name: "Crown of Providence", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "quickdodge_flexors", name: "Quickdodge Flexors", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
-    CardInfo { id: "circlet_of_eternal_end", name: "Circlet of Eternal End", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
-    CardInfo { id: "scuttle_toes", name: "Scuttle Toes", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: true, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_NECRO, legendary: false, temper: false, implemented: false },
     CardInfo { id: "base_of_the_mountain", name: "Base of the Mountain", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
-    CardInfo { id: "nullrune_hood", name: "Nullrune Hood", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "balance_of_justice", name: "Balance of Justice", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "tricorn_of_saltwater_death", name: "Tricorn of Saltwater Death", ty: TY_EQUIP, sub: SUB_HEAD, pirate: true, necro: true, cost: -1, pitch: 0, power: 0, block: 1, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: false },
     CardInfo { id: "crown_of_dominion", name: "Crown of Dominion", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
@@ -154,7 +138,7 @@ pub static CARDS: [CardInfo; N_CARDS] = [
 /// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。
 pub const ALLY_CARDS: [u8; 11] = [ANKA_DRAG_UNDER_YELLOW, CHUM_FRIENDLY_FIRST_MATE_YELLOW, RIGGERMORTIS_YELLOW, SAWBONES_DOCK_HAND_YELLOW, SCOOBA_SALTY_SEA_DOG_YELLOW, OYSTEN_HEART_OF_GOLD_YELLOW, WAILER_HUMPERDINCK_YELLOW, SWABBIE_YELLOW, CHOWDER_HEARTY_COOK_YELLOW, MORAY_LE_FAY_YELLOW, LIMPIT_HOP_A_LONG_YELLOW];
 /// 表にあるヒーロー・装備のカード（ID 順）。観測の装備スロットの one-hot の並び。
-pub const EQUIP_CARDS: [u8; 15] = [GRAVY_BONES_SHIPWRECKED_LOOTER, CARRION_CROWN, COMPASS_OF_SUNKEN_DEPTHS, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, CROWN_OF_PROVIDENCE, QUICKDODGE_FLEXORS, CIRCLET_OF_ETERNAL_END, SCUTTLE_TOES, BASE_OF_THE_MOUNTAIN, NULLRUNE_HOOD, BALANCE_OF_JUSTICE, TRICORN_OF_SALTWATER_DEATH, CROWN_OF_DOMINION];
+pub const EQUIP_CARDS: [u8; 12] = [GRAVY_BONES_SHIPWRECKED_LOOTER, CARRION_CROWN, COMPASS_OF_SUNKEN_DEPTHS, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, CROWN_OF_PROVIDENCE, QUICKDODGE_FLEXORS, BASE_OF_THE_MOUNTAIN, BALANCE_OF_JUSTICE, TRICORN_OF_SALTWATER_DEATH, CROWN_OF_DOMINION];
 
 /// Talishar の文字列 ID からカード ID を引く（設定・照合用。対局の経路では使わない）。
 pub fn card_by_id(s: &str) -> Option<u8> {
@@ -200,34 +184,26 @@ pub fn card_by_id(s: &str) -> Option<u8> {
         "sink_below_red" => Some(39),
         "sea_floor_salvage_blue" => Some(40),
         "cheating_scoundrel_red" => Some(41),
-        "violent_gusto_red" => Some(42),
-        "exorcism_red" => Some(43),
-        "sea_legs_yellow" => Some(44),
-        "chowder_hearty_cook_yellow" => Some(45),
-        "skeletal_puppetry_blue" => Some(46),
-        "scrub_the_deck_blue" => Some(47),
-        "loot_the_arsenal_blue" => Some(48),
-        "give_no_quarter_blue" => Some(49),
-        "moray_le_fay_yellow" => Some(50),
-        "limpit_hop_a_long_yellow" => Some(51),
-        "restless_bones_blue" => Some(52),
-        "saltwater_swell_red" => Some(53),
-        "saltwater_swell_yellow" => Some(54),
-        "jittery_bones_red" => Some(55),
-        "jittery_bones_yellow" => Some(56),
-        "golden_tipple_red" => Some(57),
-        "golden_tipple_yellow" => Some(58),
-        "back_alley_breakline_red" => Some(59),
-        "back_alley_breakline_yellow" => Some(60),
-        "crown_of_providence" => Some(61),
-        "quickdodge_flexors" => Some(62),
-        "circlet_of_eternal_end" => Some(63),
-        "scuttle_toes" => Some(64),
-        "base_of_the_mountain" => Some(65),
-        "nullrune_hood" => Some(66),
-        "balance_of_justice" => Some(67),
-        "tricorn_of_saltwater_death" => Some(68),
-        "crown_of_dominion" => Some(69),
+        "sea_legs_yellow" => Some(42),
+        "chowder_hearty_cook_yellow" => Some(43),
+        "skeletal_puppetry_blue" => Some(44),
+        "loot_the_arsenal_blue" => Some(45),
+        "give_no_quarter_blue" => Some(46),
+        "moray_le_fay_yellow" => Some(47),
+        "limpit_hop_a_long_yellow" => Some(48),
+        "restless_bones_blue" => Some(49),
+        "saltwater_swell_red" => Some(50),
+        "saltwater_swell_yellow" => Some(51),
+        "jittery_bones_red" => Some(52),
+        "jittery_bones_yellow" => Some(53),
+        "back_alley_breakline_red" => Some(54),
+        "back_alley_breakline_yellow" => Some(55),
+        "crown_of_providence" => Some(56),
+        "quickdodge_flexors" => Some(57),
+        "base_of_the_mountain" => Some(58),
+        "balance_of_justice" => Some(59),
+        "tricorn_of_saltwater_death" => Some(60),
+        "crown_of_dominion" => Some(61),
         _ => None,
     }
 }
