@@ -482,12 +482,14 @@ pub fn add_prepitch_dq(g: &mut Game, card: u8, from: u8, _idx: u8) {
             }
         }
         F_HAND if card == FEARLESS_CONFRONTATION_BLUE => {
-            // GetAbilityNames: Ability（チェインに攻撃がある等）、Attack（自分のターンでチェインが空、層がこれだけ、AP あり）
+            // GetAbilityNames: Ability（チェインに攻撃がある等）、Attack（自分のターンでチェインが空、層がこれだけ、AP あり）。
+            // 層の数は RESOLUTIONSTEP の層を数えない（CardDictionary.php:1362-1364、CanAttack :1605-1609 と同じ条件）ので、
+            // go again の攻撃が解決した後の解決ステップでは Ability と Attack の両方が出る（trace v11b g5232 #146）
             let mut names = 0u16;
             if fearless_ability_ok(g) {
                 names |= 1;
             }
-            if p == g.main && g.n_chain == 0 && g.n_layers <= 1 && g.ap > 0 {
+            if ally_can_attack(g, p) {
                 names |= 2;
             }
             // どちらも出せないときも名前は "-" の 1 つでボタンが出て（自動で選ばれる）、SETABILITYTYPE が "-" を "Ability" と読む

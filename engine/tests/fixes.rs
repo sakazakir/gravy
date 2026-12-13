@@ -517,6 +517,33 @@ fn fearless_block_with_missing_target_vanishes_unless_ability_index_is_attack() 
     }
 }
 
+/// Fearless Confrontation の Attack の名前は CanAttack と同じ条件で、層の数に RESOLUTIONSTEP の層を数えない
+/// （CardDictionary.php:1362-1364・1545-1549、CanAttack :1605-1609）。go again の攻撃が解決した後の解決ステップ（M、AP 1、
+/// チェインのリンクは過去のリンクへ移って空）で手札から出すと Ability と Attack の両方のボタンが出る。trace v11b g5232 #146。
+#[test]
+fn fearless_in_resolution_step_offers_ability_and_attack() {
+    let mut g = setup(&[GOLDEN_TIPPLE_BLUE, TIP_THE_BARKEEP_BLUE, FEARLESS_CONFRONTATION_BLUE, TIP_THE_BARKEEP_BLUE], &[], &[], &[]);
+    act(&mut g, hand(GOLDEN_TIPPLE_BLUE));
+    pay(&mut g);
+    for _ in 0..50 {
+        if g.phase == PH_M && g.current == 0 && g.is_resolution_step() {
+            break;
+        }
+        let l = legal(&g);
+        let a = if l.contains(&PASS) { PASS } else { l[0] };
+        g.step(a);
+    }
+    assert!(g.phase == PH_M && g.current == 0 && g.is_resolution_step(), "解決ステップに届かない（{} p{}）", phase_name(g.phase), g.current + 1);
+    assert_eq!((g.ap, g.n_chain), (1, 0), "go again で AP 1、今のリンクは空");
+    assert!(g.p[0].hand.as_slice().contains(&FEARLESS_CONFRONTATION_BLUE));
+    act(&mut g, hand(FEARLESS_CONFRONTATION_BLUE));
+    assert_eq!(g.phase, PH_BUTTON);
+    let l = legal(&g);
+    assert!(l.contains(&Action::new(A_BUTTON, BTN_INSTANT)) && l.contains(&Action::new(A_BUTTON, BTN_ATTACK)), "Ability と Attack の両方");
+    act(&mut g, Action::new(A_BUTTON, BTN_ATTACK));
+    assert!(!g.p[0].grave.as_slice().contains(&FEARLESS_CONFRONTATION_BLUE), "攻撃として出したので捨てられない");
+}
+
 /// Ally のカード（場・手札・デッキ・墓地・アーセナルの合計）が MAX_ALLY を超えるデッキ・シナリオは設定の時点でエラーにする
 /// （PR #1 レビュー 重大3。v1 は 1+スロットの下 4 ビットで 16 体目がヒーローと重なったので 15 枚までだった。v1.1 は A_TARGET の
 /// 区間が 32・MAX_ALLY が 24 で、全部が場に出ても攻撃対象の行動番号は重ならない）。溢れ（MAX_ALLY+1 体目）は release でも
