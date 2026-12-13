@@ -120,6 +120,11 @@ def test_artificial_mid_game_mismatch(ckpt):
     finally:
         pf.Engine.send = orig
     assert r["stop"]["kind"] in ("state", "legal") and r["stop"]["k"] == 20, r["stop"]
+    # 巻き戻し: 最後の一致点（#19 の入力の前）まで同じ手で進め、別の手で続ける（細工なしなら先へ進める）
+    ins = r["record"]["inputs"]
+    br = pf.play_game(7003, sc, pol, TAL, pf.ENGINE, 60, prefix=ins[:19], avoid=ins[19]["n"], rng=random.Random(5))
+    assert br["stop"]["kind"] in ("max_steps", "end"), br["stop"]
+    assert [x["n"] for x in br["record"]["inputs"][:19]] == [x["n"] for x in ins[:19]]
 
 
 def test_obs_version_mismatch_stops(tmp_path):

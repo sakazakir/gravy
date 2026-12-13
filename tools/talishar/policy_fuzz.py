@@ -165,9 +165,11 @@ def classify(diff):
     return "その他"
 
 
-def play_game(seed, sc, chooser, tal_dir, engine, max_steps, verbose=False, rng=None, engine_sc=None):
+def play_game(seed, sc, chooser, tal_dir, engine, max_steps, verbose=False, rng=None, engine_sc=None, prefix=None,
+              avoid=None):
     """1 局を並走させる。chooser は Policy か Scripted。戻り値は結果の辞書（"record" に入力列など）。
-    engine_sc: エンジンにだけ別のシナリオを渡す（テストでずれを人工的に作る用）。"""
+    engine_sc: エンジンにだけ別のシナリオを渡す（テストでずれを人工的に作る用）。
+    prefix: 先頭の手をこの入力列のとおりに進める（巻き戻し）。avoid: prefix の直後の判断点で避ける正規化入力（別の手で続ける）。"""
     rng = rng or random.Random(seed * 1000003 + 17)
     tal = Talishar(sc, tal_dir)
     eng = Engine(engine_sc or sc, engine)
@@ -207,7 +209,14 @@ def play_game(seed, sc, chooser, tal_dir, engine, max_steps, verbose=False, rng=
                 res["stop"] = {"kind": "legal", "class": "合法手が空", "k": k, "phase": ts["phase"]}
                 break
             # 行動を選ぶ
-            if isinstance(chooser, Scripted):
+            if prefix is not None and k < len(prefix):
+                want = key(prefix[k]["n"])
+                if want not in emap:
+                    res["stop"] = {"kind": "script_mismatch", "k": k, "want": want}
+                    break
+                idx, n = emap[want]
+                how, prob = prefix[k].get("how", "script"), None
+            elif isinstance(chooser, Scripted):
                 if k >= len(chooser.inputs):
                     res["stop"] = {"kind": "script_end", "k": k}
                     break
@@ -222,6 +231,8 @@ def play_game(seed, sc, chooser, tal_dir, engine, max_steps, verbose=False, rng=
                 how, prob = "auto", 1.0
             else:
                 idxs = [i for i, _ in er["legal"]]
+                if avoid is not None and prefix is not None and k == len(prefix):
+                    idxs = [i for i, nn in er["legal"] if key(nn) != key(avoid)] or idxs
                 idx, how, prob = chooser.choose(er["obs"], idxs, rng)
                 n = next(nn for i, nn in er["legal"] if i == idx)
                 res["decisions"] += 1
@@ -342,6 +353,27 @@ def _worker(args):
     except Exception as e:  # プロセスの異常終了など。局ごとに残して先へ進む
         r = {"seed": seed, "steps": 0, "decisions": 0, "stop": {"kind": "crash", "error": repr(e)}, "record": {"scenario": sc, "inputs": []},
              "stats": game_stats([])}
+    # 巻き戻し: ずれた局は最後に一致した判断点（ずれの 1 手前の入力の前）まで同じ手で進め、そこから別の手で続ける
+    branches = []
+    cur = r
+    for b in range(1, a.get("branches", 0) + 1):
+        if cur["stop"]["kind"] not in ("state", "legal") or cur["stop"]["k"] < 1:
+            break
+        k = cur["stop"]["k"]
+        prefix = cur["record"]["inputs"][:k - 1]
+        avoid = cur["record"]["inputs"][k - 1]["n"]
+        try:
+            br = play_game(seed, sc, _POLICY, a["talishar"], a["engine"], a["max_steps"], prefix=prefix, avoid=avoid,
+                           rng=random.Random(seed * 7919 + b))
+        except Exception as e:
+            break
+        br["seed"] = seed
+        br["branch"] = b
+        br["from_k"] = k - 1
+        save_game(br, a, suffix=f"_b{b}")
+        branches.append({kk: br[kk] for kk in ("branch", "from_k", "steps", "decisions", "stop")})
+        cur = br
+    r["branches"] = branches
     save_game(r, a)
     return {k: v for k, v in r.items() if k not in ("record", "at")}
 
@@ -351,18 +383,19 @@ def replay_cmd(a, path):
     return f"python3 tools/talishar/policy_fuzz.py --replay {rel}"
 
 
-def save_game(r, a):
+def save_game(r, a, suffix=""):
     out = a["out"]
     summary = {k: v for k, v in r.items() if k not in ("record", "at")}
     summary["ckpt"] = a["ckpt"]
-    with open(os.path.join(out, f"g{r['seed']}.json"), "w") as f:
-        json.dump(summary, f, ensure_ascii=False)
+    if not suffix:
+        with open(os.path.join(out, f"g{r['seed']}.json"), "w") as f:
+            json.dump(summary, f, ensure_ascii=False)
     if r["stop"]["kind"] not in ("end", "max_steps"):
         mm = {"v": 1, "seed": r["seed"], "talishar_commit": a.get("commit"), "ckpt": a["ckpt"],
               "args": {k: a[k] for k in ("temp", "greedy", "epsilon")}, "stop": r["stop"], "at": r.get("at"),
               "scenario": r["record"]["scenario"], "inputs": r["record"]["inputs"],
               "talishar_logs": r["record"].get("talishar_logs", [])}
-        p = os.path.join(out, f"mismatch_g{r['seed']}.json")
+        p = os.path.join(out, f"mismatch_g{r['seed']}{suffix}.json")
         with open(p, "w") as f:
             json.dump(mm, f, ensure_ascii=False)
 
@@ -399,6 +432,15 @@ def summarize(results, out):
             detail = st.get("diff", [])[:2] if st["kind"] == "state" else {"engine_only": st.get("engine_only"), "talishar_only": st.get("talishar_only")}
             lines.append(f"    g{s} #{st['k']}: {json.dumps(detail, ensure_ascii=False)[:400]}")
             lines.append(f"      再現: {replay_cmd(None, os.path.join(out, f'mismatch_g{s}.json'))}")
+    for r in results:
+        for b in r.get("branches", []):
+            st = b["stop"]
+            detail = st.get("diff", [])[:2] if st["kind"] == "state" else {k: st.get(k) for k in ("engine_only", "talishar_only", "error") if k in st}
+            lines.append(f"- 巻き戻し g{r['seed']}_b{b['branch']}（#{b['from_k']} から別の手）: 一致 {b['steps']} 手、停止 {st['kind']} {st.get('class', '')}"
+                         f" #{st.get('k')}: {json.dumps(detail, ensure_ascii=False)[:300]}")
+            if st["kind"] in ("state", "legal"):
+                mp = os.path.join(out, f"mismatch_g{r['seed']}_b{b['branch']}.json")
+                lines.append(f"      再現: {replay_cmd(None, mp)}")
     others = [r for r in results if r["stop"]["kind"] not in ("end", "max_steps", "state", "legal")]
     for r in others:
         lines.append(f"- g{r['seed']}: {json.dumps(r['stop'], ensure_ascii=False)[:300]}")
@@ -444,6 +486,7 @@ def main(argv=None):
     ap.add_argument("--temp", type=float, default=1.0)
     ap.add_argument("--greedy", action="store_true")
     ap.add_argument("--epsilon", type=float, default=0.0)
+    ap.add_argument("--branches", type=int, default=2, help="ずれた局を最後の一致点まで巻き戻して別の手で続ける回数")
     ap.add_argument("--replay", help="mismatch_g<seed>.json を再現する")
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--summarize", help="出力フォルダの g*.json をまとめ直す")
@@ -469,7 +512,7 @@ def main(argv=None):
     decks = a.decks.split(",")
     cfg = {"ckpt": os.path.abspath(a.ckpt), "deck": decks[0], "deck2": decks[1] if len(decks) > 1 else None,
            "talishar": a.talishar, "engine": a.engine, "max_steps": a.max_steps, "temp": a.temp, "greedy": a.greedy,
-           "epsilon": a.epsilon, "threads": a.threads, "out": a.out, "commit": talishar_commit(a.talishar)}
+           "epsilon": a.epsilon, "threads": a.threads, "out": a.out, "branches": a.branches, "commit": talishar_commit(a.talishar)}
     # 先に版を確かめる（全局が同じ理由で落ちないように）
     pol = Policy(cfg["ckpt"], a.temp, a.greedy, a.epsilon, threads=a.threads)
     sc0 = scenario(cfg["deck"], cfg["deck2"] or cfg["deck"], a.seed0)
