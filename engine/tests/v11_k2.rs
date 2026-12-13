@@ -278,7 +278,7 @@ fn sea_legs_from_deck_no_rum() {
     let mut g = setup(&[JITTERY_BONES_YELLOW], &[], &[SEA_LEGS_YELLOW], &[]);
     act(&mut g, hand(JITTERY_BONES_YELLOW));
     pass_until(&mut g, PH_MAYCHOOSEMZ, 0);
-    act(&mut g, Action::choose(Z_MYDECK, SEA_LEGS_YELLOW));
+    act(&mut g, Action::choose(Z_MYDECK, 0));
     assert!(g.p[0].grave.find(SEA_LEGS_YELLOW).is_some());
     assert!(g.layers.iter().take(g.n_layers as usize).all(|l| l.card != SEA_LEGS_YELLOW));
     settle(&mut g);
@@ -334,7 +334,7 @@ fn back_alley_red_from_deck_by_jittery() {
     act(&mut g, hand(JITTERY_BONES_YELLOW));
     pass_until(&mut g, PH_MAYCHOOSEMZ, 0);
     let ap = g.ap;
-    act(&mut g, Action::choose(Z_MYDECK, BACK_ALLEY_BREAKLINE_RED));
+    act(&mut g, Action::choose(Z_MYDECK, 0));
     assert!(g.layers.iter().take(g.n_layers as usize).any(|l| l.card == BACK_ALLEY_BREAKLINE_RED));
     for _ in 0..6 {
         if g.ap != ap {

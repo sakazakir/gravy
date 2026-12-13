@@ -421,6 +421,8 @@ impl EnvCore for GravyEnv {
             A_EQUIP => self.g.p[me].chr.get(arg).map(|e| e.card).unwrap_or(0),
             A_ALLY => self.g.p[me].allies.get(arg).map(|x| x.card).unwrap_or(0),
             A_ARS_PLAY => self.g.p[me].arsenal & 0x7f,
+            // 裏向きで出る「デッキの上を破壊」は行動番号にカードを持たない（legal.rs opt_action_card）。集計用には実際の上のカード
+            A_CHOOSE if a.zone() == Z_MYDECK && a.card() == 0 => self.g.p[me].deck.as_slice().first().copied().unwrap_or(0),
             A_CHOOSE => a.card(),
             A_TARGET => {
                 if arg == 0 {

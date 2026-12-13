@@ -298,9 +298,14 @@ def test_action_table_and_card_ids():
             # カードの行動の名前はカード名（choose はゾーン名とカード名）
             c = int(t[i, 2])
             want = names[c] if 0 < c < len(names) else f"#{c}"
+            if nm == "choose:mydeck:(top)":
+                # 裏向きで出る「デッキの上を破壊」（Jittery 系・Blood in the Water）: カードによらない番号（ゾーン mydeck = 1、カード 0）
+                assert (int(t[i, 1]), c) == (1, 0), (i, t[i])
+                want = "(top)"
             assert nm.split(":")[-1] == want, (i, nm)
             if k == "choose":
                 assert len(nm.split(":")) == 3 and t[i, 1] >= 0
+    assert sum(g.gravy_action_name(i) == "choose:mydeck:(top)" for i in range(E.N_ACTIONS)) == 1
 
 
 def test_banned_not_in_card_table():

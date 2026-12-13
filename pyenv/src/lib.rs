@@ -384,6 +384,8 @@ mod py {
         let kind = kind_name(k);
         match k {
             A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => format!("{kind}:{}", card_name(a.arg() as u8)),
+            // 裏向きで出る「デッキの上を破壊」（カードによらない番号。legal.rs opt_action_card）
+            A_CHOOSE if a.zone() == Z_MYDECK && a.card() == 0 => format!("{kind}:mydeck:(top)"),
             A_CHOOSE => format!("{kind}:{}:{}", zone_name(a.zone()), card_name(a.card())),
             _ => format!("{kind}:{}", a.arg()),
         }

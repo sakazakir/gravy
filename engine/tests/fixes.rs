@@ -100,7 +100,7 @@ fn blood_in_the_water_deck_destroy_no_back_alley_trigger() {
     act(&mut g, hand(BLOOD_IN_THE_WATER_RED));
     pay(&mut g);
     pass_until(&mut g, PH_MAYCHOOSEMZ, 1);
-    act(&mut g, Action::choose(Z_MYDECK, BACK_ALLEY_BREAKLINE_BLUE));
+    act(&mut g, Action::choose(Z_MYDECK, 0));
     assert_eq!(g.p[1].grave.as_slice().last().map(|&c| c & 0x7f), Some(BACK_ALLEY_BREAKLINE_BLUE));
     assert!(!g.layers().iter().any(|l| l.card == BACK_ALLEY_BREAKLINE_BLUE), "誘発が積まれた");
 }

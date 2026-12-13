@@ -123,9 +123,29 @@ impl Game {
             } else if self.phase == PH_CHOOSEMZ && self.is_target_prompt() {
                 out.push(Action::new(A_TARGET, 1 + o.idx));
             } else {
-                let c = self.opt_card(o) & 0x7f;
-                out.push(Action::choose(o.zone, c));
+                out.push(Action::choose(o.zone, self.opt_action_card(o)));
             }
+        }
+    }
+
+    /// 「デッキの上を破壊」の選択肢か（Jittery 系・Blood in the Water の MAYCHOOSEMULTIZONE の MYDECK-0）。Talishar の画面は
+    /// この選択肢をカードの裏で出す（BuildPlayerInputPopup.php:690-693・1048-1050 の hideTopDeckCard）ので、選ぶ本人も
+    /// 中身を知らない（Compass などで知っている場合は既知情報として観測に入る）。
+    #[inline]
+    pub fn is_hidden_deck_top(&self, o: Opt) -> bool {
+        o.zone == Z_MYDECK
+            && self.phase == PH_MAYCHOOSEMZ
+            && (cards::v11_k2::is_jittery(self.prompt_card) || self.prompt_card == BLOOD_IN_THE_WATER_RED)
+    }
+
+    /// 選択肢の行動番号（`Action::choose`）に入れるカード ID。裏向きで出る「デッキの上」は 0（カードによらない番号にして、
+    /// マスクから自分のデッキの上が分からないようにする: PR #1 レビュー 軽微5）。それ以外は選択肢が指すカード。
+    #[inline]
+    pub fn opt_action_card(&self, o: Opt) -> u8 {
+        if self.is_hidden_deck_top(o) {
+            0
+        } else {
+            self.opt_card(o) & 0x7f
         }
     }
 
@@ -421,7 +441,7 @@ impl Game {
                 let (zone, card) = (a.zone(), a.card());
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
-                    if o.zone == zone && (self.opt_card(o) & 0x7f) == card {
+                    if o.zone == zone && self.opt_action_card(o) == card {
                         self.continue_dq(Lr::Mz(o.zone, o.idx));
                         return;
                     }

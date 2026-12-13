@@ -317,7 +317,14 @@ pub fn normalize(&self, a: Action) -> Value {
         A_YES => json!({"t": "yes"}),
         A_NO => json!({"t": "no"}),
         A_CHOOSE => {
-            let (z, c) = (a.zone(), a.card());
+            let (z, mut c) = (a.zone(), a.card());
+            // 裏向きで出る「デッキの上」は行動番号にカードを持たない（legal.rs opt_action_card）。Talishar の入力との照合には
+            // 選択肢が指すカードの名前を使う（記録の正規化入力は MYDECK-0 のカード名）
+            if let Some(o) = g.opts[..g.n_opts as usize].iter().find(|o| o.zone == z && g.is_hidden_deck_top(**o)) {
+                if c == 0 {
+                    c = g.opt_card(*o) & 0x7f;
+                }
+            }
             let mut v = json!({"t": "choose", "zone": zone_name(z), "card": id(c)});
             if z == Z_MYALLY || z == Z_THEIRALLY {
                 // 選択肢の添字を slot に

@@ -4,7 +4,8 @@
 //! 手数の上限内に終わる、既知情報の不変量（know.rs の kn_check: 既知の枚数 ≤ 実際の枚数、既知の上のカードが実際の上のカードと一致）、
 //! 一定の手ごとに determinize の不変量（カードの総数が保存される、viewer の方策の観測が 1 バイトも変わらない、既知情報の不変量）、
 //! 合法手の行動番号（`Action::index`）が互いに重ならない（重なるとマスクで区別できない）、ゾーン・Ally が上限を超えて
-//! 捨てていない（`Game::overflowed`）。違反したら局と手順を出して非 0 で終わる。
+//! 捨てていない（`Game::overflowed`）、観測の表に入らないフェイズ・効果が無い（`obs::uncovered`）。
+//! 違反したら局と手順を出して非 0 で終わる。
 
 use gravy_engine::game::*;
 use gravy_engine::types::*;
@@ -90,6 +91,10 @@ fn main() {
             }
             if let Err(e) = g.kn_check() {
                 fail = Some(format!("既知情報: {e}"));
+            }
+            // 観測の表に入らないフェイズ・効果・Ally が無い（one-hot は範囲外を黙って落とすので、足し忘れをここで見つける）
+            if let Some(e) = gravy_engine::obs::uncovered(&g) {
+                fail = Some(format!("観測に入らない: {e}"));
             }
             for p in &g.p {
                 let k = &p.kn;
