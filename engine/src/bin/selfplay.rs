@@ -1,7 +1,8 @@
 //! 無作為の方策で N 局を流し、毎手の不変量を確かめる。
 //! 使い方: selfplay [局数=1000] [seed=1] [デッキ JSON=../data/decks/gravy_best_1207.json]
 //! 不変量: カードの保存（各プレイヤーのカード総数が一定）、ライフ・資源・AP の範囲、終局前の合法手が空でない、
-//! 手数の上限内に終わる。違反したら局と手順を出して非 0 で終わる。
+//! 合法手の行動番号（`Action::index`）が互いに重ならない（重なるとマスクで区別できない）、ゾーン・Ally が上限を超えて
+//! 捨てていない（`Game::overflowed`）、手数の上限内に終わる。違反したら局と手順を出して非 0 で終わる。
 
 use gravy_engine::game::*;
 use gravy_engine::types::*;
@@ -37,6 +38,11 @@ fn main() {
                 fail = Some(format!("合法手が空: phase {}", phase_name(g.phase)));
                 break;
             }
+            let ls = l.as_slice();
+            if let Some(i) = (0..ls.len()).find(|&i| ls[..i].iter().any(|b| b.index() == ls[i].index())) {
+                fail = Some(format!("合法手の行動番号が重なる: {:?} の番号 {}", ls[i], ls[i].index()));
+                break;
+            }
             let a = l.a[rng.below(l.len())];
             hist.push(a);
             g.step(a);
@@ -63,6 +69,9 @@ fn main() {
                 if p.life > 40 || p.res < 0 || p.res > 30 {
                     fail = Some(format!("範囲外 p{} life {} res {}", k + 1, p.life, p.res));
                 }
+            }
+            if g.overflowed() {
+                fail = Some("ゾーンか Ally が上限を超えた（Game::overflowed）".to_string());
             }
             if g.ap < 0 || g.ap > 20 {
                 fail = Some(format!("AP 範囲外 {}", g.ap));

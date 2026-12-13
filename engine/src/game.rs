@@ -228,6 +228,8 @@ pub struct Player {
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
     /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
     pub card_adj: i8,
+    /// add_ally が MAX_ALLY を超えて捨てた印（release でも残す。Game::overflowed）
+    pub ally_over: bool,
 }
 
 /// 対局全体。`Copy` の POD（ヒープなし）。
@@ -346,7 +348,13 @@ impl Player {
         if n < MAX_ALLY {
             self.allies[n] = a;
             self.n_allies += 1;
+        } else {
+            self.ally_over = true;
         }
+    }
+    /// どれかのゾーン・Ally が上限を超えて捨てた（Talishar と別の局面になっている）か。
+    pub fn overflowed(&self) -> bool {
+        self.ally_over || self.hand.over || self.deck.over || self.grave.over || self.pitch.over || self.banish.over || self.items.over || self.auras.over
     }
     pub fn count_gold(&self) -> usize {
         self.items.count(GOLD)
@@ -477,6 +485,11 @@ impl Game {
     fn undestroy_hook(&mut self, _player: u8) {}
 
     // ---------------- 層 ----------------
+    /// どちらかのプレイヤーのゾーン・Ally が上限を超えて捨てたか（Player::overflowed。selfplay・lockstep の不変量）。
+    pub fn overflowed(&self) -> bool {
+        self.p[0].overflowed() || self.p[1].overflowed()
+    }
+
     pub fn add_layer(&mut self, mut l: Layer) {
         // Talishar の AddLayer: TRIGGER は PRETRIGGER として一番上に入る
         if l.kind == LK_TRIGGER {

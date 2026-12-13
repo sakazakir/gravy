@@ -46,11 +46,13 @@ pub struct CardInfo {
 pub struct Zone<const N: usize> {
     pub c: [u8; N],
     pub n: u8,
+    /// 上限を超えて入れようとした（入れずに捨てた）印。release でも残す（selfplay の不変量・Game::overflowed で確かめる）
+    pub over: bool,
 }
 
 impl<const N: usize> Default for Zone<N> {
     fn default() -> Self {
-        Zone { c: [0; N], n: 0 }
+        Zone { c: [0; N], n: 0, over: false }
     }
 }
 
@@ -74,6 +76,7 @@ impl<const N: usize> Zone<N> {
             self.c[n] = x;
             self.n += 1;
         } else {
+            self.over = true;
             debug_assert!(false, "zone overflow");
         }
     }
@@ -81,6 +84,7 @@ impl<const N: usize> Zone<N> {
     pub fn insert(&mut self, i: usize, x: u8) {
         let n = self.n as usize;
         if n >= N {
+            self.over = true;
             debug_assert!(false, "zone overflow");
             return;
         }
