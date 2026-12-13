@@ -165,11 +165,12 @@ def classify(diff):
     return "その他"
 
 
-def play_game(seed, sc, chooser, tal_dir, engine, max_steps, verbose=False, rng=None):
-    """1 局を並走させる。chooser は Policy か Scripted。戻り値は結果の辞書（"record" に入力列など）。"""
+def play_game(seed, sc, chooser, tal_dir, engine, max_steps, verbose=False, rng=None, engine_sc=None):
+    """1 局を並走させる。chooser は Policy か Scripted。戻り値は結果の辞書（"record" に入力列など）。
+    engine_sc: エンジンにだけ別のシナリオを渡す（テストでずれを人工的に作る用）。"""
     rng = rng or random.Random(seed * 1000003 + 17)
     tal = Talishar(sc, tal_dir)
-    eng = Engine(sc, engine)
+    eng = Engine(engine_sc or sc, engine)
     if isinstance(chooser, Policy):
         chooser.check_engine(eng.hello)
     res = {"seed": seed, "steps": 0, "decisions": 0, "stop": None, "winner": 0, "turns": 0, "uniform_fallback": 0,
