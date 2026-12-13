@@ -214,7 +214,8 @@ def cmd_up(a):
     if any(x.get("label") == LABEL + a.box for x in my_instances()):
         sys.exit(f"箱 {a.box} はもうある（ls で確かめ、使うか down してから）")
     hf_put({f"{base(a.box)}/status.json": b'{"state": "booting", "t": 0}', f"{base(a.box)}/control.json": b"{}"}, "reset")
-    offs = [o for o in offers(a.cores, a.max_price, a.disk) if str(o.get("machine_id")) not in set(a.avoid or [])]
+    offs = [o for o in offers(a.cores, a.max_price, a.disk) if str(o.get("machine_id")) not in set(a.avoid or [])
+            and re.search(a.cpu, str(o.get("cpu_name") or ""))]
     if not offs:
         sys.exit(f"出品なし（{a.cores} スレッド以上・${a.max_price}/h 以下）")
     me = gzip.compress(open(os.path.abspath(__file__), "rb").read())
@@ -643,6 +644,7 @@ def main(argv=None):
     u.add_argument("--max-usd", type=float, required=True)
     u.add_argument("--cores", type=int, default=64, help="cpu_cores_effective（スレッド数）の下限")
     u.add_argument("--max-price", type=float, default=0.8, help="$/h の上限")
+    u.add_argument("--cpu", default="", help="CPU 名の正規表現（例: '9950X|7950X'。1 局の速さはクロックで決まる）")
     u.add_argument("--disk", type=int, default=30)
     u.add_argument("--idle-min", type=float, default=30)
     u.add_argument("--full", action="store_true", help="rust と CPU 版 torch も入れる（policy fuzz 用。準備が数分延びる）")
