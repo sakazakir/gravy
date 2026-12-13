@@ -8,7 +8,7 @@
 
 集計するもの: 終局した割合・平均の手数、判断点の種類（$turn[0]）ごとの回数、入力の種類ごとの回数、
 カードごとのプレイ・ピッチ・ブロック・能力の起動の回数、プロンプトの分岐（はい/いいえ、ボタン、選ばない）の回数、
-検査（--check）の結果、乱数を使った入力の回数。プール（data/pool.txt）のカードで一度も使われていないものを挙げる。
+検査（--check）の結果、乱数を使った入力の回数。プール（data/pool.txt ∪ data/pool_v11.txt）のカードの使用回数と、一度も使われていないもの・--min 未満のものを挙げる。
 """
 import argparse
 import collections
@@ -19,12 +19,17 @@ import re
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-def load_pool():
+def load_pool(names=("pool.txt", "pool_v11.txt")):
+    """プール（既定は v1 の data/pool.txt と v1.1 の data/pool_v11.txt の和）。"""
     out = []
-    for l in open(os.path.join(ROOT, "data/pool.txt")):
-        l = l.strip()
-        if l and not l.startswith("#"):
-            out.append(l)
+    for n in names:
+        path = os.path.join(ROOT, "data", n)
+        if not os.path.exists(path):
+            continue
+        for l in open(path):
+            l = l.strip()
+            if l and not l.startswith("#") and l not in out:
+                out.append(l)
     return out
 
 
@@ -111,13 +116,18 @@ def summarize(paths):
             "prompt_examples": ctx_examples}
 
 
-def missing(summary, pool):
-    acts = summary["counters"].get("card_action", {})
+def card_use(summary):
+    """カードごとの使用回数（プレイ・ピッチ・ブロック・起動・アーセナル・デッキの下・Ally）。"""
     used = collections.Counter()
-    for k, v in acts.items():
+    for k, v in summary["counters"].get("card_action", {}).items():
         used[k.split(":")[-1]] += v
+    return used
+
+
+def missing(summary, pool, at_least=1):
     # Gold・Goldkiss Rum はアイテム、装備とヒーローは ability／block で数える
-    return [p for p in pool if used[p] == 0]
+    used = card_use(summary)
+    return [p for p in pool if used[p] < at_least]
 
 
 def main():
@@ -125,10 +135,12 @@ def main():
     ap.add_argument("paths", nargs="+")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--missing", action="store_true")
+    ap.add_argument("--min", type=int, default=30, help="「少ないカード」の目安（使用回数がこれ未満のものを挙げる）")
     a = ap.parse_args()
     s = summarize(a.paths)
     pool = load_pool()
     miss = missing(s, pool)
+    few = missing(s, pool, a.min)
     if a.json:
         s["missing_pool_cards"] = miss
         print(json.dumps(s, indent=1, ensure_ascii=False))
@@ -154,8 +166,23 @@ def main():
         if any(w in k for w in ("hit effect", "created", "Gold", "gain", "prevent", "dragged", "sunken treasure", "reveals",
                                 "destroyed", "stole", "steal", "go again", "action point")):
             print(f"  {v:7d}  {k}")
+    print("\n## カードごとの使用回数（プール data/pool.txt ∪ data/pool_v11.txt の順。プレイ・ピッチ・ブロック・起動などの合計）")
+    used = card_use(s)
+    for p in pool:
+        print(f"  {used[p]:7d}  {p}")
     print("\n## プールで一度も使われていないカード")
     print("  " + (", ".join(miss) if miss else "なし"))
+    print(f"\n## 使用回数が {a.min} 未満のカード")
+    print("  " + (", ".join(f"{p}({used[p]})" for p in few) if few else "なし"))
+    # プロンプトの分岐: 同じ「判断点|効果の元|ヘルプ文」で答えが 1 種類しか出ていないもの（両方向が出ていない）
+    ans = collections.defaultdict(set)
+    for k in s["counters"].get("prompt_answer", {}):
+        pk, a_ = k.rsplit(" -> ", 1)
+        ans[pk].add(a_)
+    one = [f"{pk} -> {next(iter(v))}（{s['counters']['prompt'][pk]}）" for pk, v in sorted(ans.items()) if len(v) == 1]
+    print("\n## 答えが 1 種類しか出ていないプロンプト（選択肢が 1 つしか無いものを含む）")
+    for l in one:
+        print("  " + l)
 
 
 if __name__ == "__main__":
