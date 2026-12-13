@@ -225,6 +225,15 @@ pub fn normalize(&self, a: Action) -> Value {
                 json!({"t": "choose", "zone": "theirally", "card": id(g.p[o].allies[i].card), "slot": i})
             }
         }
+        A_ORDER => {
+            let n = g.n_opts as usize;
+            let mut cards = [0u8; 8];
+            for (i, o) in g.opts[..n].iter().enumerate() {
+                cards[i] = o.idx;
+            }
+            let perm = crate::flow::order_permutation(&cards[..n], arg as usize).unwrap_or([0; 8]);
+            json!({"t": "order", "cards": perm[..n].iter().map(|&c| id(c)).collect::<Vec<_>>()})
+        }
         A_EFFECT => json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(arg))}),
         A_BUTTON => {
             let label = if arg == BTN_ATTACK {

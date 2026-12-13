@@ -129,6 +129,8 @@ impl Game {
             cc_hit_gold: 0,
             cc_ga: false,
             cc_hook: false,
+            cc_hit_seq: 0,
+            cc_hit_n: 0,
             cc_leyline: 0,
             cc_fearless: 0,
             eff: [Effect::default(); MAX_EFF],

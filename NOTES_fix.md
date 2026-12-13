@@ -16,6 +16,10 @@
 
 5. ABILITY の層: 解決で CS_LayerResolved を立てない／CountPlayedLayers に ABILITY・CLOSESTEP を数える（優先権の相手）。→ 61 局 / 43,868 手。
 
+6. ORDERTRIGGERS（同時誘発の順）: TRIGGERORDERING を Talishar どおり 1 人ずつ（ORDERTRIGGERS か ADDPRELAYERTOSTACK FIRST）、
+   最後に TRIGGERTRIGGERS 相当（答える人を手番に）。ヒット時の効果の誘発は効果を後ろから積む（cc_hit_seq）。A_ORDER の引数 = 違う並びの番号。
+   CHOOSETRIGGERS（両者に誘発）は未実装（trace に出ない）。→ 63 局 / 44,980 手。
+
 ## 残っているずれ（最新の replay の止まった所）
 （下に更新）
 

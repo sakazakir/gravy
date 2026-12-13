@@ -278,6 +278,10 @@ pub struct Game {
     pub cc_hit_gold: u8,    // Avast Ye! の「ヒット時 Gold」の数
     pub cc_ga: bool,        // 攻撃時に効果で go again を得た（Avast、Goldkiss、Jittery）
     pub cc_hook: bool,      // Hook の「ヒット時 Gold を奪う」を持つ
+    /// Avast（0）・Hook（1）のヒット時の効果を今ターンの効果の並び順に記録したビット列（LSB が先頭）と長さ。
+    /// ヒット時の誘発は効果を後ろから見て積む（NetworkingLibraries.php:2044-2050）ので、その順を再現する
+    pub cc_hit_seq: u8,
+    pub cc_hit_n: u8,
     pub cc_leyline: i8,     // Leyline のパワー
     pub cc_fearless: i8,    // Fearless のパワー減
     // 今ターンの効果

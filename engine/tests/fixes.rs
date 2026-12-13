@@ -185,3 +185,25 @@ fn fearless_ability_layer_priority_stays() {
     assert!(g.layers().iter().any(|l| l.kind == LK_ABILITY));
     assert_eq!((g.phase, g.current), (PH_INSTANT, 1));
 }
+
+/// 同時に誘発した自分の誘発が 2 種類以上なら ORDERTRIGGERS で順を聞く（GameLogic.php:3590-3608）。ヒット時の効果の誘発は
+/// 今ターンの効果を後ろから見て積む（NetworkingLibraries.php:2044-2050）ので、既定の順（下から上）は [Hook, Avast]。
+/// 入力の列の後ろほど先に解決（ApplyTriggerOrder、NetworkingLibraries.php:1655-1680）。trace g1041 #81。
+#[test]
+fn order_triggers_prompt_for_hit_effects() {
+    let mut g = setup(&[], &[], &[], &[]);
+    g.p[0].allies[0] = Ally { card: RIGGERMORTIS_YELLOW, status: 2, life: 4, uid: 101, ..Default::default() };
+    g.p[0].n_allies = 1;
+    g.p[0].res = 3;
+    g.add_effect(E_AVAST, 0, 0);
+    g.add_effect(E_HOOK, 0, 0);
+    act(&mut g, Action::new(A_ALLY, 0));
+    pass_until(&mut g, PH_ORDERTRIG, 0);
+    let l = legal(&g);
+    assert_eq!(l.len(), 2);
+    let names: Vec<String> = l.iter().map(|&a| g.normalize(a).to_string()).collect();
+    assert_eq!(names[0], r#"{"cards":["gold_baited_hook","avast_ye_blue"],"t":"order"}"#);
+    // Hook を先に解決する順を選ぶ → 一番上の層が Hook
+    act(&mut g, l[1]);
+    assert_eq!(g.layers()[0].card, GOLD_BAITED_HOOK);
+}

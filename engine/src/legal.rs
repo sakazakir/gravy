@@ -82,7 +82,19 @@ impl Game {
                     out.push(Action::new(A_BUTTON, self.opts[i].idx));
                 }
             }
-            PH_ORDERTRIG => out.push(Action::PASS),
+            PH_ORDERTRIG => {
+                // 違う並びすべて（ORDERTRIGGERS のパスは既定の並びと同じなので数えない。TALISHAR_PROTOCOL.md §5.3）
+                let n = self.n_opts as usize;
+                let mut cards = [0u8; 8];
+                for (i, o) in self.opts[..n].iter().enumerate() {
+                    cards[i] = o.idx;
+                }
+                let mut k = 0;
+                while k < 24 && order_permutation(&cards[..n], k).is_some() {
+                    out.push(Action::new(A_ORDER, k as u8));
+                    k += 1;
+                }
+            }
             _ => {}
         }
     }
@@ -367,6 +379,7 @@ impl Game {
                 }
             }
             A_BUTTON => self.continue_dq(Lr::Num(arg as i16)),
+            A_ORDER => self.continue_dq(Lr::Num(arg as i16)),
             A_EFFECT => {
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];

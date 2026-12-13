@@ -34,6 +34,9 @@ pub const OP_GOESWHERE: u8 = 30; // Await ResolveGoesWhere（同上）
 pub const OP_DMGPREV_OPTS: u8 = 31; // FINDINDICES DAMAGEPREVENTION → CHOOSEMULTIZONE（p = 残りのダメージ）
 pub const OP_DMGPREV_DO: u8 = 32; // PROCESSDAMAGEPREVENTION（p = 残りのダメージ）
 pub const OP_FINALIZEDAMAGE: u8 = 33; // FINALIZEDAMAGE（ダメージは dqvar[1]）
+pub const OP_ORDER_PLAYER: u8 = 34; // TRIGGERORDERING の 1 人分（ORDERTRIGGERS か ADDPRELAYERTOSTACK FIRST）
+pub const OP_NOOP: u8 = 36; // 何もしない（TRIGGERTRIGGERS など: 答える人だけ変わる）
+pub const OP_APPLYORDER: u8 = 35; // REORDER の入力 → ApplyTriggerOrder（last = Num(順列の番号)）
 // カード固有の操作は 100 以上（cards::exec_op）
 
 pub enum Ret {
@@ -415,6 +418,7 @@ impl Game {
                 // final の Await は ELSE で直前の結果を反転する（AwaitEffects.php:24-28）
                 Ret::Static(if last == Lr::Pass { Lr::Num(0) } else { Lr::Pass })
             }
+            OP_NOOP => Ret::Static(last),
             OP_CHECKALLYDEATH => {
                 self.check_ally_death();
                 Ret::Static(last)
@@ -427,12 +431,55 @@ impl Game {
                 self.phase = PH_ORDERTRIG;
                 Ret::Prompt
             }
+            OP_ORDER_PLAYER => {
+                // GameLogic.php:3590-3608: その人の PRETRIGGER のカードの種類が 2 つ以上なら ORDERTRIGGERS で順番を聞く。
+                // 選択肢は DefaultTriggerOrderCardIDs（下から上の順。NetworkingLibraries.php:1606-1617）。
+                let p = f.player;
+                self.n_opts = 0;
+                let mut uniq = 0u8;
+                for k in (0..self.n_layers as usize).rev() {
+                    let l = self.layers[k];
+                    if l.kind == LK_PRETRIGGER && l.player == p && (self.n_opts as usize) < 8 {
+                        let c = l.card;
+                        if !self.opts[..self.n_opts as usize].iter().any(|o| o.idx == c) {
+                            uniq += 1;
+                        }
+                        self.opts[self.n_opts as usize] = Opt { zone: 0, idx: c };
+                        self.n_opts += 1;
+                    }
+                }
+                if uniq > 1 {
+                    self.prepend_dq(OP_APPLYORDER, p, 0, false);
+                    self.phase = PH_ORDERTRIG;
+                    Ret::Prompt
+                } else {
+                    self.n_opts = 0;
+                    // ADDPRELAYERTOSTACK "FIRST" を枚数分: 一番下の PRETRIGGER を TRIGGER にして一番上へ（GameLogic.php:3504-3518）
+                    self.move_pretriggers_first(p);
+                    Ret::Static(last)
+                }
+            }
+            OP_APPLYORDER => {
+                let mut seq = [0u8; 8];
+                let n = self.n_opts as usize;
+                for (i, o) in self.opts[..n].iter().enumerate() {
+                    seq[i] = o.idx;
+                }
+                if let Lr::Num(k) = last {
+                    if let Some(perm) = order_permutation(&seq[..n], k as usize) {
+                        seq[..n].copy_from_slice(&perm[..n]);
+                    }
+                }
+                self.apply_trigger_order(f.player, &seq[..n]);
+                self.n_opts = 0;
+                Ret::Static(last)
+            }
             _ => cards::exec_op(self, f, last),
         }
     }
 
     // ======================= 誘発 =======================
-    /// AddTriggersToStack
+    /// AddTriggersToStack（CardLogic.php:488-507）
     fn add_triggers_to_stack(&mut self) {
         let mut mainn = 0;
         let mut defn = 0;
@@ -445,19 +492,52 @@ impl Game {
                 }
             }
         }
-        if mainn > 0 && defn > 0 {
-            // CHOOSETRIGGERS（どちらの誘発を先に）: TODO 未実装。推測: Theirs（自分のが下）と同じに扱う
-            self.add_dq(OP_TRIGGERORDER, self.main, 1, false);
-        } else {
-            self.add_dq(OP_TRIGGERORDER, self.main, 1, false);
+        // 両者に誘発があると CHOOSETRIGGERS（Mine/Theirs）で手番に聞く。v1 の trace では出ていないので未実装（TODO.md）。
+        // 推測: 既定の "Theirs"（手番の誘発を先に積む = 後で解決）として扱う。
+        let _ = (mainn, defn);
+        self.add_dq(OP_TRIGGERORDER, self.main, 1, false);
+    }
+
+    /// TRIGGERORDERING（GameLogic.php:3555-3608）: 先に積む人（"Theirs" なら手番）→ もう 1 人の順に、
+    /// ORDERTRIGGERS で順を聞くか、PRETRIGGER を TRIGGER にして層の一番上へ移す。
+    fn trigger_ordering(&mut self, _last: Lr) {
+        let first = self.main;
+        // 最後の TRIGGERTRIGGERS（このプールでは何もしない）の答える人は手番。誘発を積んだ後の優先権はここから
+        self.prepend_dq(OP_NOOP, self.main, 0, false);
+        self.prepend_dq(OP_NOOP, self.def(), 0, false);
+        self.prepend_dq(OP_ORDER_PLAYER, 1 - first, 0, false);
+        self.prepend_dq(OP_ORDER_PLAYER, first, 0, false);
+    }
+
+    /// ADDPRELAYERTOSTACK "FIRST" を、その人の PRETRIGGER の数だけ。
+    fn move_pretriggers_first(&mut self, p: u8) {
+        loop {
+            let Some(k) = (0..self.n_layers as usize).rev().find(|&k| self.layers[k].kind == LK_PRETRIGGER && self.layers[k].player == p) else {
+                break;
+            };
+            let mut l = self.layers[k];
+            l.kind = LK_TRIGGER;
+            self.layers.copy_within(0..k, 1);
+            self.layers[0] = l;
         }
     }
 
-    /// TRIGGERORDERING: PRETRIGGER を TRIGGER にして層の上に並べる。
-    /// 1 人の誘発が 2 種類以上なら ORDERTRIGGERS で順番を聞く（TODO: プロンプトは未実装。既定順と同じ = パスと同じ）。
-    fn trigger_ordering(&mut self, _last: Lr) {
+    /// ApplyTriggerOrder（NetworkingLibraries.php:1655-1680）: 列の順に、そのカードの一番下の PRETRIGGER を TRIGGER にして一番上へ。
+    /// 列の後ろほど上（先に解決）。
+    fn apply_trigger_order(&mut self, p: u8, cards: &[u8]) {
+        for &c in cards {
+            if let Some(k) = (0..self.n_layers as usize).rev().find(|&k| {
+                let l = self.layers[k];
+                l.kind == LK_PRETRIGGER && l.player == p && l.card == c
+            }) {
+                let mut l = self.layers[k];
+                l.kind = LK_TRIGGER;
+                self.layers.copy_within(0..k, 1);
+                self.layers[0] = l;
+            }
+        }
         for l in self.layers[..self.n_layers as usize].iter_mut() {
-            if l.kind == LK_PRETRIGGER {
+            if l.kind == LK_PRETRIGGER && l.player == p {
                 l.kind = LK_TRIGGER;
             }
         }
@@ -472,6 +552,7 @@ impl Game {
             }
             PH_YESNO => self.continue_dq(Lr::No),
             PH_ORDERTRIG => {
+                // パス = 既定の順（DefaultTriggerOrderCardIDs）を受け入れる
                 self.continue_dq(Lr::Empty);
             }
             PH_PDECK => {
@@ -1147,6 +1228,8 @@ impl Game {
         self.cc_hit_gold = 0;
         self.cc_ga = false;
         self.cc_hook = false;
+        self.cc_hit_seq = 0;
+        self.cc_hit_n = 0;
         self.cc_leyline = 0;
         self.cc_fearless = 0;
         if chain_closed {
@@ -1347,6 +1430,50 @@ impl Game {
         pl.chr[n - 1] = Equip::default();
         pl.n_chr -= 1;
         self.add_graveyard(c, player, false);
+    }
+}
+
+/// ORDERTRIGGERS の選択肢（カードの列、重複あり）の「違う並び」の k 番目（添字の順列を辞書順に並べ、同じカードの列になるものは
+/// 最初の 1 つだけ数える）。k が範囲外なら None。合法手の列挙（legal.rs）と同じ数え方。
+pub fn order_permutation(cards: &[u8], k: usize) -> Option<[u8; 8]> {
+    let n = cards.len().min(8);
+    let mut idx = [0usize; 8];
+    for i in 0..n {
+        idx[i] = i;
+    }
+    let mut seen: [[u8; 8]; 24] = [[0; 8]; 24];
+    let mut ns = 0usize;
+    loop {
+        let mut cur = [0u8; 8];
+        for i in 0..n {
+            cur[i] = cards[idx[i]];
+        }
+        if !seen[..ns].contains(&cur) {
+            if ns == k {
+                return Some(cur);
+            }
+            if ns < 24 {
+                seen[ns] = cur;
+                ns += 1;
+            }
+        }
+        // 次の順列（辞書順）
+        let mut i = n;
+        loop {
+            if i < 2 {
+                return None;
+            }
+            i -= 1;
+            if idx[i - 1] < idx[i] {
+                break;
+            }
+        }
+        let mut j = n - 1;
+        while idx[j] <= idx[i - 1] {
+            j -= 1;
+        }
+        idx.swap(i - 1, j);
+        idx[i..n].reverse();
     }
 }
 

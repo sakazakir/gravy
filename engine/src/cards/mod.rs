@@ -556,11 +556,18 @@ pub fn on_attack(g: &mut Game, card: u8, from: u8, _idx: u8) {
             match e.id {
                 E_HOOK if pirate => {
                     g.cc_hook = true;
+                    if g.cc_hit_n < 8 {
+                        g.cc_hit_seq |= 1 << g.cc_hit_n;
+                        g.cc_hit_n += 1;
+                    }
                     used = true;
                 }
                 E_AVAST if pirate && ally_attack => {
                     g.cc_hit_gold += 1;
                     g.cc_ga = true;
+                    if g.cc_hit_n < 8 {
+                        g.cc_hit_n += 1;
+                    }
                     used = true;
                 }
                 E_LEYLINE if col == 1 => {
@@ -906,11 +913,10 @@ pub fn hit_effects(g: &mut Game, hero: bool) {
     if a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED {
         g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: a.card, ability: TR_HIT, ..Default::default() });
     }
-    for _ in 0..g.cc_hit_gold {
-        g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: AVAST_YE_BLUE, ability: TR_HIT, ..Default::default() });
-    }
-    if g.cc_hook {
-        g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: GOLD_BAITED_HOOK, ability: TR_HIT, ..Default::default() });
+    // 攻撃に付いた効果のヒット時の誘発は、今ターンの効果を後ろから見て積む（NetworkingLibraries.php:2044-2050）
+    for j in (0..g.cc_hit_n).rev() {
+        let card = if g.cc_hit_seq & (1 << j) != 0 { GOLD_BAITED_HOOK } else { AVAST_YE_BLUE };
+        g.add_layer(Layer { kind: LK_TRIGGER, player: m, card, ability: TR_HIT, ..Default::default() });
     }
 }
 
