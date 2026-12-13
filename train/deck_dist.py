@@ -1,10 +1,17 @@
 """学習用デッキの分布（B 方式）: 自分側は基本のリストから 0..swap_max 枚の入れ替え（装備の入れ替え gear_swap の確率）、
-相手側は人間のリストをそのまま。自己対戦（両席とも学習中の方策）では、両席が同じ分布（下の混合）から独立に引く。
+相手側は人間のリストをそのまま。
 
-    分布 = (1 − opp_frac) × 自分側の変種（n_variants 個を等確率） + opp_frac × 相手のリスト（opp_weights。既定は等確率）
+席の分け方（`seats`）:
+- `split`（既定）: 席 0 = 自分側の変種（n_variants 個を等確率）、席 1 = 相手のリスト（opp_weights。既定は等確率）。
+  どの局も「探す側のデッキ 対 人間のリスト」になる（iar-simu の B 方式と同じ: 学習の相手は人間のリストだけ、そのまま。
+  ユーザーの決定 2026-11-18）。先攻は席によらず局ごとに決まる（VecEnv）ので、席で有利不利は付かない。
+  方策は 1 つで両席を動かし、両席の手を学習に使う（自己対戦）。相手のリストが無ければ両席とも変種。
+- `mixed`（v1.1 の最初の作り。古いチェックポイントの再開用）: 両席が下の混合から独立に引く（変種同士・人間のリスト同士の局もある）。
+
+    混合 = (1 − opp_frac) × 自分側の変種（n_variants 個を等確率） + opp_frac × 相手のリスト（opp_weights）
     相手のリストが無ければ opp_frac = 0（自分側の変種だけ）。
 
-- 反復ごと（`every` 反復ごと）に変種を作り直して VecEnv に渡す（`set_deck_pool(-1, …)`。次の reset から効く）。
+- 反復ごと（`every` 反復ごと）に変種を作り直して VecEnv に渡す（`set_deck_pool`。次の reset から効く）。
 - 作り直しの乱数は (seed, その反復の番号) で決まる（再開しても同じ分布の列）。
 - deck_id はデッキの中身の hash から作る（同じデッキは反復をまたいで同じ番号。28 ビット）。`kind(id)` で 変種 / 相手 / 基本 が分かる。
 - 人間のリストは「相手のデッキ」「出発点（基本のリスト）」としてだけ使う。学習の教師（模倣）には使わない。
@@ -90,7 +97,10 @@ def load_dir(path: str) -> list[dict]:
 class DeckDistribution:
     def __init__(self, bases: list[dict], opps: list[dict] | None = None, swap_max: int = 3, gear_swap: float = 0.1,
                  n_variants: int = 64, opp_frac: float | None = None, pool_file: str | None = None, seed: int = 0,
-                 db: D.CardDB | None = None, opp_weights: list[float] | None = None):
+                 db: D.CardDB | None = None, opp_weights: list[float] | None = None, seats: str = "split"):
+        if seats not in ("split", "mixed"):
+            raise ValueError(f"seats は split か mixed: {seats}")
+        self.seats = seats
         self.db = db or D.CardDB.load()
         self.bases = [D.normalize(b) for b in bases]
         self.opps = [D.normalize(o) for o in (opps or [])]
@@ -118,12 +128,13 @@ class DeckDistribution:
         """チェックポイントに入れる設定（デッキの中身ごと。ファイルが変わっても再開できる）。"""
         return dict(bases=self.bases, opps=self.opps, swap_max=self.swap_max, gear_swap=self.gear_swap,
                     n_variants=self.n_variants, opp_frac=self.opp_frac, pool_file=self.pool_file, seed=self.seed,
-                    opp_weights=self.opp_weights)
+                    opp_weights=self.opp_weights, seats=self.seats)
 
     @staticmethod
     def from_config(c: dict) -> "DeckDistribution":
+        # 古いチェックポイント: 重みは等確率、席は mixed（seats を持つ前の作り）
         return DeckDistribution(c["bases"], c["opps"], c["swap_max"], c["gear_swap"], c["n_variants"], c["opp_frac"],
-                                c["pool_file"], c["seed"], opp_weights=c.get("opp_weights"))  # 古いチェックポイントは等確率
+                                c["pool_file"], c["seed"], opp_weights=c.get("opp_weights"), seats=c.get("seats", "mixed"))
 
     def kind(self, did: int) -> str:
         if did in self.opp_ids:
@@ -132,35 +143,54 @@ class DeckDistribution:
             return "base"
         return "variant"
 
-    def build(self, it: int):
-        """反復 it の集合: (デッキ dict の列, 重み, deck_id)。同じデッキが重なれば重みを足して 1 つにする。"""
+    def _variants(self, it: int) -> list:
+        """反復 it の自分側の変種（n_variants 個。重なりもそのまま）。乱数は (seed, it) で決まる。"""
         rng = np.random.default_rng([self.seed, it, 0x6465636B])
-        merged: dict[str, list] = {}
-
-        def add(d, w):
-            k = D.key(d)
-            if k in merged:
-                merged[k][1] += w
-            else:
-                merged[k] = [d, w]
-
-        wv = (1.0 - self.opp_frac) / max(self.n_variants, 1)
-        for _ in range(self.n_variants if self.opp_frac < 1.0 else 0):
+        out = []
+        for _ in range(self.n_variants if self.opp_frac < 1.0 or self.seats == "split" else 0):
             b = self.bases[int(rng.integers(len(self.bases)))]
             k = int(rng.integers(0, self.swap_max + 1))
             x = D.swap(b, k, self.candidates, rng, self.db) if k > 0 else D.normalize(b)
             if self.gear_swap > 0 and rng.random() < self.gear_swap:
                 x = D.gear_swap(x, self.equip_pool, rng)
-            add(x, wv)
-        for o, w in zip(self.opps, self.opp_weights):
-            add(o, self.opp_frac * w)
+            out.append(x)
+        return out
+
+    @staticmethod
+    def _merge(pairs) -> tuple[list, list, list]:
+        """(デッキ, 重み) の列 → (デッキ, 重み, deck_id)。同じデッキが重なれば重みを足して 1 つにする。"""
+        merged: dict[str, list] = {}
+        for d, w in pairs:
+            k = D.key(d)
+            if k in merged:
+                merged[k][1] += w
+            else:
+                merged[k] = [d, w]
         decks = [v[0] for v in merged.values()]
-        weights = [v[1] for v in merged.values()]
-        ids = [deck_int_id(d) for d in decks]
+        return decks, [v[1] for v in merged.values()], [deck_int_id(d) for d in decks]
+
+    def build_parts(self, it: int):
+        """反復 it の (自分側の変種, 相手のリスト)。それぞれ (デッキ dict の列, 合計 1 の重み, deck_id)。相手が無ければ後ろは空。"""
+        vs = self._variants(it)
+        mine = self._merge((x, 1.0 / max(len(vs), 1)) for x in vs)
+        opp = self._merge(zip(self.opps, self.opp_weights))
+        return mine, opp
+
+    def build(self, it: int):
+        """反復 it の混合（mixed）: (デッキ dict の列, 重み, deck_id)。同じデッキが重なれば重みを足して 1 つにする。"""
+        vs = self._variants(it) if self.opp_frac < 1.0 else []
+        wv = (1.0 - self.opp_frac) / max(self.n_variants, 1)
+        decks, weights, ids = self._merge([(x, wv) for x in vs] + [(o, self.opp_frac * w) for o, w in zip(self.opps, self.opp_weights)])
         self.last = (decks, weights, ids)
         return decks, weights, ids
 
     def apply(self, env, it: int):
+        if self.seats == "split" and self.opps:
+            (md, mw, mi), (od, ow, oi) = self.build_parts(it)
+            env.set_deck_pool(0, [D.dumps(d) for d in md], weights=mw, ids=mi)
+            env.set_deck_pool(1, [D.dumps(d) for d in od], weights=ow, ids=oi)
+            self.last = (md + od, [w / 2 for w in mw] + [w / 2 for w in ow], mi + oi)
+            return len(md) + len(od)
         decks, weights, ids = self.build(it)
         env.set_deck_pool(-1, [D.dumps(d) for d in decks], weights=weights, ids=ids)
         return len(decks)
@@ -173,6 +203,11 @@ class DeckDistribution:
         k1 = np.array([self.kind(int(x)) for x in deck_id[:, 1]])
         s0 = (result.astype(np.float64) + 1) / 2
         out = {"deck_games": int(len(result)), "deck_distinct": int(len(np.unique(deck_id)))}
+        if self.seats == "split" and self.opps:
+            # 席 0 が自分側（変種）、席 1 が相手のリスト（基本のリストが相手のリストと同じ中身でも席で分かる）
+            out["variant_vs_opp_games"] = int(len(result))
+            out["variant_vs_opp_score"] = float(s0.mean())
+            return out
         # 変種（と基本）の側から見た、相手のリストへの得点率
         mine0 = (k0 != "opp") & (k1 == "opp")
         mine1 = (k1 != "opp") & (k0 == "opp")

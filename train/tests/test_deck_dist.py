@@ -42,8 +42,40 @@ def test_build_deterministic_and_weights():
     assert len(d0) == 1 and abs(w0[0] - 1) < 1e-9 and dist0.opp_frac == 0
 
 
-def test_apply_and_stats():
+def test_apply_split_seats():
+    # 既定（split）: 席 0 = 自分側の変種、席 1 = 相手のリスト。どの局も「探す側 対 人間のリスト」になる
     dist = DeckDistribution([BASE], [opp_list()], swap_max=2, n_variants=16, seed=1, db=DB)
+    assert dist.seats == "split" and DeckDistribution.from_config(dist.config()).seats == "split"
+    env = make_env("gravy", 256, 2, 0, None, 60)
+    n = dist.apply(env, 1)
+    env.reset()
+    oid = deck_int_id(D.normalize(opp_list()))
+    (md, mw, mi), (od, ow, oi) = dist.build_parts(1)
+    assert n == len(md) + len(od) and abs(sum(mw) - 1) < 1e-9 and abs(sum(ow) - 1) < 1e-9
+    assert env.deck_pool_ids(0) == mi and env.deck_pool_ids(1) == oi == [oid]
+    assert (env.deck_id[:, 1] == oid).all() and np.isin(env.deck_id[:, 0], mi).all()
+    assert oid not in mi  # この seed の変種に相手のリストと同じ中身は無い（あれば席 0 にも出てよいが、ここでは分けて確かめる）
+    for x in md:
+        assert D.validate(x, DB) == [] and D.distance(BASE, x) <= 2 + 1
+    # 変種は混合（mixed）のときと同じ乱数で作る（席の分け方を変えても同じ変種）
+    mixed = DeckDistribution([BASE], [opp_list()], swap_max=2, n_variants=16, seed=1, db=DB, seats="mixed")
+    assert {D.key(x) for x in md} | {D.key(D.normalize(opp_list()))} == {D.key(x) for x in mixed.build(1)[0]}
+    st = dist.stats(env.deck_id.copy(), np.ones(256, np.int8))
+    assert st["deck_games"] == 256 and st["variant_vs_opp_games"] == 256 and st["variant_vs_opp_score"] == 1.0
+    st = dist.stats(env.deck_id.copy(), -np.ones(256, np.int8))
+    assert st["variant_vs_opp_score"] == 0.0
+    # 古いチェックポイント（seats を持たない設定）は mixed として読む
+    c = dist.config()
+    del c["seats"]
+    assert DeckDistribution.from_config(c).seats == "mixed"
+    # 相手のリストが無ければ両席とも変種
+    d0 = DeckDistribution([BASE], None, swap_max=1, n_variants=4, seed=0, db=DB)
+    n0 = d0.apply(env, 1)
+    assert env.deck_pool_ids(0) == env.deck_pool_ids(1) and len(env.deck_pool_ids(0)) == n0
+
+
+def test_apply_and_stats():
+    dist = DeckDistribution([BASE], [opp_list()], swap_max=2, n_variants=16, seed=1, db=DB, seats="mixed")
     env = make_env("gravy", 256, 2, 0, None, 60)
     n = dist.apply(env, 1)
     env.reset()
@@ -116,7 +148,7 @@ def test_real_mirror_meta_shape():
 def test_distribution_uses_meta_weights(tmp_path):
     meta = mini_meta.make(tmp_path)
     opps, w = load_opps_meta(meta, "train")
-    dist = DeckDistribution([BASE], opps, swap_max=1, n_variants=4, opp_frac=0.8, seed=2, db=DB, opp_weights=w)
+    dist = DeckDistribution([BASE], opps, swap_max=1, n_variants=4, opp_frac=0.8, seed=2, db=DB, opp_weights=w, seats="mixed")
     decks, weights, ids = dist.build(1)
     for o, wo in zip(opps, w):
         k = ids.index(deck_int_id(D.normalize(o)))
@@ -135,6 +167,14 @@ def test_distribution_uses_meta_weights(tmp_path):
     for o, wo in zip(opps, w):
         f = (env.deck_id == deck_int_id(D.normalize(o))).mean()
         assert abs(f - 0.8 * wo) < 0.05, (o["name"], f, 0.8 * wo)
+    # 席を分ける既定（split）: 席 1 の中の頻度がメタの重みどおり（席 0 には相手のリストは出ない）
+    ds = DeckDistribution([BASE], opps, swap_max=1, n_variants=4, seed=2, db=DB, opp_weights=w)
+    ds.apply(env, 1)
+    env.reset()
+    for o, wo in zip(opps, w):
+        oid = deck_int_id(D.normalize(o))
+        f = (env.deck_id[:, 1] == oid).mean()
+        assert abs(f - wo) < 0.05, (o["name"], f, wo)
 
 
 def test_run_with_opps_meta_train_only(tmp_path):

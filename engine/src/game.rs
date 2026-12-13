@@ -421,6 +421,15 @@ impl Game {
             false
         }
     }
+    /// 並びの後ろから探して 1 つ消す（Talishar が後ろから走査して消す箇所用。残る効果の並び順が変わる）。
+    pub fn remove_last_effect(&mut self, id: u8, player: u8) -> bool {
+        if let Some(i) = self.eff[..self.n_eff as usize].iter().rposition(|e| e.id == id && e.player == player) {
+            self.remove_effect_at(i);
+            true
+        } else {
+            false
+        }
+    }
 
     // ---------------- ゾーン ----------------
     /// 墓地に置く（Talishar の AddGraveyard）。どこから来たか（`$from`）が分からない・関係ない経路用。

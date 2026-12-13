@@ -66,6 +66,67 @@ fn perturb_hidden(g: &Game, v: u8, seed: u64) -> Game {
     h
 }
 
+fn shuffle(x: &mut [u8], rng: &mut Rng) {
+    for i in (1..x.len()).rev() {
+        let j = rng.below(i + 1);
+        x.swap(i, j);
+    }
+}
+
+/// know.rs に依らない並べ直し（v1 と同じ）: 相手の手札・裏向きのアーセナル・デッキを全部 1 つの山にして配り直す。
+/// own_deck なら自分のデッキも全部混ぜる。know.rs が「知っている」とした位置も混ぜるので、既知のカードそのものを書く区間
+/// （`known_free`）は変わってよい。それ以外の区間が変わらないことで、know.rs が誤って多く知っていても（漏れていても）
+/// 観測のほかの区間とマスクに隠れ情報が出ていないことを確かめる（v1.1 レビュー integ 重大1: determinize だけでは、
+/// know.rs の知りすぎを原理的に見つけられない。既知情報の区間そのものは tests/know_leak.rs が遷移で確かめる）。
+fn shuffle_all_hidden(g: &Game, v: u8, seed: u64, own_deck: bool) -> Game {
+    let mut h = *g;
+    let mut rng = Rng::new(seed);
+    let o = (1 - v) as usize;
+    let p = &mut h.p[o];
+    let nh = p.hand.len();
+    let nd = p.deck.len();
+    let ars = p.arsenal != 0 && !p.arsenal_up;
+    let mut buf: Vec<u8> = p.hand.as_slice().iter().chain(p.deck.as_slice()).copied().collect();
+    if ars {
+        buf.push(p.arsenal);
+    }
+    shuffle(&mut buf, &mut rng);
+    p.hand.c[..nh].copy_from_slice(&buf[..nh]);
+    p.deck.c[..nd].copy_from_slice(&buf[nh..nh + nd]);
+    if ars {
+        p.arsenal = buf[nh + nd];
+    }
+    if own_deck {
+        let d = &mut h.p[v as usize].deck;
+        let n = d.len();
+        shuffle(&mut d.c[..n], &mut rng);
+    }
+    h
+}
+
+/// 既知のカードそのものを書く区間（位置を知られているカード・既知のカードの枚数表）。枚数（`*.kn.*`）は入れない:
+/// 並べ直しても変わらないはず。own_deck なら自分のデッキの位置に依る区間も入れる。
+fn known_free(name: &str, own_deck: bool) -> bool {
+    name.starts_with("op.known_deck_top")
+        || name == "op.known.deck"
+        || name == "op.known.hand"
+        || name == "op.known.hidden"
+        || (own_deck && (name.starts_with("me.known_deck_top") || name == "me.known.deck"))
+}
+
+/// known_free の区間を 0 にした方策の観測。
+fn pobs_masked(g: &Game, v: u8, own_deck: bool) -> Vec<u8> {
+    let mut o = pobs(g, v);
+    let mut at = 0;
+    for (name, len, _) in obs_layout() {
+        if known_free(&name, own_deck) {
+            o[at..at + len].fill(0);
+        }
+        at += len;
+    }
+    o
+}
+
 /// 相手のリストを知らない前提の確認用: 相手の隠れたカードのうち既知でない 1 枚を、別の種類のカードに差し替える
 /// （相手のデッキの中身が違っても方策の観測は変わらないはず）。差し替えられる所が無ければ None。
 fn swap_unknown_opp_card(g: &Game, v: u8, rng: &mut Rng) -> Option<Game> {
@@ -152,6 +213,7 @@ fn policy_obs_does_not_leak_hidden_info() {
     let states = sample_states(40, 7, 3000);
     assert!(states.len() > 500, "局面 {}", states.len());
     let mut critic_changed = 0;
+    let mut critic_changed_det = 0;
     let mut checks = 0;
     let mut mask_checks = 0;
     let mut deck_top_choices = 0;
@@ -166,14 +228,27 @@ fn policy_obs_does_not_leak_hidden_info() {
                     mask_checks += 1;
                     deck_top_choices += has_deck_top_choice(g) as usize;
                 }
+                // know.rs に依らない並べ直し（v1 と同じ強さ）: 相手の隠れたカードを全部混ぜても、既知のカードそのものの区間
+                // 以外の観測とマスクは変わらない。自分のデッキも全部混ぜると、その位置に依る区間以外は変わらない
+                let s = (i as u64) * 131 + k * 17 + v as u64 + 1;
+                let h1 = shuffle_all_hidden(g, v, s, false);
+                assert_eq!(pobs_masked(g, v, false), pobs_masked(&h1, v, false), "局面 {i} 席 {v}: 相手の隠れたカードを全部混ぜたら観測が変わった");
+                if v == g.current {
+                    assert_eq!(mask(g), mask(&h1), "局面 {i} 席 {v}: 相手の隠れたカードを全部混ぜたらマスクが変わった");
+                }
+                let h2 = shuffle_all_hidden(g, v, s, true);
+                assert_eq!(pobs_masked(g, v, true), pobs_masked(&h2, v, true), "局面 {i} 席 {v}: 自分のデッキも全部混ぜたら観測が変わった");
                 checks += 1;
-                critic_changed += (cobs(g, v) != cobs(&h, v)) as usize;
+                critic_changed += (cobs(g, v) != cobs(&h2, v)) as usize;
+                critic_changed_det += (cobs(g, v) != cobs(&h, v)) as usize;
             }
         }
     }
-    // critic 用は隠れ情報を見るので、並べ直すと多くは変わる（デッキの上 4 枚・相手の手札の内訳。無作為の長い局では
-    // デッキが尽きた局面や、デッキが既知の下の区間だけになった局面が多く、変わらないこともある）
-    assert!(critic_changed * 3 > checks, "critic が変わった割合 {critic_changed}/{checks}");
+    // critic 用は隠れ情報を見るので、全部混ぜると多くは変わる（デッキの上 4 枚・相手の手札の内訳。v1 と同じ基準）
+    assert!(critic_changed * 2 > checks, "critic が変わった割合 {critic_changed}/{checks}");
+    // determinize（既知の位置は動かさない）でも 3 割は変わる（無作為の長い局では、デッキが尽きた局面や
+    // デッキが既知の下の区間だけになった局面が多く、変わらないこともある）
+    assert!(critic_changed_det * 3 > checks, "determinize で critic が変わった割合 {critic_changed_det}/{checks}");
     assert!(mask_checks * 4 > checks, "マスクを比べた数 {mask_checks}/{checks}");
     // 裏向きの「デッキの上を破壊」の判断点も含めて比べている（行動番号がカードによらないので、マスクは変わらない）
     assert!(deck_top_choices > 0, "デッキの上を破壊する選択の判断点が標本に無い");

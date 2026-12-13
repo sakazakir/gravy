@@ -166,3 +166,29 @@ def test_prune_keeps_young_checkpoints(tmp_path):
     assert left == ["ckpt_000003.pt", "ckpt_000004.pt", "ckpt_000005.pt"]
     run.prune(str(tmp_path), 0, keep_age=0)  # keep 0 は全部残す
     assert len(list(tmp_path.iterdir())) == 3
+
+
+def test_max_hours_stops_and_saves(tmp_path):
+    out = str(tmp_path / "h")
+    # 実時間の上限に達した反復で保存して終わる（--iters まで進まない）
+    rec = run.main(SMALL + ["--out", out, "--iters", "50", "--ckpt-every", "1000", "--max-hours", "1e-9", "--eval-every", "0"])
+    assert rec["iter"] == 1
+    assert sorted(os.listdir(out)) == ["ckpt_000001.pt", "log.jsonl"]
+
+
+def test_ckpt_no_league_is_small_and_resumes(tmp_path):
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    common = ["--iters", "3", "--ckpt-every", "3", "--snapshot-every", "1", "--eval-every", "0"]
+    run.main(SMALL + ["--out", a] + common)
+    run.main(SMALL + ["--out", b, "--ckpt-no-league"] + common)
+    ca = torch.load(os.path.join(a, "ckpt_000003.pt"), map_location="cpu", weights_only=False)
+    cb = torch.load(os.path.join(b, "ckpt_000003.pt"), map_location="cpu", weights_only=False)
+    assert len(ca["league"]["pool"]) == 3 and cb["league"] is None
+    assert os.path.getsize(os.path.join(b, "ckpt_000003.pt")) < os.path.getsize(os.path.join(a, "ckpt_000003.pt"))
+    for k in ca["model"]:  # league を保存しないだけで、学習の結果は変わらない
+        assert torch.equal(ca["model"][k], cb["model"][k]), k
+    # league が空のチェックポイントから再開できる（相手は溜め直す）
+    run.main(["--out", b, "--iters", "5", "--resume", "--quiet"])
+    lb = [json.loads(x) for x in open(os.path.join(b, "log.jsonl"))]
+    assert [r["iter"] for r in lb] == [1, 2, 3, 4, 5]
+    assert lb[3]["opponent_iter"] is None and lb[4]["opponent_iter"] == 4

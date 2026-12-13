@@ -582,3 +582,26 @@ fn too_many_allies_are_rejected_and_overflow_is_flagged() {
     }
     assert!(h.overflowed(), "ゾーンの溢れも印が残る");
 }
+
+/// Ally へのダメージを Sawbones の効果で防ぐとき、Talishar は今ターンの効果の並びを後ろから走査して消す
+/// （AllyAbilities.php AllyDamagePrevention）。前から消すと残る効果の中身は同じでも並び順が変わり、後でヒーローが
+/// ダメージを受けたときの「どの軽減を使うか」の選択肢の番号（CURRENTTURNEFFECTS-i）がずれる（policy fuzz g7247 #413、g7638 #341）。
+#[test]
+fn ally_damage_prevention_consumes_last_sawbones_effect() {
+    let mut g = setup(&[], &[], &[], &[]);
+    let card = SAWBONES_DOCK_HAND_YELLOW;
+    g.p[1].add_ally(Ally { card, status: 2, life: ci(card).ally_health, tapped: false, uid: 900, power: 0 });
+    g.add_effect(E_SAWBONES, 1, 0);
+    g.add_effect(E_ANKA, 0, 0);
+    g.add_effect(E_SAWBONES, 1, 0);
+    g.add_effect(E_SAWBONES, 1, 0);
+    g.add_effect(E_SAWBONES, 0, 0); // 相手の効果は使わない
+    let i = g.p[1].n_allies as usize - 1;
+    assert_eq!(gravy_engine::cards::ally_damage_prevention(&mut g, 1, i, 1), 0);
+    let ids: Vec<(u8, u8)> = g.eff[..g.n_eff as usize].iter().map(|e| (e.id, e.player)).collect();
+    assert_eq!(ids, vec![(E_SAWBONES, 1), (E_ANKA, 0), (E_SAWBONES, 1), (E_SAWBONES, 0)]);
+    // 2 点なら後ろから 2 つ。足りなければ残りのダメージが返る
+    assert_eq!(gravy_engine::cards::ally_damage_prevention(&mut g, 1, i, 3), 1);
+    let ids: Vec<(u8, u8)> = g.eff[..g.n_eff as usize].iter().map(|e| (e.id, e.player)).collect();
+    assert_eq!(ids, vec![(E_ANKA, 0), (E_SAWBONES, 0)]);
+}

@@ -943,7 +943,9 @@ pub fn ally_damage_prevention(g: &mut Game, player: u8, i: usize, dmg: i16) -> i
     // （AllyAbilities.php:289-297。ヒーローと違い選ばせない）
     let mut d = dmg;
     if ci(g.p[player as usize].allies[i].card).pirate {
-        while d > 0 && g.remove_effect(E_SAWBONES, player) {
+        // 後ろから消す: 前から消すと残りの並び順が Talishar と変わり、後の「どの軽減を使うか」の番号がずれる
+        // （policy fuzz g7247 #413、g7638 #341）
+        while d > 0 && g.remove_last_effect(E_SAWBONES, player) {
             d -= 1;
         }
     }

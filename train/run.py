@@ -45,7 +45,13 @@ def build_parser():
     ap.add_argument("--swap-max", type=int, default=3, help="自分側の入れ替えの最大枚数（0..この値を一様に）")
     ap.add_argument("--gear-swap", type=float, default=0.1, help="自分側の装備を 1 部位入れ替える確率")
     ap.add_argument("--deck-variants", type=int, default=64, help="作り直しごとの自分側の変種の数")
-    ap.add_argument("--opp-frac", type=float, default=None, help="相手のリストの重みの合計（既定 0.5。相手のリストが無ければ 0）")
+    ap.add_argument("--opp-frac", type=float, default=None,
+                    help="--deck-seats mixed のときの相手のリストの重みの合計（既定 0.5。相手のリストが無ければ 0）")
+    ap.add_argument("--deck-seats", choices=["split", "mixed"], default="split",
+                    help="split: 席 0 = 自分側の変種、席 1 = 相手のリスト（どの局も 探す側 対 人間のリスト。既定）。"
+                         "mixed: 両席が同じ混合から引く（古い作り）")
+    ap.add_argument("--bases-from-opps", action="store_true",
+                    help="相手のリスト（--opps-meta の train の側）を自分側の基本のリストにも足す（探索の出発点になるリストの近傍も学習する）")
     ap.add_argument("--swap-pool", default=None, help="入れ替え候補のプールのファイル（既定はカード表の実装済みのメイン全部）")
     ap.add_argument("--deck-every", type=int, default=1, help="この反復ごとに分布を作り直す")
     ap.add_argument("--envs", type=int, default=4096)
@@ -86,6 +92,10 @@ def build_parser():
     ap.add_argument("--eval-envs", type=int, default=1024)
     ap.add_argument("--ckpt-every", type=int, default=10)
     ap.add_argument("--keep", type=int, default=5, help="残すチェックポイントの数（0 で全部）")
+    ap.add_argument("--ckpt-no-league", action="store_true",
+                    help="チェックポイントに league の相手（過去の重み）を入れない（1 個が小さくなる。再開すると league は空から溜め直す）")
+    ap.add_argument("--max-hours", type=float, default=0.0,
+                    help="この実行の実時間がこの時間を超えたら、その反復で保存して終わる（0 で無し。--iters より先に来た方で止まる）")
     ap.add_argument("--keep-age", type=float, default=300.0,
                     help="書いてからこの秒数たっていないチェックポイントは --keep を超えても消さない（Vast の退避 sync.py は 60 秒ごと。"
                          "その 5 倍の余裕）")
@@ -147,7 +157,7 @@ def save_ckpt(path, it, agent, opt, env, league, args, net_config, deck_dist=Non
         "net_config": net_config,
         "args": vars(args),
         "env_state": bytes(env.get_state()),
-        "league": league.state_dict(),
+        "league": None if getattr(args, "ckpt_no_league", False) else league.state_dict(),
         "rng_torch": torch.get_rng_state(),
         "rng_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
         "rng_np": np.random.get_state(),
@@ -233,6 +243,7 @@ def train(args) -> dict:
         if args.opp_pool and args.opps_meta:
             raise ValueError("--opp-pool と --opps-meta は同時に使えない")
         from .deck_dist import DeckDistribution, load_dir, load_opps_meta
+        from .decks import key as D_key
 
         bases = load_dir(args.deck_pool) if args.deck_pool else load_dir(args.decks[0] if args.decks else
                                                                          os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "decks", "gravy_best_1207.json"))
@@ -243,15 +254,19 @@ def train(args) -> dict:
             opps, opp_w = load_opps_meta(args.opps_meta, args.opps_split)
         else:
             opps = load_dir(args.opp_pool) if args.opp_pool else []
+        if args.bases_from_opps:
+            have = {D_key(b) for b in bases}
+            bases = bases + [o for o in opps if D_key(o) not in have]
         dist = DeckDistribution(bases, opps, args.swap_max, args.gear_swap, args.deck_variants, args.opp_frac,
-                                args.swap_pool, args.seed, opp_weights=opp_w)
+                                args.swap_pool, args.seed, opp_weights=opp_w, seats=args.deck_seats)
     league = League(args.envs, args.league_frac, net_config, dev, args.league_size, args.snapshot_every, args.seed, args.amp)
     start = 1
     if ck:
         agent.net.load_state_dict(ck["model"])
         opt.load_state_dict(ck["opt"])
         env.set_state(ck["env_state"])
-        league.load_state_dict(ck["league"])
+        if ck.get("league") is not None:  # --ckpt-no-league で保存したものは空から溜め直す
+            league.load_state_dict(ck["league"])
         torch.set_rng_state(ck["rng_torch"])
         if ck["rng_cuda"] is not None and torch.cuda.is_available():
             torch.cuda.set_rng_state_all(ck["rng_cuda"])
@@ -264,7 +279,7 @@ def train(args) -> dict:
         if not ck:
             env.reset()  # 最初の局から分布のデッキで
         if not args.quiet:
-            print(f"学習用デッキの分布: 基本 {len(dist.bases)}・相手 {len(dist.opps)}（重み {dist.opp_frac}）・"
+            print(f"学習用デッキの分布（席 {dist.seats}）: 基本 {len(dist.bases)}・相手 {len(dist.opps)}（mixed の重み {dist.opp_frac}）・"
                   f"変種 {dist.n_variants}（入れ替え 0..{dist.swap_max}、装備 {dist.gear_swap}）→ 集合 {n_pool} 個", file=sys.stderr)
     buf = RolloutBuffer(cfg.n_steps, args.envs, obs_dim, cobs_dim, n_actions, dev)
     col = Collector(env, agent, buf, league)
@@ -354,7 +369,8 @@ def train(args) -> dict:
                        eval_avg_len=ev["avg_len"], eval_draws=ev["draws"])
         # 保存（計る）
         t_ck = 0.0
-        if args.ckpt_every > 0 and (it % args.ckpt_every == 0 or it == args.iters):
+        stop_now = args.max_hours > 0 and (time.perf_counter() - run_t0) >= args.max_hours * 3600
+        if args.ckpt_every > 0 and (it % args.ckpt_every == 0 or it == args.iters or stop_now):
             c0 = time.perf_counter()
             save_ckpt(os.path.join(args.out, f"ckpt_{it:06d}.pt"), it, agent, opt, env, league, args, net_config,
                       dist.config() if dist is not None else None)
@@ -378,6 +394,10 @@ def train(args) -> dict:
             print(f"it {it} {rec['steps_per_s']:,.0f} 手/s (env {rec['t_env']:.2f}s 推論 {rec['t_infer']:.2f}s "
                   f"更新 {rec['t_update']:.2f}s) ent={ust['entropy']:.3f} kl={ust['kl']:.4f} games={cst['games']}{el}{ls}{evs}",
                   file=sys.stderr)
+        if stop_now:
+            if not args.quiet:
+                print(f"--max-hours {args.max_hours} に達したので反復 {it} で終わる", file=sys.stderr)
+            break
     # 反復ごとの実時間の合計と、全体の実時間の突き合わせ
     elapsed = time.perf_counter() - run_t0
     if sum_walls > 0 and abs(elapsed - sum_walls) > max(args.warn_gap * elapsed, 0.5):
