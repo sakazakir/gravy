@@ -73,7 +73,7 @@ except (OSError, ValueError): s["train2_log"] = None
 s["ckpt_local"] = sorted(f for f in os.listdir(os.path.join(d, "train2")) if f.endswith(".pt")) if os.path.isdir(os.path.join(d, "train2")) else []
 try: s["ckpt_synced"] = json.load(open(os.path.join(out, "ckpt_synced.json")))["files"]
 except (OSError, ValueError, KeyError): s["ckpt_synced"] = []
-s["ok"] = bool(s["train2_log"]) and any("train2/ckpt_000002.pt" == f for f in s["ckpt_synced"])
+s["ok"] = bool(s["train2_log"]) and any(f.endswith("train2/ckpt_000002.pt") for f in s["ckpt_synced"])
 json.dump(s, open(os.path.join(d, "summary.json"), "w"), indent=1)
 print("summary ok =", s["ok"])
 PY

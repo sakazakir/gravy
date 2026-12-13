@@ -22,6 +22,19 @@ st() {   # 状態（iar-simu の status.json と同じ形: state・pod・at・el
 self_delete() {
   # Vast がインスタンスに渡す CONTAINER_API_KEY で自分を DELETE。駄目なら止める（GPU の課金は止まり、ディスク代は外の check が消して止める）
   local U="https://console.vast.ai/api/v0/instances/${CONTAINER_ID:-none}/" H="Authorization: Bearer ${CONTAINER_API_KEY:-}" c1 c2=""
+  if ! command -v curl >/dev/null; then   # イメージに curl が無く apt も落ちたとき（runtime 版のイメージには curl が無い見込み）
+    python3 - "$U" > "$OUT/self_delete.txt" 2>&1 <<'PY'
+import os, sys, urllib.request
+def go(m, body=None):
+    r = urllib.request.Request(sys.argv[1], data=body, method=m, headers={"Authorization": "Bearer " + os.environ.get("CONTAINER_API_KEY", ""), "content-type": "application/json"})
+    try:
+        return urllib.request.urlopen(r, timeout=60).status
+    except Exception as e:
+        return getattr(e, "code", type(e).__name__)
+c = go("DELETE"); print(f"delete={c} stop=" + ("" if str(c).startswith("2") else str(go("PUT", b'{"state":"stopped"}'))) + " (python)")
+PY
+    return
+  fi
   c1=$(curl -sS -m 60 -o /dev/null -w '%{http_code}' -X DELETE -H "$H" "$U" 2>/dev/null)
   case "$c1" in 2*) ;; *) c2=$(curl -sS -m 60 -o /dev/null -w '%{http_code}' -X PUT -H "$H" -H "content-type: application/json" -d '{"state":"stopped"}' "$U" 2>/dev/null);; esac
   echo "delete=$c1 stop=$c2" > "$OUT/self_delete.txt"
