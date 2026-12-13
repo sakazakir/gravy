@@ -12,7 +12,7 @@ use rayon::prelude::*;
 /// `Vec`・`Box`・参照を状態に入れてはいけない（DESIGN.md 3 章の原則 1 と同じ前提）。
 pub trait EnvCore: Clone + Send + Sync + 'static {
     /// 全局で共有する開始の設定（デッキ・打ち切りの上限など）。おもちゃは `()`。
-    type Cfg: Clone + Send + Sync + Default + 'static;
+    type Cfg: Clone + Send + Sync + Default + DeckCfg + 'static;
     /// 方策の観測（手番の席から見える情報）の長さ。u8 の固定長。
     const OBS_DIM: usize;
     /// critic だけが見る追加の観測（相手の手札など隠れ情報）の長さ。
@@ -27,6 +27,16 @@ pub trait EnvCore: Clone + Send + Sync + 'static {
     fn winner(&self) -> Option<u8>;
     /// 手番の席から見た観測、critic 用の追加、合法手のマスク（1=合法）を書く。各スライスの長さは定数どおり。
     fn write_obs(&self, obs: &mut [u8], cobs: &mut [u8], mask: &mut [u8]);
+    /// `reset` に局の場所を添えたもの（VecCore はこちらを呼ぶ）。`env` は局の番号、`slot` は種の番号
+    /// （既定は env。対比較で 2 局に同じ種を使うときに同じ値）、`episode` はその局で何局目か。
+    /// 局ごとのデッキの固定（`DeckCfg::set_deck_assign`）や先攻の交互（`set_first_mode`）に使う。
+    fn reset_at(&mut self, cfg: &Self::Cfg, seed: u64, _env: usize, _slot: u64, _episode: u64) {
+        self.reset(cfg, seed)
+    }
+    /// 今の局の (席 0・席 1 のデッキの ID, 先攻の席)。デッキの概念が無いゲームは ([0, 0], 0)。
+    fn tag(&self) -> ([i32; 2], u8) {
+        ([0, 0], 0)
+    }
     /// 1 手進め、合法手が 1 つの間は自動で進める（終局か、選択肢が 2 つ以上の判断点で止まる）。
     fn step_auto(&mut self, cfg: &Self::Cfg, action: usize);
     /// 種を与えずに作る空の状態（直後に reset する）。
@@ -44,6 +54,37 @@ pub trait EnvCore: Clone + Send + Sync + 'static {
         String::new()
     }
 }
+
+/// 局ごとのデッキの設定（Python の `set_deck_pool` などの中身）。デッキを持たないゲーム（おもちゃ）は既定のエラーのまま。
+/// 変更は次の reset から効く（進行中の局のデッキは変わらない）。
+pub trait DeckCfg {
+    /// 席 `seat`（0/1、-1 なら両席）のデッキの集合を差し替える。`decks` はデッキ JSON の本文、`weights` は選ばれる重み
+    /// （None なら等確率）、`ids` は `deck_id` に出す番号（None なら集合の中の添字）、`min_cards` はメインの最小枚数。
+    fn set_deck_pool(
+        &mut self,
+        _seat: i32,
+        _decks: &[String],
+        _weights: Option<&[f64]>,
+        _ids: Option<&[i32]>,
+        _min_cards: usize,
+    ) -> Result<(), String> {
+        Err("このクラスはデッキを取らない".into())
+    }
+    /// 局 i の席 `seat` のデッキを集合の添字 `idx[i]` に固定する（-1 はその局だけ重みで選ぶ）。None で固定を外す。
+    fn set_deck_assign(&mut self, _seat: i32, _idx: Option<&[i32]>, _n_envs: usize) -> Result<(), String> {
+        Err("このクラスはデッキを取らない".into())
+    }
+    /// 先攻の決め方: "seed"（局の種から。既定）か "alternate"（(種の番号 + 何局目か) の偶奇。席 0 が先攻 = 偶数）。
+    fn set_first_mode(&mut self, _mode: &str) -> Result<(), String> {
+        Err("このクラスは先攻の決め方を変えられない".into())
+    }
+    /// 席の集合の `deck_id` の一覧（集合の並び順）。
+    fn deck_pool_ids(&self, _seat: usize) -> Vec<i32> {
+        Vec::new()
+    }
+}
+
+impl DeckCfg for () {}
 
 /// splitmix64（種の混ぜ合わせ用）。
 #[inline]
@@ -71,6 +112,10 @@ pub struct Bufs {
     pub done: *mut u8,
     pub result: *mut i8,
     pub ep_len: *mut i32,
+    /// (n, 2)。done の局は終わった局の、それ以外は今の局の (席 0・席 1 のデッキの ID)
+    pub deck_id: *mut i32,
+    /// (n,)。同じく先攻の席
+    pub first: *mut u8,
 }
 // スレッドごとに重ならない範囲だけを書くので共有してよい。
 unsafe impl Send for Bufs {}
@@ -86,6 +131,8 @@ pub struct VecCore<G: EnvCore> {
     pub n_trunc: Vec<u64>,
     /// 局ごとに、最後に終わった局のターン数（統計用。保存しない）。
     pub last_turns: Vec<u32>,
+    /// 局ごとの種の番号（既定は局の番号。同じ値の局は同じ種の系列で始まる。保存しない）。
+    pub seed_slot: Vec<u64>,
     pub base_seed: u64,
     pub cfg: G::Cfg,
     pool: rayon::ThreadPool,
@@ -97,6 +144,14 @@ struct Row<'a> {
     obs: &'a mut [u8],
     cobs: &'a mut [u8],
     mask: &'a mut [u8],
+}
+
+#[inline]
+unsafe fn write_tag<G: EnvCore>(e: &G, b: &Bufs, i: usize) {
+    let (d, f) = e.tag();
+    *b.deck_id.add(2 * i) = d[0];
+    *b.deck_id.add(2 * i + 1) = d[1];
+    *b.first.add(i) = f;
 }
 
 impl<G: EnvCore> VecCore<G> {
@@ -115,6 +170,7 @@ impl<G: EnvCore> VecCore<G> {
             cur_len: vec![0; n_envs],
             n_trunc: vec![0; n_envs],
             last_turns: vec![0; n_envs],
+            seed_slot: (0..n_envs as u64).collect(),
             base_seed,
             cfg,
             pool,
@@ -146,6 +202,7 @@ impl<G: EnvCore> VecCore<G> {
         let epc = &mut self.ep_count;
         let cl = &mut self.cur_len;
         let cfg = &self.cfg;
+        let slots = &self.seed_slot;
         self.pool.install(|| {
             envs.par_chunks_mut(chunk)
                 .zip(epc.par_chunks_mut(chunk))
@@ -156,7 +213,9 @@ impl<G: EnvCore> VecCore<G> {
                         let i = c * chunk + k;
                         eps[k] = 0;
                         lens[k] = 0;
-                        es[k].reset(cfg, episode_seed(base, i as u64, 0));
+                        let sl = slots[i];
+                        es[k].reset_at(cfg, episode_seed(base, sl, 0), i, sl, 0);
+                        write_tag(&es[k], &b, i);
                         let r = Self::row(&b, i);
                         es[k].write_obs(r.obs, r.cobs, r.mask);
                         *b.seat.add(i) = es[k].to_act();
@@ -181,6 +240,7 @@ impl<G: EnvCore> VecCore<G> {
                     let r = Self::row(&b, i);
                     e.write_obs(r.obs, r.cobs, r.mask);
                     *b.seat.add(i) = e.to_act();
+                    write_tag(e, &b, i);
                 }
             });
         });
@@ -188,10 +248,12 @@ impl<G: EnvCore> VecCore<G> {
 
     #[inline]
     #[allow(clippy::too_many_arguments)]
-    unsafe fn step_one(e: &mut G, cfg: &G::Cfg, i: usize, a: usize, base: u64, st: (&mut u64, &mut i32, &mut u64, &mut u32), b: &Bufs) {
+    unsafe fn step_one(e: &mut G, cfg: &G::Cfg, i: usize, a: usize, base: u64, slot: u64, st: (&mut u64, &mut i32, &mut u64, &mut u32), b: &Bufs) {
         let (epc, len, trunc, turns) = st;
         e.step_auto(cfg, a);
         *len += 1;
+        // 終わった局のデッキ・先攻（reset の前に書く）。終わっていなければ今の局のもの
+        write_tag(e, b, i);
         if let Some(w) = e.winner() {
             *trunc += e.truncated() as u64;
             *turns = e.turns();
@@ -204,7 +266,7 @@ impl<G: EnvCore> VecCore<G> {
             *b.ep_len.add(i) = *len;
             *epc += 1;
             *len = 0;
-            e.reset(cfg, episode_seed(base, i as u64, *epc));
+            e.reset_at(cfg, episode_seed(base, slot, *epc), i, slot, *epc);
         } else {
             *b.done.add(i) = 0;
             *b.result.add(i) = 0;
@@ -229,6 +291,7 @@ impl<G: EnvCore> VecCore<G> {
         let tr = &mut self.n_trunc;
         let lt = &mut self.last_turns;
         let cfg = &self.cfg;
+        let slots = &self.seed_slot;
         self.pool.install(|| {
             envs.par_chunks_mut(chunk)
                 .zip(epc.par_chunks_mut(chunk))
@@ -243,12 +306,13 @@ impl<G: EnvCore> VecCore<G> {
                         let a = actions[i];
                         if a < 0 || a as usize >= G::N_ACTIONS || *b.mask.add(i * G::N_ACTIONS + a as usize) == 0 {
                             bad += 1;
+                            write_tag(&es[k], &b, i);
                             *b.done.add(i) = 0;
                             *b.result.add(i) = 0;
                             *b.ep_len.add(i) = 0;
                             continue;
                         }
-                        Self::step_one(&mut es[k], cfg, i, a as usize, base, (&mut eps[k], &mut lens[k], &mut trs[k], &mut lts[k]), &b);
+                        Self::step_one(&mut es[k], cfg, i, a as usize, base, slots[i], (&mut eps[k], &mut lens[k], &mut trs[k], &mut lts[k]), &b);
                     }
                     bad
                 })
@@ -289,6 +353,7 @@ impl<G: EnvCore> VecCore<G> {
         let tr = &mut self.n_trunc;
         let lt = &mut self.last_turns;
         let cfg = &self.cfg;
+        let slots = &self.seed_slot;
         self.pool.install(|| {
             envs.par_chunks_mut(chunk)
                 .zip(epc.par_chunks_mut(chunk))
@@ -304,7 +369,7 @@ impl<G: EnvCore> VecCore<G> {
                         for _ in 0..steps {
                             let row = std::slice::from_raw_parts(b.mask.add(i * G::N_ACTIONS), G::N_ACTIONS);
                             let a = pick_uniform(row, &mut rng);
-                            Self::step_one(&mut es[k], cfg, i, a, base, (&mut eps[k], &mut lens[k], &mut trs[k], &mut lts[k]), &b);
+                            Self::step_one(&mut es[k], cfg, i, a, base, slots[i], (&mut eps[k], &mut lens[k], &mut trs[k], &mut lts[k]), &b);
                             finished += *b.done.add(i) as u64;
                         }
                     }
