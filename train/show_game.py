@@ -54,7 +54,7 @@ def _gold(snap_p) -> int:
 def _ally_cards():
     from .decks import CardDB
 
-    db = CardDB.load(engine=False)
+    db = CardDB.load()
     return {k for k, v in db.info.items() if v.get("subtype") == "Ally"}
 
 

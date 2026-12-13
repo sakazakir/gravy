@@ -1,5 +1,6 @@
 """train/decks.py: 読み書き、合法性（Legendary を含む）、入れ替え、近傍、距離、Fabrary のテキスト、エンジンの検査との一致。"""
 import json
+import os
 
 import numpy as np
 import pytest
@@ -58,6 +59,98 @@ def test_engine_check_agrees():
         x = D.swap(BASE, int(rng.integers(1, 4)), cands, rng, DB)
         assert D.validate(x, DB) == []
         g.gravy_validate_deck(D.dumps(x))  # エンジンも受け取る
+
+
+def _mutants(n, seed=0):
+    """合法な入れ替えデッキと、規則を 1 つずつ（ときに 2 つ）破ったデッキを混ぜた n 個。"""
+    rng = np.random.default_rng(seed)
+    R = DB.rules
+    allc = [r["id"] for r in _import_gravy_py().gravy_card_table() if r["id"]]
+    unimpl = [c for c in allc if DB.is_main(c) and c not in DB.implemented]
+    allies = [c for c in DB.main_pool() if DB.is_ally(c)]
+    cands = DB.main_pool()
+
+    def m_copies(x):
+        c = sorted(x["deck"])[int(rng.integers(len(x["deck"])))]
+        x["deck"][c] = R["max_copies"] + 1
+    def m_legend(x):
+        x["deck"]["riches_of_tropal_dhani_yellow"] = 2
+    def m_token(x):
+        x["deck"]["gold"] = 1
+    def m_equip_main(x):
+        x["deck"]["carrion_crown"] = 1
+    def m_slot(x):
+        x["equip"] = x["equip"] + ["carrion_crown" if "carrion_crown" not in x["equip"] else "dead_threads"]
+    def m_few(x):
+        c = sorted(x["deck"])[0]
+        x["deck"][c] -= 1
+    def m_many(x):
+        for c in sorted(x["deck"]):
+            x["deck"][c] = R["max_copies"] + 1
+    def m_unknown(x):
+        x["deck"]["no_such_card_red"] = 1
+    def m_banned(x):
+        x["deck"][R["banned"][int(rng.integers(len(R["banned"])))]] = 1
+    def m_banned_equip(x):
+        x["equip"] = x["equip"] + [R["banned"][0]]
+    def m_unimpl(x):
+        if unimpl:
+            x["deck"][unimpl[int(rng.integers(len(unimpl)))]] = 1
+    def m_hero(x):
+        x["hero"] = "avast_ye_blue"
+    def m_weapon(x):
+        x["weapons"] = ["avast_ye_blue"]
+    def m_six_equip(x):
+        x["equip"] = x["equip"] + ["gold"]
+    def m_allies(x):
+        # Ally を全部同名の上限まで（v1 の 5 種 ×3 = 15 枚は上限 16 以内。上限が下がったら・種類が増えたら破る）
+        for c in allies:
+            x["deck"][c] = DB.max_copies(c)
+    def m_zero(x):
+        x["deck"]["avast_ye_blue_zero"] = 0  # 枚数 0 の項目は無視される（知らないカードでも）
+    muts = [None] * 8 + [m_copies, m_legend, m_token, m_equip_main, m_slot, m_few, m_many, m_unknown, m_banned,
+                         m_banned_equip, m_unimpl, m_hero, m_weapon, m_six_equip, m_allies, m_zero]
+    out = []
+    for i in range(n):
+        x = D.swap(BASE, int(rng.integers(0, 4)), cands, rng, DB)
+        x = json.loads(json.dumps(x))
+        for _ in range(1 + int(rng.random() < 0.2)):
+            f = muts[int(rng.integers(len(muts)))]
+            if f is not None:
+                f(x)
+        out.append(x)
+    return out
+
+
+def test_rules_agree_python_rust_tools():
+    """デッキの合法性: Rust（parse_side、正）・train/decks.py・tools/talishar/decks.py の判定が候補 200 個で一致する。
+    tools は未実装のカードと Ally の枚数の上限を見ない（記録用）ので、その 2 つで Rust が拒否するときだけ tools の合格を許す。"""
+    import sys
+
+    sys.path.insert(0, os.path.join(D.ROOT, "tools", "talishar"))
+    import decks as T  # tools/talishar/decks.py
+
+    g = _import_gravy_py()
+    assert T.rules() == {**DB.rules, "banned": list(DB.rules["banned"])}, "tools がソースから読んだ数とエンジンの数が違う"
+    meta = T.meta()
+    xs = _mutants(200)
+    n_ok = n_bad = 0
+    for x in xs:
+        py_ok = D.validate(x, DB) == []
+        try:
+            g.gravy_validate_deck(json.dumps(x))
+            rs_ok = True
+        except ValueError:
+            rs_ok = False
+        assert py_ok == rs_ok, (x, D.validate(x, DB))
+        n_ok += rs_ok
+        n_bad += not rs_ok
+        R = DB.rules
+        t_ok = T.check_deck(x, sizes=range(R["min_cards"], R["max_cards"] + 1)) == []
+        engine_only = any(c not in DB.implemented for c, k in x["deck"].items() if k > 0 and DB.get(c)) or \
+            T.n_allies(x, meta) > R["max_ally_cards"]
+        assert t_ok == rs_ok or (t_ok and not rs_ok and engine_only), (x, T.check_deck(x, sizes=range(R["min_cards"], R["max_cards"] + 1)))
+    assert n_ok >= 40 and n_bad >= 80, (n_ok, n_bad)
 
 
 def test_swap_neighbors_distance():

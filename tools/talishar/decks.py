@@ -5,17 +5,50 @@
 - 入れ替えデッキ: 基本のリストから k 枚（0〜swap_max の一様）を抜き、プールの他のメインのカードを足す（同名 3 枚まで、
   Legendary は 1 枚）。メインは 60 枚にそろえる（基本が 60 枚を超えるときは無作為に抜く）。装備は部位ごとに候補から一様に選ぶ（部位の重複なし）。
 - runner.php はデッキの合法性を確かめないので、ここで守る（check_deck）。
+- 合法性の規則の正は Rust（`pyenv/src/gravy_adapter.rs` の `parse_side`。VecEnv が使う）。ここはその写しで、数（枚数の上限・
+  同名の上限・Ally の上限）は Rust のソースの定数を読む（`rules()`。pyenv をビルドしなくても動くように、ビルドした
+  モジュールではなくソースから）。禁止カードは data/banned_cc.txt。**違いは 2 つ**: Talishar で記録するための道具なので、
+  エンジンの今の容量による制約は見ない — (1) エンジンが未実装のカード（プールにはある）も許す（カードを実装する前に記録を取るため）、
+  (2) Ally のカードの枚数の上限（エンジンの MAX_ALLY。CC の規則ではない）を見ない（人間のミラーのリストは Ally が 12〜21 枚で、
+  MAX_ALLY 16 を超えるものが多い。記録・入れ替えの再現性を変えないため）。
+  食い違わないことは train/tests/test_decks.py が確かめる。
 """
 import collections
+import functools
 import glob
 import json
 import os
+import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SLOTS = ["Head", "Chest", "Arms", "Legs", "Off-Hand"]
 MAIN_SIZE = 60
-ENGINE_MAX_DECK = 80   # engine/src/game.rs MAX_DECK
+
+
+def _rust_const(path, name):
+    m = re.search(rf"pub const {name}: usize = (\d+);", open(os.path.join(ROOT, path)).read())
+    if not m:
+        raise RuntimeError(f"{path} に定数 {name} が見つからない")
+    return int(m.group(1))
+
+
+@functools.lru_cache(maxsize=1)
+def rules():
+    """デッキの規則の数（Rust のソースから）と禁止カード。キーは gravy_py.gravy_deck_rules() と同じ。"""
+    ga = "pyenv/src/gravy_adapter.rs"
+    banned = []
+    for l in open(os.path.join(ROOT, "data", "banned_cc.txt")):
+        l = l.split("#", 1)[0].strip()
+        if l:
+            banned.append(l)
+    return {"min_cards": _rust_const(ga, "CC_MIN_CARDS"), "max_cards": _rust_const("engine/src/game.rs", "MAX_DECK"),
+            "max_copies": _rust_const(ga, "MAX_COPIES"), "max_legendary_copies": _rust_const(ga, "MAX_LEGENDARY_COPIES"),
+            "max_equip": _rust_const(ga, "MAX_EQUIP"), "max_ally_cards": _rust_const("engine/src/game.rs", "MAX_ALLY"),
+            "banned": banned}
+
+
+ENGINE_MAX_DECK = rules()["max_cards"]   # engine/src/game.rs MAX_DECK（record.py が読む）
 
 
 def read_pool(name):
@@ -62,7 +95,17 @@ def equip_by_slot(which="all"):
 
 
 def limit(cid, m):
-    return 1 if m[cid]["legendary"] else 3
+    R = rules()
+    return R["max_legendary_copies"] if m[cid]["legendary"] else R["max_copies"]
+
+
+def is_ally(cid, m):
+    return cid in m and m[cid].get("subtype") == "Ally"
+
+
+def n_allies(d, m):
+    """デッキのメインの Ally のカードの枚数（VecEnv の上限 rules()["max_ally_cards"] と比べる用。check_deck は見ない）。"""
+    return sum(k for c, k in d["deck"].items() if k > 0 and is_ally(c, m))
 
 
 def deck_paths(specs):
@@ -83,14 +126,27 @@ def load(path):
 
 
 def check_deck(d, sizes=(MAIN_SIZE,), pool=None):
-    """デッキの合法性（Gravy の CC）。問題の文字列の列を返す（空なら合法）。"""
+    """デッキの合法性（Gravy の CC）。問題の文字列の列を返す（空なら合法）。規則は Rust の parse_side と同じ
+    （ただし未実装のカードと Ally の枚数の上限は見ない。モジュールの説明）。sizes はメインの枚数として許す値（既定 60 枚ちょうど）。"""
     m = meta()
-    pool = set(pool or pool_ids("all"))
+    R = rules()
+    banned = set(R["banned"])
+    pool = set(pool or pool_ids("all")) - banned
     bad = []
+    h = d.get("hero")
+    if h in banned or h not in pool or h not in m or m[h]["type"] != "C":
+        bad.append(f"not a hero in pool: {h}")
+    if d.get("weapons"):
+        bad.append(f"weapons are not supported: {d['weapons']}")
     n = sum(d["deck"].values())
-    if n not in sizes:
+    if n not in sizes or n > R["max_cards"] or n < R["min_cards"]:
         bad.append(f"main size {n}")
     for c, k in d["deck"].items():
+        if k <= 0:
+            continue
+        if c in banned:
+            bad.append(f"banned in CC: {c}")
+            continue
         if c not in pool or c not in m:
             bad.append(f"not in pool: {c}")
             continue
@@ -98,15 +154,17 @@ def check_deck(d, sizes=(MAIN_SIZE,), pool=None):
             bad.append(f"not a main-deck card: {c}")
         if k > limit(c, m):
             bad.append(f"too many {c}: {k}")
+    if len(d["equip"]) > R["max_equip"]:
+        bad.append(f"too many equipment: {len(d['equip'])}")
     slots = collections.Counter()
     for e in d["equip"]:
-        if e not in pool or e not in m or m[e]["type"] != "E":
+        if e in banned or e not in pool or e not in m or m[e]["type"] != "E":
             bad.append(f"not an equipment in pool: {e}")
             continue
         slots[m[e]["subtype"]] += 1
-    for s, k in slots.items():
+    for s_, k in slots.items():
         if k > 1:
-            bad.append(f"two equipment in slot {s}")
+            bad.append(f"two equipment in slot {s_}")
     return bad
 
 

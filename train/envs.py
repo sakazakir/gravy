@@ -79,24 +79,24 @@ def dims(kind: str):
 
 
 def action_table(kind: str):
-    """行動番号ごとの (種類, ゾーン, カード ID or −1) の int32 の表 (N_ACTIONS, 3)。方策の共有の頭（--head shared）が使う。
-    gravy はエンジン側の表（いまは pyenv の仮の gravy_action_table。担当 A1 の action_table() が入ったらそれ）。
+    """行動番号ごとの (種類, ゾーン, カード ID, その他の引数) の int32 の表 (N_ACTIONS, 4)。方策の共有の頭（--head shared）が使う
+    （頭が見るのは最初の 3 列）。gravy はエンジンの `types::action_table()` そのもの（`gravy_py.action_table()`）。
+    カードに結び付かない行動のカード ID・A_CHOOSE 以外のゾーン・引数の無い行動のその他は −1。
     おもちゃは 攻撃 t（種類 1、札 t+1）・防御 u（種類 2、札 u+1）・パス（種類 0）で作る（toy_big の増えた行動は種類 99）。"""
     import numpy as np
 
     g = _import_gravy_py()
     if kind == "gravy":
-        fn = getattr(g, "action_table", None) or g.gravy_action_table
-        t = np.asarray(fn(), dtype=np.int32)
+        t = np.asarray(g.action_table(), dtype=np.int32)
     else:
         n = env_class(kind).N_ACTIONS
         k = 6  # pyenv/src/toy.rs の K
-        t = np.full((n, 3), -1, np.int32)
+        t = np.full((n, 4), -1, np.int32)
         t[:, 0] = 99
         for i in range(k):
-            t[i] = (1, -1, i + 1)
-            t[k + i] = (2, -1, i + 1)
-        t[2 * k] = (0, -1, -1)
-    if t.shape != (dims(kind)[2], 3):
-        raise ValueError(f"action_table の形 {t.shape} が N_ACTIONS と合わない")
+            t[i] = (1, -1, i + 1, -1)
+            t[k + i] = (2, -1, i + 1, -1)
+        t[2 * k] = (0, -1, -1, -1)
+    if t.shape != (dims(kind)[2], 4):
+        raise ValueError(f"action_table の形 {t.shape} が (N_ACTIONS, 4) と合わない")
     return t

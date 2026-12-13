@@ -11,9 +11,10 @@
 //!   設定（デッキ）は状態に入れない（再開するときは同じ設定で VecEnv を作る）。
 
 use crate::core::{splitmix64, DeckCfg, EnvCore};
-use gravy_engine::game::{ci, phase_name, Game, Player};
+use gravy_engine::cards_gen::card_by_id;
+use gravy_engine::game::{ci, phase_name, Game, Player, MAX_ALLY, MAX_DECK};
 use gravy_engine::obs;
-use gravy_engine::types::{Action, ActionList, Rng, N_ACTIONS as ENGINE_N_ACTIONS, TY_EQUIP, TY_HERO, TY_TOKEN};
+use gravy_engine::types::{Action, ActionList, Rng, N_ACTIONS as ENGINE_N_ACTIONS, SUB_ALLY, TY_EQUIP, TY_HERO, TY_TOKEN};
 use gravy_engine::{Config, SideConfig};
 
 const _: () = assert!(!std::mem::needs_drop::<Game>(), "Game は POD であること");
@@ -26,26 +27,61 @@ pub const DEFAULT_MAX_DECISIONS: u32 = 2000;
 pub const CC_MIN_CARDS: usize = 60;
 /// 同じカード（名前と色が同じ = 同じカード ID）の上限。
 pub const MAX_COPIES: usize = 3;
+/// Legendary のカードの上限（1 枚）。
+pub const MAX_LEGENDARY_COPIES: usize = 1;
+/// 装備の数の上限（頭・胴・腕・脚・オフハンドを 1 つずつ）。
+pub const MAX_EQUIP: usize = 5;
+/// CC の禁止カード（data/banned_cc.txt。1 行 1 枚、`#` から行末は注釈）。今のプールには無いので、カード表に無いカードとして
+/// 先に拒否されるはずだが、表に紛れ込んでも通さないよう、ここでも名指しで拒否する。
+pub const BANNED_CC_TXT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/banned_cc.txt"));
+
+/// 禁止カードの ID（Talishar のカード ID）の列。
+pub fn banned_cc() -> Vec<&'static str> {
+    BANNED_CC_TXT.lines().map(|l| l.split('#').next().unwrap_or("").trim()).filter(|l| !l.is_empty()).collect()
+}
+
+/// 文字列 ID → カード ID（VecEnv 用）。表に無いカード・禁止カード・未実装のカードは拒否する。
+/// 開発用スイッチ（`GRAVY_ALLOW_UNIMPL`、`config::ALLOW_UNIMPLEMENTED`）は見ない: VecEnv では必ず拒否する。
+fn vec_card(s: &str) -> Result<u8, String> {
+    if banned_cc().contains(&s) {
+        return Err(format!("CC の禁止カード {s}"));
+    }
+    let id = card_by_id(s).ok_or_else(|| format!("カード表に無いカード {s}"))?;
+    if !ci(id).implemented {
+        return Err(format!("エンジンが未実装のカード {s}"));
+    }
+    Ok(id)
+}
 
 /// デッキ JSON の本文を、切り混ぜる前の席の設定（手札は空、デッキはカード ID の昇順）にし、合法性を確かめる。
-/// 確かめること: 知らないカード（エンジンの Config のエラー）、ヒーローの種類、装備の種類・部位の重複・5 つまで、
-/// メインに装備・ヒーロー・トークンを入れない、メインの枚数が min_cards 以上かつエンジンの上限以下、同じカード 3 枚まで。
-/// Legendary（1 枚まで）はエンジンのカード表に印が無いので train/decks.py が data/cards.json で確かめる。
+/// **デッキの合法性の規則の正**（Python の train/decks.py の validate は入れ替え候補を作るための同じ規則の写しで、
+/// train/tests/test_decks.py が候補 200 個で食い違わないことを確かめる。tools/talishar/decks.py は Talishar で記録するための写しで、
+/// 未実装のカードを許す点だけが違う）。
+/// 確かめること: 表に無いカード・禁止カード・未実装のカード、ヒーローの種類、武器を持たない（Gravy は武器なし）、
+/// 装備の種類・部位の重複・MAX_EQUIP まで、メインに装備・ヒーロー・トークンを入れない、メインの枚数が min_cards 以上かつ
+/// エンジンの上限（MAX_DECK）以下、同じカード MAX_COPIES 枚まで（Legendary は 1 枚）、Ally のカードがエンジンの上限（MAX_ALLY）以下。
 pub fn parse_side(txt: &str, min_cards: usize) -> Result<SideConfig, String> {
-    // from_deck_json は切り混ぜて 4 枚を手札にするので、手札とデッキを合わせた並びに戻す（順は reset で切り混ぜる）
-    let c = Config::from_deck_json(txt, 0)?;
-    let s = &c.p[0];
-    let mut all = s.hand.clone();
-    all.extend_from_slice(&s.deck);
-    all.sort_unstable();
-    if ci(s.hero).ty != TY_HERO {
-        return Err(format!("ヒーローでないカード {}", ci(s.hero).id));
+    let v: serde_json::Value = serde_json::from_str(txt).map_err(|e| format!("JSON: {e}"))?;
+    let hero = vec_card(v["hero"].as_str().ok_or("hero が無い")?)?;
+    if ci(hero).ty != TY_HERO {
+        return Err(format!("ヒーローでないカード {}", ci(hero).id));
     }
-    if s.equip.len() > 5 {
-        return Err(format!("装備が {} 個（5 つまで）", s.equip.len()));
+    if v["weapons"].as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+        return Err("武器はエンジンが扱わない（weapons は空にする）".into());
+    }
+    let mut equip = Vec::new();
+    if let Some(a) = v["equip"].as_array() {
+        for x in a {
+            equip.push(vec_card(x.as_str().ok_or("装備のカード ID は文字列")?)?);
+        }
+    } else if !v["equip"].is_null() {
+        return Err("equip は配列".into());
+    }
+    if equip.len() > MAX_EQUIP {
+        return Err(format!("装備が {} 個（{} つまで）", equip.len(), MAX_EQUIP));
     }
     let mut subs = Vec::new();
-    for &e in &s.equip {
+    for &e in &equip {
         let c = ci(e);
         if c.ty != TY_EQUIP {
             return Err(format!("装備でないカード {} が装備の欄にある", c.id));
@@ -55,29 +91,44 @@ pub fn parse_side(txt: &str, min_cards: usize) -> Result<SideConfig, String> {
         }
         subs.push(c.sub);
     }
-    if all.len() < min_cards {
-        return Err(format!("メインが {} 枚（{} 枚以上）", all.len(), min_cards));
+    let m = v["deck"].as_object().ok_or("deck（カード ID → 枚数）が無い")?;
+    // 枚数の合計を先に見る（上限を超えるデッキは、カードの中身を見る前に上限の理由で拒否する）
+    let mut total = 0u64;
+    for (name, n) in m {
+        total += n.as_u64().ok_or_else(|| format!("{name} の枚数が 0 以上の整数でない"))?;
     }
-    if all.len() > gravy_engine::game::MAX_DECK {
-        return Err(format!("メインが {} 枚（エンジンの上限 {}）", all.len(), gravy_engine::game::MAX_DECK));
+    if total > MAX_DECK as u64 {
+        return Err(format!("メインが {total} 枚（エンジンの上限 {MAX_DECK}）"));
     }
-    let mut i = 0;
-    while i < all.len() {
-        let x = all[i];
-        let mut j = i;
-        while j < all.len() && all[j] == x {
-            j += 1;
+    if (total as usize) < min_cards {
+        return Err(format!("メインが {total} 枚（{min_cards} 枚以上）"));
+    }
+    let mut all = Vec::new();
+    let mut allies = 0usize;
+    for (name, n) in m {
+        let n = n.as_u64().ok_or_else(|| format!("{name} の枚数が 0 以上の整数でない"))? as usize;
+        if n == 0 {
+            continue;
         }
-        let c = ci(x);
+        let id = vec_card(name)?;
+        let c = ci(id);
         if c.ty == TY_HERO || c.ty == TY_EQUIP || c.ty == TY_TOKEN {
             return Err(format!("メインに入れられないカード {}", c.id));
         }
-        if j - i > MAX_COPIES {
-            return Err(format!("{} が {} 枚（{} 枚まで）", c.id, j - i, MAX_COPIES));
+        let lim = if c.legendary { MAX_LEGENDARY_COPIES } else { MAX_COPIES };
+        if n > lim {
+            return Err(format!("{} が {} 枚（{} 枚まで{}）", c.id, n, lim, if c.legendary { "、Legendary" } else { "" }));
         }
-        i = j;
+        if c.sub == SUB_ALLY {
+            allies += n;
+        }
+        all.extend(std::iter::repeat(id).take(n));
     }
-    Ok(SideConfig { hero: s.hero, equip: s.equip.clone(), deck: all, hand: vec![], life: None, ..Default::default() })
+    if allies > MAX_ALLY {
+        return Err(format!("Ally のカードが {} 枚（エンジンの上限 {}）", allies, MAX_ALLY));
+    }
+    all.sort_unstable();
+    Ok(SideConfig { hero, equip, deck: all, hand: vec![], life: None, ..Default::default() })
 }
 
 /// 席ごとのデッキの集合。デッキは開始時の `Player`（POD）にしておき、reset ではそれを写して切り混ぜるだけにする。
@@ -370,7 +421,7 @@ impl EnvCore for GravyEnv {
             A_EQUIP => self.g.p[me].chr.get(arg).map(|e| e.card).unwrap_or(0),
             A_ALLY => self.g.p[me].allies.get(arg).map(|x| x.card).unwrap_or(0),
             A_ARS_PLAY => self.g.p[me].arsenal & 0x7f,
-            A_CHOOSE => (arg & 31) as u8,
+            A_CHOOSE => a.card(),
             A_TARGET => {
                 if arg == 0 {
                     self.g.p[1 - me].chr[0].card

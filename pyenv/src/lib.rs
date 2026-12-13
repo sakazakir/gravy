@@ -346,65 +346,139 @@ mod py {
         gravy_engine::obs::critic_layout()
     }
 
-    /// 行動番号 → 種類の名前と引数（人が読む用）。
+    /// A_CHOOSE のゾーンの名前（docs/TALISHAR_PROTOCOL.md §4 の zone と同じ綴り。engine の snapshot.rs の zone_name は非公開なので写し。
+    /// 公開されたらそれを使う）。
+    fn zone_name(z: u8) -> &'static str {
+        use gravy_engine::types::*;
+        match z {
+            Z_MYHAND => "myhand",
+            Z_MYDECK => "mydeck",
+            Z_MYGRAVE => "mygrave",
+            Z_THEIRGRAVE => "theirgrave",
+            Z_MYITEMS => "myitems",
+            Z_THEIRITEMS => "theiritems",
+            Z_MYALLY => "myally",
+            Z_THEIRALLY => "theirally",
+            Z_THEIRHERO => "theirchar",
+            Z_EFFECT => "effect",
+            _ => "zone?",
+        }
+    }
+
+    /// カード ID → Talishar のカード ID（表に無い ID は `#番号`）。
+    fn card_name(c: u8) -> String {
+        match gravy_engine::cards_gen::CARDS.get(c as usize) {
+            Some(x) if c != 0 => x.id.to_string(),
+            _ => format!("#{c}"),
+        }
+    }
+
+    /// 行動番号 → 人が読む名前。`種類:引数`。種類はエンジンの kind_name()（play_stats.py・show_game.py が使う）。
+    /// 引数は、カードの行動（hand・item・grave・to_arsenal・pitch_to_deck）はカード名、`choose` は `ゾーン名:カード名`、
+    /// 他（スロット・対象・ボタン・並び・効果 ID）は番号。数としての引数は `action_table()` の列から取る（名前を解析しない）。
     #[pyfunction]
     fn gravy_action_name(i: usize) -> String {
         use gravy_engine::types::*;
         let a = Action::from_index(i);
-        let kind = match a.kind() {
-            A_PASS => "pass",
-            A_HAND => "hand",
-            A_EQUIP => "equip",
-            A_ITEM => "item",
-            A_ALLY => "ally",
-            A_GRAVE => "grave",
-            A_ARS_PLAY => "arsenal_play",
-            A_TO_ARS => "to_arsenal",
-            A_PDECK => "pitch_to_deck",
-            A_YES => "yes",
-            A_NO => "no",
-            A_CHOOSE => "choose",
-            A_TARGET => "target",
-            A_BUTTON => "button",
-            A_ORDER => "order",
-            A_EFFECT => "effect",
-            _ => "?",
-        };
-        format!("{kind}:{}", a.arg())
+        let k = a.kind();
+        let kind = kind_name(k);
+        match k {
+            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => format!("{kind}:{}", card_name(a.arg() as u8)),
+            A_CHOOSE => format!("{kind}:{}:{}", zone_name(a.zone()), card_name(a.card())),
+            _ => format!("{kind}:{}", a.arg()),
+        }
     }
 
-    /// デッキ JSON の本文を確かめ、問題があれば ValueError（集合に入れるときと同じ検査。Legendary は train/decks.py）。
+    /// エンジンの行動番号の表 `types::action_table()` そのもの: int32 の (N_ACTIONS, 4) =
+    /// (種類 A_*, ゾーン Z_* か −1, カード ID か −1, その他の引数（スロット・対象・ボタン・並び・効果 ID）か −1)。
+    #[pyfunction]
+    fn action_table<'py>(py: Python<'py>) -> Bound<'py, PyArray2<i32>> {
+        let v: Vec<Vec<i32>> = gravy_engine::types::action_table()
+            .into_iter()
+            .map(|(k, z, c, o)| vec![k as i32, z as i32, c as i32, o as i32])
+            .collect();
+        PyArray2::from_vec2(py, &v).expect("表の形")
+    }
+
+    /// エンジンのカード表（添字 = カード ID。添字 0 は「なし」で id は空文字列）。各行は dict:
+    /// id・name・type（Talishar の綴り C/E/T/A/AA/DR/B/R）・ty（エンジンの TY_*）・subtype（Head/Chest/Arms/Legs/Off-Hand/Item/Ally/Aura/Gem/Block か空）・
+    /// sub（SUB_*）・color（1 赤 2 黄 3 青 0 なし）・class（CL_* のビット）・pitch・cost・power・block・legendary・implemented。
+    /// デッキの合法性（train/decks.py）はこれを使い、data/cards.json を直接読まない。
+    #[pyfunction]
+    fn gravy_card_table<'py>(py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        use gravy_engine::types::*;
+        let mut out = Vec::new();
+        for (i, c) in gravy_engine::cards_gen::CARDS.iter().enumerate() {
+            let d = PyDict::new(py);
+            let ty = match c.ty {
+                TY_HERO => "C",
+                TY_EQUIP => "E",
+                TY_TOKEN => "T",
+                TY_ACTION => "A",
+                TY_ATTACK => "AA",
+                TY_DR => "DR",
+                TY_BLOCK => "B",
+                TY_RESOURCE => "R",
+                _ => "",
+            };
+            let sub = match c.sub {
+                SUB_HEAD => "Head",
+                SUB_OFFHAND => "Off-Hand",
+                SUB_CHEST => "Chest",
+                SUB_ARMS => "Arms",
+                SUB_LEGS => "Legs",
+                SUB_ITEM => "Item",
+                SUB_ALLY => "Ally",
+                SUB_AURA => "Aura",
+                SUB_GEM => "Gem",
+                _ => "",
+            };
+            d.set_item("index", i)?;
+            d.set_item("id", if i == 0 { "" } else { c.id })?;
+            d.set_item("name", c.name)?;
+            d.set_item("type", ty)?;
+            d.set_item("ty", c.ty)?;
+            d.set_item("subtype", sub)?;
+            d.set_item("sub", c.sub)?;
+            d.set_item("color", c.color)?;
+            d.set_item("class", c.class)?;
+            d.set_item("pitch", c.pitch)?;
+            d.set_item("cost", c.cost)?;
+            d.set_item("power", c.power)?;
+            d.set_item("block", c.block)?;
+            d.set_item("legendary", c.legendary)?;
+            d.set_item("implemented", c.implemented && i != 0)?;
+            out.push(d);
+        }
+        Ok(out)
+    }
+
+    /// デッキの合法性の規則の定数（正は pyenv/src/gravy_adapter.rs の parse_side とエンジンの上限）。Python に数を書かないため。
+    #[pyfunction]
+    fn gravy_deck_rules<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        use crate::gravy_adapter as ga;
+        let d = PyDict::new(py);
+        d.set_item("min_cards", ga::CC_MIN_CARDS)?;
+        d.set_item("max_cards", gravy_engine::game::MAX_DECK)?;
+        d.set_item("max_copies", ga::MAX_COPIES)?;
+        d.set_item("max_legendary_copies", ga::MAX_LEGENDARY_COPIES)?;
+        d.set_item("max_equip", ga::MAX_EQUIP)?;
+        d.set_item("max_ally_cards", gravy_engine::game::MAX_ALLY)?;
+        d.set_item("banned", ga::banned_cc())?;
+        Ok(d)
+    }
+
+    /// デッキ JSON の本文を確かめ、問題があれば ValueError（集合に入れるときと同じ検査。規則は gravy_adapter.rs の parse_side）。
     #[pyfunction]
     #[pyo3(signature = (text, min_cards = 60))]
     fn gravy_validate_deck(text: &str, min_cards: usize) -> PyResult<()> {
         crate::gravy_adapter::parse_side(text, min_cards).map(|_| ()).map_err(PyValueError::new_err)
     }
 
-    /// エンジンのカード ID → Talishar のカード ID（文字列）。添字 0 は空文字列（なし）。
+    /// エンジンのカード ID → Talishar のカード ID（文字列）。添字 0 は空文字列（なし）。未実装のカードも含む（印は gravy_card_table）。
     #[pyfunction]
     fn gravy_card_ids() -> Vec<String> {
         gravy_engine::cards_gen::CARDS.iter().map(|c| c.id.to_string()).collect()
-    }
-
-    /// 行動番号ごとの (種類, ゾーン, カード ID) の int32 の表 (N_ACTIONS, 3)。カードに結び付かない行動はカード ID −1、
-    /// ゾーンは A_CHOOSE（Z_*）だけで、他は −1。種類はエンジンの A_*。A_ORDER の引数は並びの番号なのでカードに結び付けない。
-    /// 仮の実装（担当 A1 がエンジンに action_table() を足したら、それに置き換える）。
-    #[pyfunction]
-    fn gravy_action_table<'py>(py: Python<'py>) -> Bound<'py, PyArray2<i32>> {
-        use gravy_engine::types::*;
-        let n = N_ACTIONS;
-        let mut v = Vec::with_capacity(n);
-        for i in 0..n {
-            let a = Action::from_index(i);
-            let arg = a.arg() as i32;
-            let (zone, card) = match a.kind() {
-                A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => (-1, arg),
-                A_CHOOSE => (arg >> 5, arg & 31),
-                _ => (-1, -1),
-            };
-            v.push(vec![a.kind() as i32, zone, card]);
-        }
-        PyArray2::from_vec2(py, &v).expect("表の形")
     }
 
     /// フェイズの番号 → 名前（観測の phase の one-hot の並び。engine の phase_name）。
@@ -423,9 +497,12 @@ mod py {
         m.add_function(wrap_pyfunction!(gravy_action_name, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_validate_deck, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_card_ids, m)?)?;
-        m.add_function(wrap_pyfunction!(gravy_action_table, m)?)?;
+        m.add_function(wrap_pyfunction!(action_table, m)?)?;
+        m.add_function(wrap_pyfunction!(gravy_card_table, m)?)?;
+        m.add_function(wrap_pyfunction!(gravy_deck_rules, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_phase_names, m)?)?;
         m.add("GRAVY_OBS_VERSION", gravy_engine::obs::OBS_VERSION)?;
+        m.add("GRAVY_MAX_CARD_ID", gravy_engine::types::MAX_CARD_ID)?;
         m.add("ENV_CLASSES", vec!["toy", "toy_big", "gravy"])?;
         Ok(())
     }
