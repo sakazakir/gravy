@@ -166,3 +166,22 @@ fn sawbones_prevention_choice_repeats() {
     assert!(!g.has_effect(E_SAWBONES, 1));
     assert_eq!(g.p[1].life, life - 1);
 }
+
+/// Fearless Confrontation を能力（ABILITY の層）で出すと、優先権は出した人に残る。CountPlayedLayers は優先権のステップと
+/// TRIGGER 以外（ABILITY を含む）を数え（Classes/Stack.php:111-119）、ABILITY はキーワードの層なので解決しても
+/// CS_LayerResolved を立てない（CardLogic.php:613-623）。trace g1066 #127、g1048 #215。
+#[test]
+fn fearless_ability_layer_priority_stays() {
+    let mut g = setup(&[BACK_ALLEY_BREAKLINE_BLUE, TIP_THE_BARKEEP_BLUE], &[FEARLESS_CONFRONTATION_BLUE, TIP_THE_BARKEEP_BLUE], &[], &[]);
+    act(&mut g, hand(BACK_ALLEY_BREAKLINE_BLUE));
+    pay(&mut g);
+    pass_until(&mut g, PH_B, 1);
+    act(&mut g, PASS);
+    pass_until(&mut g, PH_D, 1);
+    act(&mut g, hand(FEARLESS_CONFRONTATION_BLUE));
+    if g.phase == PH_BUTTON {
+        act(&mut g, Action::new(A_BUTTON, BTN_INSTANT));
+    }
+    assert!(g.layers().iter().any(|l| l.kind == LK_ABILITY));
+    assert_eq!((g.phase, g.current), (PH_INSTANT, 1));
+}

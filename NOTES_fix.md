@@ -14,6 +14,8 @@
 4. Sawbones の防止の選択（CHOOSEMULTIZONE、CURRENTTURNEFFECTS-i）と繰り返し（ダメージが残る間、効果を 1 つずつ使う）。
    DEALDAMAGE を FINALIZEDAMAGE と PROCESSDAMAGEPREVENTION に分けた。行動 A_EFFECT（index 496..528、N_ACTIONS 496→528）を追加。→ 59 局 / 42,694 手。
 
+5. ABILITY の層: 解決で CS_LayerResolved を立てない／CountPlayedLayers に ABILITY・CLOSESTEP を数える（優先権の相手）。→ 61 局 / 43,868 手。
+
 ## 残っているずれ（最新の replay の止まった所）
 （下に更新）
 

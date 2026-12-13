@@ -134,7 +134,9 @@ impl Game {
     }
 
     fn count_played_layers(&self) -> usize {
-        self.layers().iter().filter(|l| l.kind == LK_CARD || l.kind == LK_PRETRIGGER).count()
+        // Stack::CountPlayedLayers（Classes/Stack.php:111-119）: 優先権のステップ（isPriorityStep、Search.php:324-336）と
+        // TRIGGER 以外を数える。ABILITY・CLOSESTEP・PRETRIGGER も数える（trace g1066 #127）。
+        self.layers().iter().filter(|l| matches!(l.kind, LK_CARD | LK_PRETRIGGER | LK_ABILITY | LK_CLOSESTEP)).count()
     }
 
     /// ContinueDecisionQueue
@@ -616,7 +618,8 @@ impl Game {
                 self.process_dq();
             }
             LK_ABILITY => {
-                self.layer_resolved = true;
+                // "ABILITY" はキーワードの層なので CS_LayerResolved を立てない（CardLogic.php:613-623 は
+                // キーワード以外の層だけ）。次の優先権は今の答える人から（trace g1048 #215）。
                 cards::process_ability(self, l);
                 self.process_dq();
             }
