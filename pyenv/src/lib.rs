@@ -3,13 +3,14 @@
 //! Python から見えるクラス（どれも同じメソッドを持つ。違いはゲームの種類だけ）:
 //! - `ToyVecEnv`     : おもちゃのゲーム（観測 14、critic 追加 6、行動 13）
 //! - `ToyBigVecEnv`  : 同じゲームを本物の大きさ（観測 600、行動 400）に広げた版（配管の計測用）
-//! - （本物のエンジンが来たら `GravyVecEnv` を `gravy_adapter.rs` の手順で足す）
+//! - `GravyVecEnv`   : 本物のエンジン（engine/。観測は engine/src/obs.rs、行動は Action::index()）。
+//!   追加の引数 `decks`（デッキ JSON のパス 1 つか 2 つ）、`max_decisions`（判断の数の上限。超えたら引き分けで打ち切り）
 //!
 //! 使い方は `pyenv/README.md`。
 
 pub mod core;
 pub mod toy;
-// pub mod gravy_adapter; // 本物のエンジン（engine/）が出来たら有効にする。手順はファイルの冒頭。
+pub mod gravy_adapter;
 
 #[cfg(feature = "python")]
 mod py {
@@ -18,7 +19,47 @@ mod py {
     use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyUntypedArrayMethods};
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
-    use pyo3::types::PyBytes;
+    use pyo3::types::{PyBytes, PyDict};
+
+    /// クラスごとの開始の設定を Python のキーワード引数から作る。
+    pub trait FromKw: Sized {
+        fn from_kw(kw: Option<&Bound<'_, PyDict>>) -> PyResult<Self>;
+    }
+
+    impl FromKw for () {
+        fn from_kw(kw: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+            if let Some(k) = kw {
+                if !k.is_empty() {
+                    return Err(PyValueError::new_err(format!("このクラスは追加の引数を取らない: {k}")));
+                }
+            }
+            Ok(())
+        }
+    }
+
+    impl FromKw for crate::gravy_adapter::GravyCfg {
+        fn from_kw(kw: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+            use crate::gravy_adapter::*;
+            let mut decks: Vec<String> = vec![DEFAULT_DECK.to_string()];
+            let mut maxd = DEFAULT_MAX_DECISIONS;
+            if let Some(k) = kw {
+                for (key, v) in k.iter() {
+                    let key: String = key.extract()?;
+                    match key.as_str() {
+                        "decks" => {
+                            if v.is_none() {
+                                continue;
+                            }
+                            decks = if let Ok(s) = v.extract::<String>() { vec![s] } else { v.extract::<Vec<String>>()? };
+                        }
+                        "max_decisions" => maxd = v.extract()?,
+                        _ => return Err(PyValueError::new_err(format!("知らない引数 {key}（decks, max_decisions）"))),
+                    }
+                }
+            }
+            GravyCfg::from_paths(&decks, maxd).map_err(PyValueError::new_err)
+        }
+    }
 
     macro_rules! define_vecenv {
         ($cls:ident, $pyname:literal, $game:ty) => {
@@ -61,16 +102,17 @@ mod py {
                 #[classattr]
                 const N_ACTIONS: usize = <$game as EnvCore>::N_ACTIONS;
 
-                /// VecEnv(n_envs, n_threads, seed)。作った時点で全局を始め、観測を書く。
+                /// VecEnv(n_envs, n_threads, seed, **設定)。作った時点で全局を始め、観測を書く。
                 #[new]
-                #[pyo3(signature = (n_envs, n_threads = 1, seed = 0))]
-                fn new(py: Python<'_>, n_envs: usize, n_threads: usize, seed: u64) -> PyResult<Self> {
+                #[pyo3(signature = (n_envs, n_threads = 1, seed = 0, **kw))]
+                fn new(py: Python<'_>, n_envs: usize, n_threads: usize, seed: u64, kw: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
                     if n_envs == 0 || n_threads == 0 {
                         return Err(PyValueError::new_err("n_envs と n_threads は 1 以上"));
                     }
+                    let cfg = <<$game as EnvCore>::Cfg as FromKw>::from_kw(kw)?;
                     let g = <$game as EnvCore>::OBS_DIM;
                     let s = Self {
-                        core: VecCore::new(n_envs, n_threads, seed),
+                        core: VecCore::new(n_envs, n_threads, seed, cfg),
                         obs: PyArray2::<u8>::zeros(py, [n_envs, g], false).unbind(),
                         cobs: PyArray2::<u8>::zeros(py, [n_envs, <$game as EnvCore>::COBS_DIM], false).unbind(),
                         mask: PyArray2::<u8>::zeros(py, [n_envs, <$game as EnvCore>::N_ACTIONS], false).unbind(),
@@ -183,18 +225,77 @@ mod py {
                 fn episode_counts<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u64>> {
                     PyArray1::from_slice(py, &self.core.ep_count)
                 }
+
+                /// 局ごとの、打ち切り（判断の数の上限による引き分け）で終わった局の数の累計（保存・復元はしない）。
+                fn truncated_counts<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u64>> {
+                    PyArray1::from_slice(py, &self.core.n_trunc)
+                }
+
+                /// 局ごとの、最後に終わった局のターン数（done の局について読む。保存・復元はしない）。
+                fn last_turns<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u32>> {
+                    PyArray1::from_slice(py, &self.core.last_turns)
+                }
+
+                /// 局 i の今の局面と合法手の説明（JSON の文字列。おもちゃは空文字列）。
+                fn describe(&self, i: usize) -> PyResult<String> {
+                    self.core.envs.get(i).map(|e| e.describe()).ok_or_else(|| PyValueError::new_err("i が範囲外"))
+                }
             }
         };
     }
 
     define_vecenv!(ToyVecEnv, "ToyVecEnv", ToyGame<0, 0>);
     define_vecenv!(ToyBigVecEnv, "ToyBigVecEnv", ToyGame<586, 387>);
+    define_vecenv!(GravyVecEnv, "GravyVecEnv", crate::gravy_adapter::GravyEnv);
+
+    /// 方策の観測の区間の表 [(名前, 長さ, 最大値の目安)]（GravyVecEnv。長さの合計は OBS_DIM）。
+    #[pyfunction]
+    fn gravy_obs_layout() -> Vec<(String, usize, u8)> {
+        gravy_engine::obs::obs_layout()
+    }
+
+    /// critic 用の追加の区間の表（長さの合計は COBS_DIM）。
+    #[pyfunction]
+    fn gravy_critic_layout() -> Vec<(String, usize, u8)> {
+        gravy_engine::obs::critic_layout()
+    }
+
+    /// 行動番号 → 種類の名前と引数（人が読む用）。
+    #[pyfunction]
+    fn gravy_action_name(i: usize) -> String {
+        use gravy_engine::types::*;
+        let a = Action::from_index(i);
+        let kind = match a.kind() {
+            A_PASS => "pass",
+            A_HAND => "hand",
+            A_EQUIP => "equip",
+            A_ITEM => "item",
+            A_ALLY => "ally",
+            A_GRAVE => "grave",
+            A_ARS_PLAY => "arsenal_play",
+            A_TO_ARS => "to_arsenal",
+            A_PDECK => "pitch_to_deck",
+            A_YES => "yes",
+            A_NO => "no",
+            A_CHOOSE => "choose",
+            A_TARGET => "target",
+            A_BUTTON => "button",
+            A_ORDER => "order",
+            _ => "?",
+        };
+        format!("{kind}:{}", a.arg())
+    }
 
     #[pymodule]
     fn gravy_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<ToyVecEnv>()?;
         m.add_class::<ToyBigVecEnv>()?;
-        m.add("ENV_CLASSES", vec!["toy", "toy_big"])?;
+        m.add_class::<GravyVecEnv>()?;
+        m.add_function(wrap_pyfunction!(gravy_obs_layout, m)?)?;
+        m.add_function(wrap_pyfunction!(gravy_critic_layout, m)?)?;
+        m.add_function(wrap_pyfunction!(gravy_action_name, m)?)?;
+        m.add("GRAVY_OBS_VERSION", gravy_engine::obs::OBS_VERSION)?;
+        m.add("ENV_CLASSES", vec!["toy", "toy_big", "gravy"])?;
         Ok(())
     }
 }

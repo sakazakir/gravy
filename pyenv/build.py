@@ -13,10 +13,15 @@ SO = os.path.join(HERE, "gravy_py.so")
 
 
 def _newest_source() -> float:
+    # pyenv の src と、依存するエンジン（../engine）の src・Cargo.toml を見る
+    eng = os.path.join(os.path.dirname(HERE), "engine")
     t = os.path.getmtime(os.path.join(HERE, "Cargo.toml"))
-    for root, _, files in os.walk(os.path.join(HERE, "src")):
-        for f in files:
-            t = max(t, os.path.getmtime(os.path.join(root, f)))
+    if os.path.exists(os.path.join(eng, "Cargo.toml")):
+        t = max(t, os.path.getmtime(os.path.join(eng, "Cargo.toml")))
+    for d in (os.path.join(HERE, "src"), os.path.join(eng, "src")):
+        for root, _, files in os.walk(d):
+            for f in files:
+                t = max(t, os.path.getmtime(os.path.join(root, f)))
     return t
 
 

@@ -11,3 +11,14 @@
 - テスト（engine/tests/obs.rs）: 長さの合計、漏れ（相手の手札＋デッキ＋裏アーセナルの並べ直し、自分のデッキ順で方策の観測が不変、
   critic は 72% で変わる）、公開情報の変化で変わる、席の対称性（観測・critic・合法手）、255 に張り付かない（turn_no 以外）。
 - 速さ: 方策 543〜568 ns/回、critic 109〜138 ns/回（test プロファイル opt 2、他の負荷あり、load 2.3）。範囲検査を外しても変わらなかった。
+
+## 2. pyenv の GravyVecEnv（済）
+- `EnvCore` に `type Cfg`（全局で共有する設定）を足し、`blank/reset/step_auto` が受け取る形にした（おもちゃは `()`）。
+  統計用の既定メソッド `truncated()`・`turns()`・`describe()` も足した。VecCore は局ごとに打ち切りの数と最後の局のターン数を持つ（保存しない）。
+- `GravyVecEnv(n, threads, seed, decks=パス or [席0, 席1], max_decisions=2000)`。追加の関数 `gravy_obs_layout()`・`gravy_critic_layout()`・
+  `gravy_action_name(i)`、定数 `GRAVY_OBS_VERSION`。メソッド `truncated_counts()`・`last_turns()`・`describe(i)`（JSON: 席・フェイズ・ライフ・snapshot・合法手の正規化）。
+- 開始: デッキ 60 枚をテンプレートにし、reset で切り混ぜて上 4 枚を手札、先攻は種から（確保なし）。
+- 1 手は step → 合法手が 1 つの間は自動で進め、最後の列挙を GravyEnv.legal に残してマスクと次の手の照合に使う（legal() を余分に呼ばない）。
+- build.py は ../engine/src の変更でも作り直すようにした。
+- テスト: Rust 4 件（cargo test --no-default-features）、Python 9 件（pyenv/tests/test_gravy_env.py）。全 18 件 3.6 秒。
+- 無作為 2 スレッド・n=1024・Python ループ込みで約 45 万 判断/秒、1 局の平均 約 756 判断、上限 2000 での打ち切り 約 2%。

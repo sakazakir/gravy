@@ -150,8 +150,9 @@ impl<const OP: usize, const AP: usize> EnvCore for ToyGame<OP, AP> {
     const OBS_DIM: usize = BASE_OBS + OP;
     const COBS_DIM: usize = K;
     const N_ACTIONS: usize = BASE_ACTIONS + AP;
+    type Cfg = ();
 
-    fn blank() -> Self {
+    fn blank(_: &()) -> Self {
         ToyGame {
             life: [START_LIFE; 2],
             hand: [[0; K]; 2],
@@ -166,8 +167,8 @@ impl<const OP: usize, const AP: usize> EnvCore for ToyGame<OP, AP> {
         }
     }
 
-    fn reset(&mut self, seed: u64) {
-        *self = Self::blank();
+    fn reset(&mut self, _: &(), seed: u64) {
+        *self = Self::blank(&());
         self.rng = seed | 1;
         self.rand();
         self.draw_to(0, HAND);
@@ -209,7 +210,7 @@ impl<const OP: usize, const AP: usize> EnvCore for ToyGame<OP, AP> {
     }
 
     #[inline]
-    fn step_auto(&mut self, action: usize) {
+    fn step_auto(&mut self, _: &(), action: usize) {
         self.step(action);
         let mut m = [0u8; BASE_ACTIONS];
         while self.winner == NO_WINNER {
@@ -231,15 +232,15 @@ mod tests {
     fn random_games_terminate_in_range() {
         let mut lens = Vec::new();
         for s in 0..2000u64 {
-            let mut g = T::blank();
-            g.reset(s);
+            let mut g = T::blank(&());
+            g.reset(&(), s);
             let mut rng = s + 7;
             let mut n = 0;
             let (mut o, mut c, mut m) = ([0u8; T::OBS_DIM], [0u8; T::COBS_DIM], [0u8; T::N_ACTIONS]);
             while g.winner().is_none() {
                 g.write_obs(&mut o, &mut c, &mut m);
                 assert!(m.iter().filter(|&&x| x != 0).count() >= 2, "自動進行の後は合法手が 2 つ以上");
-                g.step_auto(pick_uniform(&m, &mut rng));
+                g.step_auto(&(), pick_uniform(&m, &mut rng));
                 n += 1;
                 assert!(n < 1000);
             }

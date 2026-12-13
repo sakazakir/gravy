@@ -11,6 +11,8 @@ use rayon::prelude::*;
 /// 状態は固定長の POD であること（ヒープを持たない）。`VecCore::save_state` は状態のバイト列をそのまま写すので、
 /// `Vec`・`Box`・参照を状態に入れてはいけない（DESIGN.md 3 章の原則 1 と同じ前提）。
 pub trait EnvCore: Clone + Send + Sync + 'static {
+    /// 全局で共有する開始の設定（デッキ・打ち切りの上限など）。おもちゃは `()`。
+    type Cfg: Clone + Send + Sync + Default + 'static;
     /// 方策の観測（手番の席から見える情報）の長さ。u8 の固定長。
     const OBS_DIM: usize;
     /// critic だけが見る追加の観測（相手の手札など隠れ情報）の長さ。
@@ -18,7 +20,7 @@ pub trait EnvCore: Clone + Send + Sync + 'static {
     /// 固定の行動番号の数。
     const N_ACTIONS: usize;
     /// 種から 1 局を始める（開始時の処理と、合法手が 1 つの間の自動進行まで済ませる）。
-    fn reset(&mut self, seed: u64);
+    fn reset(&mut self, cfg: &Self::Cfg, seed: u64);
     /// 判断する席（0/1）。
     fn to_act(&self) -> u8;
     /// 終局なら Some(勝者)。0/1 が勝者の席、2 が引き分け。
@@ -26,9 +28,21 @@ pub trait EnvCore: Clone + Send + Sync + 'static {
     /// 手番の席から見た観測、critic 用の追加、合法手のマスク（1=合法）を書く。各スライスの長さは定数どおり。
     fn write_obs(&self, obs: &mut [u8], cobs: &mut [u8], mask: &mut [u8]);
     /// 1 手進め、合法手が 1 つの間は自動で進める（終局か、選択肢が 2 つ以上の判断点で止まる）。
-    fn step_auto(&mut self, action: usize);
+    fn step_auto(&mut self, cfg: &Self::Cfg, action: usize);
     /// 種を与えずに作る空の状態（直後に reset する）。
-    fn blank() -> Self;
+    fn blank(cfg: &Self::Cfg) -> Self;
+    /// 終局が「打ち切り」（判断の数の上限による引き分け）なら true（統計用）。
+    fn truncated(&self) -> bool {
+        false
+    }
+    /// 今のターン数（統計用。終局の直前に読む）。
+    fn turns(&self) -> u32 {
+        0
+    }
+    /// 人が読むための今の局面と合法手の説明（JSON の文字列。対局の経路の外）。
+    fn describe(&self) -> String {
+        String::new()
+    }
 }
 
 /// splitmix64（種の混ぜ合わせ用）。
@@ -68,7 +82,12 @@ pub struct VecCore<G: EnvCore> {
     pub ep_count: Vec<u64>,
     /// 局ごとに、今の局で何回 step を呼んだか（自動で進んだ手は数えない）。
     pub cur_len: Vec<i32>,
+    /// 局ごとに、打ち切りで終わった局の数（統計用。保存しない）。
+    pub n_trunc: Vec<u64>,
+    /// 局ごとに、最後に終わった局のターン数（統計用。保存しない）。
+    pub last_turns: Vec<u32>,
     pub base_seed: u64,
+    pub cfg: G::Cfg,
     pool: rayon::ThreadPool,
     chunk: usize,
 }
@@ -81,16 +100,26 @@ struct Row<'a> {
 }
 
 impl<G: EnvCore> VecCore<G> {
-    pub fn new(n_envs: usize, n_threads: usize, base_seed: u64) -> Self {
+    pub fn new(n_envs: usize, n_threads: usize, base_seed: u64, cfg: G::Cfg) -> Self {
         assert!(n_envs > 0 && n_threads > 0);
         let pool = rayon::ThreadPoolBuilder::new().num_threads(n_threads).build().expect("thread pool");
         // チャンクはスレッド数の 8 倍程度に切る（局の長さのばらつきを均す）。結果はチャンクの切り方に依らない。
         let chunk = (n_envs / (n_threads * 8)).max(64).min(n_envs);
         let mut envs = Vec::with_capacity(n_envs);
         for _ in 0..n_envs {
-            envs.push(G::blank());
+            envs.push(G::blank(&cfg));
         }
-        VecCore { envs, ep_count: vec![0; n_envs], cur_len: vec![0; n_envs], base_seed, pool, chunk }
+        VecCore {
+            envs,
+            ep_count: vec![0; n_envs],
+            cur_len: vec![0; n_envs],
+            n_trunc: vec![0; n_envs],
+            last_turns: vec![0; n_envs],
+            base_seed,
+            cfg,
+            pool,
+            chunk,
+        }
     }
 
     pub fn n(&self) -> usize {
@@ -116,6 +145,7 @@ impl<G: EnvCore> VecCore<G> {
         let envs = &mut self.envs;
         let epc = &mut self.ep_count;
         let cl = &mut self.cur_len;
+        let cfg = &self.cfg;
         self.pool.install(|| {
             envs.par_chunks_mut(chunk)
                 .zip(epc.par_chunks_mut(chunk))
@@ -126,7 +156,7 @@ impl<G: EnvCore> VecCore<G> {
                         let i = c * chunk + k;
                         eps[k] = 0;
                         lens[k] = 0;
-                        es[k].reset(episode_seed(base, i as u64, 0));
+                        es[k].reset(cfg, episode_seed(base, i as u64, 0));
                         let r = Self::row(&b, i);
                         es[k].write_obs(r.obs, r.cobs, r.mask);
                         *b.seat.add(i) = es[k].to_act();
@@ -157,10 +187,14 @@ impl<G: EnvCore> VecCore<G> {
     }
 
     #[inline]
-    unsafe fn step_one(e: &mut G, i: usize, a: usize, base: u64, epc: &mut u64, len: &mut i32, b: &Bufs) {
-        e.step_auto(a);
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn step_one(e: &mut G, cfg: &G::Cfg, i: usize, a: usize, base: u64, st: (&mut u64, &mut i32, &mut u64, &mut u32), b: &Bufs) {
+        let (epc, len, trunc, turns) = st;
+        e.step_auto(cfg, a);
         *len += 1;
         if let Some(w) = e.winner() {
+            *trunc += e.truncated() as u64;
+            *turns = e.turns();
             *b.done.add(i) = 1;
             *b.result.add(i) = match w {
                 0 => 1,
@@ -170,7 +204,7 @@ impl<G: EnvCore> VecCore<G> {
             *b.ep_len.add(i) = *len;
             *epc += 1;
             *len = 0;
-            e.reset(episode_seed(base, i as u64, *epc));
+            e.reset(cfg, episode_seed(base, i as u64, *epc));
         } else {
             *b.done.add(i) = 0;
             *b.result.add(i) = 0;
@@ -192,12 +226,17 @@ impl<G: EnvCore> VecCore<G> {
         let envs = &mut self.envs;
         let epc = &mut self.ep_count;
         let cl = &mut self.cur_len;
+        let tr = &mut self.n_trunc;
+        let lt = &mut self.last_turns;
+        let cfg = &self.cfg;
         self.pool.install(|| {
             envs.par_chunks_mut(chunk)
                 .zip(epc.par_chunks_mut(chunk))
                 .zip(cl.par_chunks_mut(chunk))
+                .zip(tr.par_chunks_mut(chunk))
+                .zip(lt.par_chunks_mut(chunk))
                 .enumerate()
-                .map(|(c, ((es, eps), lens))| {
+                .map(|(c, ((((es, eps), lens), trs), lts))| {
                     let mut bad = 0usize;
                     for k in 0..es.len() {
                         let i = c * chunk + k;
@@ -209,7 +248,7 @@ impl<G: EnvCore> VecCore<G> {
                             *b.ep_len.add(i) = 0;
                             continue;
                         }
-                        Self::step_one(&mut es[k], i, a as usize, base, &mut eps[k], &mut lens[k], &b);
+                        Self::step_one(&mut es[k], cfg, i, a as usize, base, (&mut eps[k], &mut lens[k], &mut trs[k], &mut lts[k]), &b);
                     }
                     bad
                 })
@@ -247,12 +286,17 @@ impl<G: EnvCore> VecCore<G> {
         let envs = &mut self.envs;
         let epc = &mut self.ep_count;
         let cl = &mut self.cur_len;
+        let tr = &mut self.n_trunc;
+        let lt = &mut self.last_turns;
+        let cfg = &self.cfg;
         self.pool.install(|| {
             envs.par_chunks_mut(chunk)
                 .zip(epc.par_chunks_mut(chunk))
                 .zip(cl.par_chunks_mut(chunk))
+                .zip(tr.par_chunks_mut(chunk))
+                .zip(lt.par_chunks_mut(chunk))
                 .enumerate()
-                .map(|(c, ((es, eps), lens))| {
+                .map(|(c, ((((es, eps), lens), trs), lts))| {
                     let mut finished = 0u64;
                     for k in 0..es.len() {
                         let i = c * chunk + k;
@@ -260,7 +304,7 @@ impl<G: EnvCore> VecCore<G> {
                         for _ in 0..steps {
                             let row = std::slice::from_raw_parts(b.mask.add(i * G::N_ACTIONS), G::N_ACTIONS);
                             let a = pick_uniform(row, &mut rng);
-                            Self::step_one(&mut es[k], i, a, base, &mut eps[k], &mut lens[k], &b);
+                            Self::step_one(&mut es[k], cfg, i, a, base, (&mut eps[k], &mut lens[k], &mut trs[k], &mut lts[k]), &b);
                             finished += *b.done.add(i) as u64;
                         }
                     }
