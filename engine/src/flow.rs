@@ -960,9 +960,14 @@ impl Game {
                 // さらに末尾の ResolveCard は CloseCombatChain の後（フェイズ M・$currentPlayer = 手番）に GoesOnCombatChain を見るので、
                 // 攻撃カード（AA）・Ally・オーラ以外は手番側の墓地へもう 1 枚置かれる（CoreLogic.php:4688-4702。trace g1014 #555 で両方の墓地に入る）。
                 // Tip the Barkeep は行き先が "-"（CardDictionary.php:2165-2168）なので、どちらにも置かれず消える。
+                // 行き先へ送るのは !IsActivated のときだけ（NetworkingLibraries.php:4911-4912）。このプールで手札・アーセナルから
+                // ブロックできて IsActivated が真になりうるのは Fearless Confrontation だけ（runner で全カードを確かめた）で、
+                // 種類 "I,AA" なので防御側の CS_AbilityIndex が 1（"AA"）以外なら真になり消える（CardDictionary.php:1710-1721,3422-3427。
+                // ブロックは CS_AbilityIndex を書き換えない: NetworkingLibraries.php:2776 は $playingCard のときだけ）。
+                let fearless_vanishes = card == FEARLESS_CONFRONTATION_BLUE && self.ab_idx[player as usize] != BTN_ATTACK;
                 if from == F_EQUIP {
                     self.p[player as usize].chr[l.idx as usize].on_chain = false;
-                } else if card == TIP_THE_BARKEEP_BLUE {
+                } else if card == TIP_THE_BARKEEP_BLUE || fearless_vanishes {
                     let pl = player as usize;
                     self.p[pl].card_adj = self.p[pl].card_adj.saturating_sub(1);
                 } else {
