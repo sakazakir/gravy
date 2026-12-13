@@ -843,6 +843,7 @@ impl Game {
         let pl = player as usize;
         let c = self.p[pl].deck.remove(i);
         self.p[pl].pitch.push(c);
+        self.kn_deck_removed(player, i, c, false);
         if c == BACK_ALLEY_BREAKLINE_BLUE {
             // 誘発の持ち主は PitchAbility の $currentPlayer（推測: ここでは常にピッチした本人）
             self.add_layer(Layer { kind: LK_TRIGGER, player, card: c, ..Default::default() });
@@ -1387,6 +1388,7 @@ impl Game {
         let pl = player as usize;
         let c = self.p[pl].pitch.remove(i);
         self.p[pl].deck.push(c);
+        self.kn_put_bottom(player);
     }
 
     /// FinalizeTurn

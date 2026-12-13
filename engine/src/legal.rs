@@ -110,7 +110,7 @@ impl Game {
                 out.push(Action::new(A_TARGET, 1 + o.idx));
             } else {
                 let c = self.opt_card(o) & 0x7f;
-                out.push(Action::new(A_CHOOSE, (o.zone << 5) | (c & 31)));
+                out.push(Action::choose(o.zone, c));
             }
         }
     }
@@ -306,16 +306,22 @@ impl Game {
     pub fn apply(&mut self, a: Action) {
         let p = self.current;
         let pl = p as usize;
-        let arg = a.arg();
+        let arg = a.arg() as u8;
         match a.kind() {
             A_PASS => self.pass_input(),
             A_HAND => {
                 let Some(i) = self.p[pl].hand.find(arg) else { return };
                 self.p[pl].hand.remove(i);
                 if self.phase == PH_P {
+                    self.kn_hand_public(p, arg);
                     self.pitch_card(arg);
                 } else {
+                    let pend = self.pending_naa[pl];
                     self.play_card(arg, F_HAND, i as u8);
+                    // 解決ステップ中のアクションは手札に戻る（StorePendingNAA）。そのときは公開されていない
+                    if !(self.pending_naa[pl] == arg && pend != arg) {
+                        self.kn_hand_public(p, arg);
+                    }
                 }
             }
             A_EQUIP => {
@@ -345,6 +351,10 @@ impl Game {
                 self.p[pl].arsenal = 0;
                 self.p[pl].arsenal_up = false;
                 self.play_card(c, F_ARS, 0);
+                // 解決ステップ中のアクションはアーセナルに戻る（公開されていない）
+                if self.p[pl].arsenal != c {
+                    self.kn_hand_public(p, c);
+                }
             }
             A_TO_ARS => {
                 let Some(i) = self.p[pl].hand.find(arg) else { return };
@@ -361,11 +371,10 @@ impl Game {
             A_YES => self.continue_dq(Lr::Yes),
             A_NO => self.continue_dq(Lr::No),
             A_CHOOSE => {
-                let zone = arg >> 5;
-                let card = arg & 31;
+                let (zone, card) = (a.zone(), a.card());
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
-                    if o.zone == zone && (self.opt_card(o) & 31) == card {
+                    if o.zone == zone && (self.opt_card(o) & 0x7f) == card {
                         self.continue_dq(Lr::Mz(o.zone, o.idx));
                         return;
                     }
@@ -423,6 +432,7 @@ impl Game {
                     if let Some(c) = self.forced_pitch() {
                         let pl = self.current as usize;
                         self.p[pl].hand.remove(0);
+                        self.kn_hand_public(pl as u8, c);
                         changed = true;
                         self.pitch_card(c);
                     }
@@ -481,6 +491,9 @@ impl Game {
                         if cards::hand_playable(self, self.main, c, PH_M, true, F_HAND, true) {
                             self.p[m].hand.remove(hi);
                             self.play_card(c, F_HAND, hi as u8);
+                            if self.pending_naa[m] != c {
+                                self.kn_hand_public(m as u8, c);
+                            }
                             changed = true;
                         }
                     }

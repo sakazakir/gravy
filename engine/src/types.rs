@@ -19,6 +19,16 @@ pub const SUB_LEGS: u8 = 5;
 pub const SUB_ITEM: u8 = 6;
 pub const SUB_ALLY: u8 = 7;
 pub const SUB_AURA: u8 = 8;
+pub const SUB_GEM: u8 = 9; // Eye of Ophidia など（資源カードの Gem）
+
+/// クラス（CardInfo.class のビット）。
+pub const CL_PIRATE: u8 = 1;
+pub const CL_NECRO: u8 = 2;
+pub const CL_GENERIC: u8 = 4;
+
+/// カード ID の上限（ID は 1..MAX_CARD_ID、0 は「なし」）。墓地の裏向きの印（game::FACE_DOWN = 0x80）が
+/// ID の最上位ビットを使うので 7 ビットまで。行動番号（Action::index）もこの上限で固定して割り当てる。
+pub const MAX_CARD_ID: usize = 128;
 
 /// カード表の 1 行（tools/gen_cards.py が data/cards.json から生成）。
 #[derive(Clone, Copy, Debug)]
@@ -39,6 +49,14 @@ pub struct CardInfo {
     pub blade_break: bool,
     pub battleworn: bool,
     pub ally_health: i8,
+    /// 色（1 赤、2 黄、3 青、0 なし）。Talishar の ColorContains と同じくピッチ値から
+    pub color: u8,
+    /// クラスのビット（CL_*）
+    pub class: u8,
+    pub legendary: bool,
+    pub temper: bool,
+    /// エンジンが効果を実装済みか（data/cards.json の implemented）。未実装のカードを含むデッキは Config が拒否する
+    pub implemented: bool,
 }
 
 /// 上限つきの固定長ゾーン（カード ID の列）。並びは Talishar の配列と同じ（先頭 = 添字 0）。
@@ -111,8 +129,9 @@ impl<const N: usize> Zone<N> {
     }
 }
 
-/// 行動。上位 8 ビットが種類、下位 8 ビットが引数。
+/// 行動。上位 5 ビットが種類（`A_*`）、下位 11 ビットが引数。
 /// 判断点ごとに Talishar の入力（mode）と 1:1。同名のカードは同じ行動（最初の 1 枚を使う。Talishar の runner と同じ）。
+/// カードを引数に持つ行動の引数はカード ID（1..MAX_CARD_ID）。`A_CHOOSE` の引数は ゾーン(4 ビット)<<7 | カード(7 ビット)。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
 pub struct Action(pub u16);
 
@@ -127,16 +146,18 @@ pub const A_TO_ARS: u8 = 7; // mode 4: 終了時に手札からアーセナル�
 pub const A_PDECK: u8 = 8; // mode 6: ピッチ置き場のカードをデッキの下へ。引数 = カード
 pub const A_YES: u8 = 9; // mode 20 YES
 pub const A_NO: u8 = 10; // mode 20 NO
-pub const A_CHOOSE: u8 = 11; // mode 16: 選択肢。引数 = ゾーン(3bit)<<5 | カード(5bit)
+pub const A_CHOOSE: u8 = 11; // mode 16: 選択肢。引数 = ゾーン(4bit)<<7 | カード(7bit)（Action::choose）
 pub const A_TARGET: u8 = 12; // mode 16: 攻撃対象。引数 0 = ヒーロー、1+i = 相手の Ally スロット i
 pub const A_BUTTON: u8 = 13; // mode 17: ボタン。引数 = ボタン番号（BTN_*）
-pub const A_ORDER: u8 = 14; // 誘発の順番（ORDERTRIGGERS）。引数 = 先に解決するカード
+pub const A_ORDER: u8 = 14; // 誘発の順番（ORDERTRIGGERS）。引数 = 並びの番号（flow.rs order_permutation）
 pub const A_EFFECT: u8 = 15; // mode 16: 今ターンの効果を選ぶ（CURRENTTURNEFFECTS-i、ダメージを防ぐ効果）。引数 = 効果 ID（E_*）
+/// 種類の数（A_PASS..=A_EFFECT）。種類を足すときは後ろに足し、ACTION_BLOCKS の後ろに区間を足す（既存の番号を変えない）。
+pub const N_KINDS: usize = 16;
 
 pub const BTN_INSTANT: u8 = 0;
 pub const BTN_ATTACK: u8 = 1;
 
-/// 選択肢のゾーン（A_CHOOSE の引数の上位 3 ビット、Talishar の MZ 文字列の接頭辞）。
+/// 選択肢のゾーン（A_CHOOSE の引数の上位 4 ビット、Talishar の MZ 文字列の接頭辞）。
 pub const Z_MYHAND: u8 = 0;
 pub const Z_MYDECK: u8 = 1;
 pub const Z_MYGRAVE: u8 = 2;
@@ -145,86 +166,170 @@ pub const Z_MYITEMS: u8 = 4;
 pub const Z_THEIRITEMS: u8 = 5;
 pub const Z_MYALLY: u8 = 6;
 pub const Z_THEIRALLY: u8 = 7;
+/// 攻撃対象の選択肢のヒーロー（THEIRCHAR-0）。A_CHOOSE には入らない（A_TARGET）。
+pub const Z_THEIRHERO: u8 = 8;
 /// 選択肢のゾーン: 今ターンの効果（CURRENTTURNEFFECTS）。Opt.idx は効果の添字。A_CHOOSE には入らない（A_EFFECT）。
 pub const Z_EFFECT: u8 = 9;
+/// A_CHOOSE のゾーンの数（4 ビット）。8..15 は v1.1 以降のゾーン（MYBANISH・MYARSENAL など）のために空けてある。
+pub const N_CHOOSE_ZONES: usize = 16;
+
+/// 行動番号の区間の大きさ（種類ごと。添字 = 種類）。番号はカード ID の上限（MAX_CARD_ID）などの固定の上限で割り当て、
+/// プールが増えても変わらない。engine/README.md に表がある。
+pub const ACTION_BLOCKS: [usize; N_KINDS] = [
+    1,                              // A_PASS
+    MAX_CARD_ID,                    // A_HAND（カード）
+    8,                              // A_EQUIP（スロット）
+    MAX_CARD_ID,                    // A_ITEM（カード）
+    32,                             // A_ALLY（スロット）
+    MAX_CARD_ID,                    // A_GRAVE（カード）
+    1,                              // A_ARS_PLAY
+    MAX_CARD_ID,                    // A_TO_ARS（カード）
+    MAX_CARD_ID,                    // A_PDECK（カード）
+    1,                              // A_YES
+    1,                              // A_NO
+    N_CHOOSE_ZONES * MAX_CARD_ID,   // A_CHOOSE（ゾーン×カード）
+    32,                             // A_TARGET（0 ヒーロー、1+スロット）
+    8,                              // A_BUTTON
+    32,                             // A_ORDER（並びの番号）
+    64,                             // A_EFFECT（効果 ID）
+];
+
+const fn block_starts() -> [usize; N_KINDS + 1] {
+    let mut s = [0usize; N_KINDS + 1];
+    let mut i = 0;
+    while i < N_KINDS {
+        s[i + 1] = s[i] + ACTION_BLOCKS[i];
+        i += 1;
+    }
+    s
+}
+/// 各種類の行動番号の先頭（ACTION_START[k]..ACTION_START[k+1] が種類 k）。
+pub const ACTION_START: [usize; N_KINDS + 1] = block_starts();
+
+/// 行動番号の数（方策の logits の長さ）。
+pub const N_ACTIONS: usize = ACTION_START[N_KINDS];
+
+const _: () = assert!(N_ACTIONS == 2868);
+const _: () = assert!(MAX_CARD_ID <= 128);
 
 impl Action {
+    /// 引数が 8 ビットに収まる行動（A_CHOOSE 以外）。
     #[inline]
     pub const fn new(kind: u8, arg: u8) -> Action {
-        Action(((kind as u16) << 8) | arg as u16)
+        Action(((kind as u16) << 11) | arg as u16)
+    }
+    /// A_CHOOSE（ゾーン、カード ID）。
+    #[inline]
+    pub const fn choose(zone: u8, card: u8) -> Action {
+        Action(((A_CHOOSE as u16) << 11) | ((zone as u16 & 15) << 7) | (card as u16 & 127))
     }
     #[inline]
     pub const fn kind(self) -> u8 {
-        (self.0 >> 8) as u8
+        (self.0 >> 11) as u8
     }
+    /// 引数（11 ビット）。A_CHOOSE 以外は 8 ビットに収まる。
     #[inline]
-    pub const fn arg(self) -> u8 {
-        self.0 as u8
+    pub const fn arg(self) -> u16 {
+        self.0 & 0x7ff
+    }
+    /// A_CHOOSE のゾーン。
+    #[inline]
+    pub const fn zone(self) -> u8 {
+        ((self.0 >> 7) & 15) as u8
+    }
+    /// A_CHOOSE のカード。
+    #[inline]
+    pub const fn card(self) -> u8 {
+        (self.0 & 127) as u8
     }
     pub const PASS: Action = Action::new(A_PASS, 0);
 
-    /// 固定の番号 0..N_ACTIONS（方策の logits 用）。合法手同士は衝突しない。
+    /// 固定の番号 0..N_ACTIONS（方策の logits 用）。合法手同士は衝突しない。引数が区間を超える行動は区間の中に折り返す
+    /// （起きない想定。debug では止める）。
     #[inline]
     pub fn index(self) -> usize {
-        let a = self.arg() as usize;
-        match self.kind() {
-            A_PASS => 0,
-            A_HAND => 1 + (a & 31),             // 1..33
-            A_EQUIP => 33 + (a & 7),            // 33..41
-            A_ITEM => 41 + (a & 31),            // 41..73
-            A_ALLY => 73 + (a & 15),            // 73..89
-            A_GRAVE => 89 + (a & 31),           // 89..121
-            A_ARS_PLAY => 121,
-            A_TO_ARS => 122 + (a & 31),         // 122..154
-            A_PDECK => 154 + (a & 31),          // 154..186
-            A_YES => 186,
-            A_NO => 187,
-            A_CHOOSE => 188 + (a & 255),        // 188..444
-            A_TARGET => 444 + (a & 15),         // 444..460
-            A_BUTTON => 460 + (a & 3),          // 460..464
-            A_ORDER => 464 + (a & 31),          // 464..496
-            A_EFFECT => 496 + (a & 31),         // 496..528
-            _ => 0,
+        let k = self.kind() as usize;
+        if k >= N_KINDS {
+            debug_assert!(false, "bad action kind {k}");
+            return 0;
         }
+        let a = self.arg() as usize;
+        debug_assert!(a < ACTION_BLOCKS[k], "action arg out of block: kind {k} arg {a}");
+        ACTION_START[k] + a % ACTION_BLOCKS[k]
     }
 
-    /// index() の逆変換。
+    /// index() の逆変換。範囲外は PASS。
     pub fn from_index(i: usize) -> Action {
-        let (k, a) = match i {
-            0 => (A_PASS, 0),
-            1..=32 => (A_HAND, i - 1),
-            33..=40 => (A_EQUIP, i - 33),
-            41..=72 => (A_ITEM, i - 41),
-            73..=88 => (A_ALLY, i - 73),
-            89..=120 => (A_GRAVE, i - 89),
-            121 => (A_ARS_PLAY, 0),
-            122..=153 => (A_TO_ARS, i - 122),
-            154..=185 => (A_PDECK, i - 154),
-            186 => (A_YES, 0),
-            187 => (A_NO, 0),
-            188..=443 => (A_CHOOSE, i - 188),
-            444..=459 => (A_TARGET, i - 444),
-            460..=463 => (A_BUTTON, i - 460),
-            464..=495 => (A_ORDER, i - 464),
-            496..=527 => (A_EFFECT, i - 496),
-            _ => (A_PASS, 0),
-        };
-        Action::new(k, a as u8)
+        if i >= N_ACTIONS {
+            return Action::PASS;
+        }
+        let mut k = 0;
+        while ACTION_START[k + 1] <= i {
+            k += 1;
+        }
+        Action(((k as u16) << 11) | (i - ACTION_START[k]) as u16)
     }
 }
 
-pub const N_ACTIONS: usize = 528;
+/// 行動の種類の名前（人が読む用・Python 用）。
+pub fn kind_name(k: u8) -> &'static str {
+    match k {
+        A_PASS => "pass",
+        A_HAND => "hand",
+        A_EQUIP => "equip",
+        A_ITEM => "item",
+        A_ALLY => "ally",
+        A_GRAVE => "grave",
+        A_ARS_PLAY => "arsenal_play",
+        A_TO_ARS => "to_arsenal",
+        A_PDECK => "pitch_to_deck",
+        A_YES => "yes",
+        A_NO => "no",
+        A_CHOOSE => "choose",
+        A_TARGET => "target",
+        A_BUTTON => "button",
+        A_ORDER => "order",
+        A_EFFECT => "effect",
+        _ => "?",
+    }
+}
+
+/// 全行動の表（添字 = 行動番号）: (種類、ゾーン、カード ID、その他の引数)。
+/// - カード ID: カードを引数に持つ行動（A_HAND・A_ITEM・A_GRAVE・A_TO_ARS・A_PDECK・A_CHOOSE）はその ID（表に無い ID も
+///   番号としては並ぶ）、それ以外は -1。
+/// - ゾーン: A_CHOOSE のゾーン（Z_*）、それ以外は -1。
+/// - その他の引数: スロット（A_EQUIP・A_ALLY）、対象（A_TARGET）、ボタン、並び、効果 ID。カードの行動と引数の無い行動は -1。
+/// 方策の頭をカードの埋め込みで共有する設計（行動番号 → カード ID）に使う。対局の経路の外（確保あり）。
+pub fn action_table() -> Vec<(u8, i16, i16, i16)> {
+    (0..N_ACTIONS)
+        .map(|i| {
+            let a = Action::from_index(i);
+            let k = a.kind();
+            let arg = a.arg() as i16;
+            match k {
+                A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => (k, -1, arg, -1),
+                A_CHOOSE => (k, a.zone() as i16, a.card() as i16, -1),
+                A_EQUIP | A_ALLY | A_TARGET | A_BUTTON | A_ORDER | A_EFFECT => (k, -1, -1, arg),
+                _ => (k, -1, -1, -1),
+            }
+        })
+        .collect()
+}
+
+/// 合法手の上限。選択肢（両方の墓地の表向きのカードなど）は (ゾーン, カード) で重ならないので、
+/// 70 種類のプールでも 2 つの墓地で 2×(デッキの種類数) 程度。余裕を見て 128。
+pub const MAX_LEGAL: usize = 128;
 
 /// 合法手の固定長バッファ。
 #[derive(Clone, Copy)]
 pub struct ActionList {
-    pub a: [Action; 64],
+    pub a: [Action; MAX_LEGAL],
     pub n: usize,
 }
 
 impl Default for ActionList {
     fn default() -> Self {
-        ActionList { a: [Action(0); 64], n: 0 }
+        ActionList { a: [Action(0); MAX_LEGAL], n: 0 }
     }
 }
 
@@ -235,9 +340,13 @@ impl ActionList {
     }
     #[inline]
     pub fn push(&mut self, x: Action) {
-        if self.n < 64 && !self.a[..self.n].contains(&x) {
-            self.a[self.n] = x;
-            self.n += 1;
+        if !self.a[..self.n].contains(&x) {
+            if self.n < MAX_LEGAL {
+                self.a[self.n] = x;
+                self.n += 1;
+            } else {
+                debug_assert!(false, "ActionList overflow");
+            }
         }
     }
     #[inline]

@@ -6,6 +6,7 @@ pub mod cards_gen;
 pub mod config;
 pub mod flow;
 pub mod game;
+pub mod know;
 pub mod legal;
 pub mod obs;
 pub mod snapshot;

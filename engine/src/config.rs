@@ -22,12 +22,22 @@ pub struct Config {
     pub turn: u16,
 }
 
+/// 文字列 ID → カード ID。表に無いカードと、表にあっても効果が未実装のカード（`CardInfo.implemented` が false）は
+/// エラーにする（未実装のカードを黙って「効果なし」で動かさない）。
+pub fn implemented_card(s: &str) -> Result<u8, String> {
+    let id = card_by_id(s).ok_or_else(|| format!("unknown card {s}"))?;
+    if !CARDS[id as usize].implemented {
+        return Err(format!("card {s} is not implemented in the engine yet"));
+    }
+    Ok(id)
+}
+
 fn ids(v: &Value) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     if let Some(a) = v.as_array() {
         for x in a {
             let s = x.as_str().ok_or("card id must be a string")?;
-            out.push(card_by_id(s).ok_or_else(|| format!("unknown card {s}"))?);
+            out.push(implemented_card(s)?);
         }
     }
     Ok(out)
@@ -41,7 +51,7 @@ impl Config {
         for (k, key) in ["p1", "p2"].iter().enumerate() {
             let d = &v[*key];
             let hero = d["hero"].as_str().ok_or("hero")?;
-            c.p[k].hero = card_by_id(hero).ok_or_else(|| format!("unknown hero {hero}"))?;
+            c.p[k].hero = implemented_card(hero)?;
             c.p[k].equip = ids(&d["equip"])?;
             c.p[k].deck = ids(&d["deck"])?;
             c.p[k].hand = ids(&d["hand"])?;
@@ -55,12 +65,12 @@ impl Config {
     /// デッキ JSON（data/decks/*.json）を両者に使い、seed で切り混ぜる（Python の make_scenario とは乱数が違う）。
     pub fn from_deck_json(s: &str, seed: u64) -> Result<Config, String> {
         let v: Value = serde_json::from_str(s).map_err(|e| e.to_string())?;
-        let hero = card_by_id(v["hero"].as_str().ok_or("hero")?).ok_or("unknown hero")?;
+        let hero = implemented_card(v["hero"].as_str().ok_or("hero")?)?;
         let equip = ids(&v["equip"])?;
         let mut cards = Vec::new();
         if let Some(m) = v["deck"].as_object() {
             for (name, n) in m {
-                let id = card_by_id(name).ok_or_else(|| format!("unknown card {name}"))?;
+                let id = implemented_card(name)?;
                 for _ in 0..n.as_u64().unwrap_or(0) {
                     cards.push(id);
                 }
@@ -165,6 +175,7 @@ impl Game {
 
     /// デッキを切り混ぜる（SHUFFLEDECK）。乱数は状態の中の Rng。
     pub fn shuffle_deck(&mut self, p: u8) {
+        self.kn_shuffle(p);
         let d = &mut self.p[p as usize].deck;
         let n = d.len();
         for i in (1..n).rev() {
@@ -190,27 +201,113 @@ impl Game {
         true
     }
 
-    /// 決定化の入口（viewer から見えない情報を作り直す）: 相手の手札とデッキを合わせて切り混ぜ、同じ枚数を配り直し、
-    /// 自分のデッキも切り混ぜる。いまは入口だけで、公開情報（見たデッキの上など）の追跡はしていない（TODO.md）。
+    /// 決定化（探索用）: viewer から見えないカードを、既知情報（know.rs）を保ったまま無作為に並べ直す。
+    ///
+    /// - 相手: 手札・裏向きのアーセナル・デッキの「全員が知っている上と下」以外の位置のカードを 1 つの山にして配り直す。
+    ///   「手札にあると知られている」カード（`kn.khand`）は手札（か裏向きのアーセナル）に、「デッキにあると知られている」カード
+    ///   （`kn.kdeck`）はデッキに残す。全員が知っているデッキの上（`top_pub`）と下（`bot_pub`）は動かさない。
+    ///   相手だけが知っている上（`top_own`）は viewer には分からないので並べ直し、相手の `ktop` を新しい並びに付け直す。
+    /// - 自分: デッキの「自分が知っている上（max(top_own, top_pub)）と全員が知っている下」以外の並びだけを混ぜる。手札・アーセナルは動かさない。
+    /// - 相手の解決ステップ待ちのアクション（`pending_naa`）が配り直しで手札から消えたら取り消す（viewer の観測には入っていない）。
+    ///
+    /// 保つもの: カードの総数、viewer の方策の観測（obs.rs。テストと selfplay で 1 バイトも変わらないことを確かめる）、既知情報の不変量。
+    /// 限界（推測を含む）: 相手が自分のデッキのカードを選んでいる途中（Chart の選択など、選択肢がデッキの添字を指す）の局面で呼ぶと、
+    /// 選択肢と並べ直したデッキが食い違いうる（相手の判断点では呼ばない想定）。
     pub fn determinize(&mut self, viewer: u8, seed: u64) {
         let mut rng = Rng::new(seed);
-        let o = (1 - viewer) as usize;
-        let nh = self.p[o].hand.len();
-        let nd = self.p[o].deck.len();
-        let mut buf = [0u8; MAX_HAND + MAX_DECK];
-        buf[..nh].copy_from_slice(self.p[o].hand.as_slice());
-        buf[nh..nh + nd].copy_from_slice(self.p[o].deck.as_slice());
-        let n = nh + nd;
-        for i in (1..n).rev() {
-            let j = rng.below(i + 1);
-            buf.swap(i, j);
+        let v = (viewer & 1) as usize;
+        let o = 1 - v;
+        // ---- 相手 ----
+        {
+            let pl = &mut self.p[o];
+            let k = pl.kn;
+            let len = pl.deck.len();
+            let lo = (k.top_pub as usize).min(len);
+            let hi = (len - (k.bot_pub as usize).min(len)).max(lo);
+            let nh = pl.hand.len();
+            let ars = pl.arsenal != 0 && !pl.arsenal_up;
+            let n_hs = nh + ars as usize; // 手札側の枠
+            let n_ds = hi - lo; // デッキ側の枠
+            const NB: usize = MAX_HAND + 1 + MAX_DECK;
+            let mut pool = [0u8; NB];
+            let mut np = 0;
+            for &c in pl.hand.as_slice() {
+                pool[np] = c;
+                np += 1;
+            }
+            if ars {
+                pool[np] = pl.arsenal;
+                np += 1;
+            }
+            for j in lo..hi {
+                pool[np] = pl.deck.c[j];
+                np += 1;
+            }
+            // 既知のカードを山から取り分ける
+            let mut rh = [0u8; MAX_HAND + 1];
+            let mut nrh = 0;
+            let mut rd = [0u8; MAX_DECK];
+            let mut nrd = 0;
+            for &c in k.khand.as_slice() {
+                if nrh < n_hs {
+                    if let Some(i) = pool[..np].iter().position(|&x| x == c) {
+                        pool[i] = pool[np - 1];
+                        np -= 1;
+                        rh[nrh] = c;
+                        nrh += 1;
+                    }
+                }
+            }
+            for &c in k.kdeck.as_slice() {
+                if nrd < n_ds {
+                    if let Some(i) = pool[..np].iter().position(|&x| x == c) {
+                        pool[i] = pool[np - 1];
+                        np -= 1;
+                        rd[nrd] = c;
+                        nrd += 1;
+                    }
+                }
+            }
+            shuffle(&mut pool[..np], &mut rng);
+            // 手札側 = 取り分け + 山の先頭、デッキ側 = 取り分け + 山の残り
+            let mut hs = [0u8; MAX_HAND + 1];
+            hs[..nrh].copy_from_slice(&rh[..nrh]);
+            let take_h = n_hs - nrh;
+            hs[nrh..n_hs].copy_from_slice(&pool[..take_h]);
+            let mut ds = [0u8; MAX_DECK];
+            ds[..nrd].copy_from_slice(&rd[..nrd]);
+            ds[nrd..n_ds].copy_from_slice(&pool[take_h..np]);
+            debug_assert_eq!(nrd + np - take_h, n_ds);
+            shuffle(&mut hs[..n_hs], &mut rng);
+            shuffle(&mut ds[..n_ds], &mut rng);
+            pl.hand.c[..nh].copy_from_slice(&hs[..nh]);
+            if ars {
+                pl.arsenal = hs[nh];
+            }
+            pl.deck.c[lo..hi].copy_from_slice(&ds[..n_ds]);
+            // 相手だけが知っている上は新しい並びのカードに付け直す
+            let m = pl.kn.top_own as usize;
+            pl.kn.ktop[..m].copy_from_slice(&pl.deck.c[..m]);
+            let pn = self.pending_naa[o];
+            if pn != 0 && self.p[o].hand.find(pn).is_none() {
+                self.pending_naa[o] = 0;
+            }
         }
-        self.p[o].hand.c[..nh].copy_from_slice(&buf[..nh]);
-        self.p[o].deck.c[..nd].copy_from_slice(&buf[nh..n]);
-        let d = &mut self.p[viewer as usize].deck;
-        for i in (1..d.len()).rev() {
-            let j = rng.below(i + 1);
-            d.c.swap(i, j);
+        // ---- 自分のデッキの知らない部分 ----
+        {
+            let pl = &mut self.p[v];
+            let len = pl.deck.len();
+            let lo = pl.kn.top_owner().min(len);
+            let hi = (len - (pl.kn.bot_pub as usize).min(len)).max(lo);
+            shuffle(&mut pl.deck.c[lo..hi], &mut rng);
         }
+    }
+}
+
+#[inline]
+fn shuffle(x: &mut [u8], rng: &mut Rng) {
+    for i in (1..x.len()).rev() {
+        let j = rng.below(i + 1);
+        x.swap(i, j);
     }
 }
