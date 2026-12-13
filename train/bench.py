@@ -154,7 +154,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("env")
-    e.add_argument("--kinds", nargs="+", default=["toy", "toy_big"])
+    e.add_argument("--kinds", "--env", nargs="+", default=["toy", "toy_big"])
     e.add_argument("--ns", nargs="+", type=int, default=[4096, 16384, 65536])
     e.add_argument("--threads", nargs="+", type=int, default=[1, 2, 3, 4])
     e.add_argument("--steps", type=int, default=30)
