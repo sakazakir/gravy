@@ -234,6 +234,17 @@ mod py {
                     Ok(())
                 }
 
+                /// 今の判断点で各局が actions[i] を選んだときに動くカードの ID（int32 の (n,)、統計用）。
+                /// 装備・Ally はスロットの札、アーセナルからのプレイはアーセナルの札、攻撃対象は対象の札。無ければ −1。
+                fn action_cards<'py>(&self, py: Python<'py>, actions: PyReadonlyArray1<'_, i64>) -> PyResult<Bound<'py, PyArray1<i32>>> {
+                    let a = actions.as_slice().map_err(|_| PyValueError::new_err("actions は連続した int64"))?;
+                    if a.len() != self.core.n() {
+                        return Err(PyValueError::new_err("actions の長さが n_envs と違う"));
+                    }
+                    let v: Vec<i32> = self.core.envs.iter().zip(a).map(|(e, &x)| if x < 0 { -1 } else { e.action_card(x as usize) }).collect();
+                    Ok(PyArray1::from_vec(py, v))
+                }
+
                 /// 席 seat の集合の deck_id の一覧（集合の並び順）。
                 fn deck_pool_ids(&self, seat: usize) -> Vec<i32> {
                     self.core.cfg.deck_pool_ids(seat)
@@ -396,6 +407,12 @@ mod py {
         PyArray2::from_vec2(py, &v).expect("表の形")
     }
 
+    /// フェイズの番号 → 名前（観測の phase の one-hot の並び。engine の phase_name）。
+    #[pyfunction]
+    fn gravy_phase_names() -> Vec<String> {
+        (0..=255u8).map(gravy_engine::game::phase_name).take_while(|s| *s != "?").map(|s| s.to_string()).collect()
+    }
+
     #[pymodule]
     fn gravy_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<ToyVecEnv>()?;
@@ -407,6 +424,7 @@ mod py {
         m.add_function(wrap_pyfunction!(gravy_validate_deck, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_card_ids, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_action_table, m)?)?;
+        m.add_function(wrap_pyfunction!(gravy_phase_names, m)?)?;
         m.add("GRAVY_OBS_VERSION", gravy_engine::obs::OBS_VERSION)?;
         m.add("ENV_CLASSES", vec!["toy", "toy_big", "gravy"])?;
         Ok(())

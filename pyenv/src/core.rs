@@ -33,6 +33,11 @@ pub trait EnvCore: Clone + Send + Sync + 'static {
     fn reset_at(&mut self, cfg: &Self::Cfg, seed: u64, _env: usize, _slot: u64, _episode: u64) {
         self.reset(cfg, seed)
     }
+    /// 今の判断点で行動 `idx` を選んだときに動くカードの ID（統計用）。スロットの行動（装備・Ally）はスロットの札、
+    /// アーセナルからのプレイはアーセナルの札、攻撃対象はヒーローか Ally の札。カードに結び付かなければ −1。
+    fn action_card(&self, _idx: usize) -> i32 {
+        -1
+    }
     /// 今の局の (席 0・席 1 のデッキの ID, 先攻の席)。デッキの概念が無いゲームは ([0, 0], 0)。
     fn tag(&self) -> ([i32; 2], u8) {
         ([0, 0], 0)
