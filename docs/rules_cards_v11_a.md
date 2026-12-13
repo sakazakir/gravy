@@ -166,7 +166,7 @@ Restless Bones は go again を持たない（効果で得る）。Swiftwater Sl
 
 - Pirate、コスト 0、ピッチ 1、防 3、go again。クラス `Classes/CardObjects/PENCards.php:7353-7395`。
 - **解決**（`:7358-7361`）: 自分に効果 2 つ: `cheating_scoundrel_red-BUFF`（+3、`:7380-7382`）と `cheating_scoundrel_red-WAGER`（負けの置き換え）。
-- **BUFF の当たる攻撃**（`:7363-7366`）: 攻撃カードの CardType が `AA`（攻撃アクションカード。Generic も含む。**Ally の攻撃は当たらない**: Ally のタイプは A。推測: コードの読み）。寿命は 0.1（そのリンクの解決で消える。s9）。
+- **BUFF の当たる攻撃**（`:7363-7366`）: 攻撃カードの CardType が `AA`（攻撃アクションカード。Generic も含む）。**Ally の攻撃には当たらず、wager も起きず、`-BUFF` は残る**（s15: Riggermortis は 6 点のまま、誘発なし、リンク解決後も `-BUFF` が残った）。寿命は 0.1（当たった AA のリンクの解決で消える。s9）。
 - **攻撃時の wager**（`OnAttackEffect` `:7368-7375`、呼び出し `CurrentEffectAbilities.php:699-715`）: `-BUFF` を持つ間に AA で攻撃すると、層に `TRIGGER cheating_scoundrel_red`（攻撃の宣言時。Golden Tipple の攻撃時プロンプトと同時に `PRETRIGGER` として積まれ、プロンプトの後に両者のパスで解決）。
   解決（`:7377-7379`）: 効果 `cheating_scoundrel_red`（wager の印）を足し、`AddOnWagerEffects()`（chain state の wager 数 +1、`CardDictionaries/Keywords.php:367-382`）。
   攻撃の対象が Ally でも wager は付く（推測: `OnAttackEffect` は対象を見ない）。
@@ -333,7 +333,7 @@ Restless Bones は go again を持たない（効果で得る）。Swiftwater Sl
 1. Last Ditch Effort: プレイ時にデッキがあり、攻撃中にデッキが 0 になったとき go again だけ付く（`CoreLogic.php:2570-2572`）— コードの読み。
 2. Eye of Ophidia: デッキが 1 枚・0 枚のときの OPT（1 枚だけ／飛ぶ）、相手の手番にピッチしたときの `Opt` の対象プレイヤー、Saltwater Swell / Chart がデッキから Eye をピッチしたときの誘発 — 未確認。
 3. Sink Below: デッキ 0 枚で底に置いた直後に同じカードを引く — 推測。Anka の効果との相互作用 — コードの読み。
-4. Cheating Scoundrel: Ally の攻撃には `-BUFF` が当たらず wager も起きない、攻撃側の手札 0 で負けたとき `-WAGER` が質問なしで消費される、攻撃の対象が Ally のときの勝敗（Ally へのダメージが `$CCS_DamageDealt` に入るか）、Sawbones の軽減で 0 点なら負け — いずれもコードの読み。
+4. Cheating Scoundrel: 攻撃側の手札 0 で負けたとき `-WAGER` が質問なしで消費される、攻撃の対象が Ally のときの勝敗（Ally へのダメージが `$CCS_DamageDealt` に入るか）、Sawbones の軽減で 0 点なら負け — いずれもコードの読み。
 5. Violent Gusto: Ally を攻撃したときは攻撃時の誘発が無い — コードの読み。同じ名前のオーラが 2 枚以上あるときの命中時の処理 — 未確認（プールでは Loan Shark 2 枚がありうる）。
 6. Cheating Scoundrel と Violent Gusto の攻撃時の誘発、Exorcism と Avast / Loot の命中誘発の組み合わせの ORDERTRIGGERS — 0.2 の規則からの推測（Exorcism＋Hook、Loot ×2 は実機）。
 7. Loot the Arsenal と Conqueror の命中が同時のとき、後から解決した方は空振り — 推測。
@@ -364,6 +364,7 @@ Restless Bones は go again を持たない（効果で得る）。Swiftwater Sl
 | s11 | t_vg.py aura/none | p1 のオーラ Loan Shark（none は無し） | Gusto → 攻撃時の層 → `choose theirauras loan_shark` → p1 の手札へ → 命中時の層 |
 | s12 | t_pup.py | p2 手札 Puppetry・Exorcism・Anka・Sunken・Riches、Ally Riggermortis | Puppetry（Anka を捨てて 0）→ Exorcism → Hook → Riggermortis 10 点 → ORDERTRIGGERS → go again |
 | s13 | t_gnq.py | p2 手札 GNQ・Scooba・Chum・Sunken・Riggermortis | GNQ → Boots → Scooba（回数 2→1）→ Chum（コスト 1）→ 効果消える |
+| s15 | t_cs3.py | p2 手札 Scoundrel・Sunken、Ally Riggermortis | Scoundrel → Riggermortis の攻撃 6 点、wager の誘発なし、`-BUFF` が残る |
 | s14 | t_lde.py sealegs | p2 手札 Restless・Sunken・Sea Legs | Restless の攻撃時に Sea Legs を捨て → Rum |
 
 注意（実機の進め方）: Talishar は優先権を自動でパスし、強制ピッチも自動で行う（s8 で Sunken Treasure が自動でピッチされた）。固定の入力列は `current` を見てパスすること。`{"until":"PROMPT"}` は誘発の層やプロンプトを飛ばして先まで進むことがある（自動選択の 1 択も含めて進む）ので、細かく見るときは 1 回ずつパスする。
