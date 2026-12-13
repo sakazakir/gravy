@@ -208,6 +208,7 @@ fn ally_ability_names(g: &Game, p: u8, c: u8, afford: bool) -> u16 {
 // ======================= 合法手（IsPlayable）=======================
 /// 手札・アーセナル・墓地のカードをプレイできるか。
 pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
+    if let Some(r) = v11_k1::hand_playable(g, p, c, phase, main_ok, from, strict) { return r; } // v1.1 K1
     let info = ci(c);
     let excl = if from == F_HAND { c } else { 0 };
     let affordable = |g: &Game, p: u8, cost: i8, e: u8| !strict || affordable(g, p, cost, e);
@@ -454,6 +455,7 @@ pub fn play_cost(_g: &Game, card: u8, from: u8, ability: u8) -> i8 {
             if card == FEARLESS_CONFRONTATION_BLUE && ability == BTN_INSTANT {
                 return 0;
             }
+            if let Some(c) = v11_k1::play_cost(_g, card, from) { return c; } // v1.1 K1
             ci(card).cost.max(0)
         }
     }
@@ -493,6 +495,7 @@ pub fn add_prepitch_dq(g: &mut Game, card: u8, from: u8, _idx: u8) {
             g.add_dq(OP_C_FEARLESS_NOTEQ, p, 0, false);
             g.add_dq(OP_C_FEARLESS_DISCARD, p, 0, true);
         }
+        _ if card == SKELETAL_PUPPETRY_BLUE => v11_k1::add_prepitch_dq(g, card), // v1.1 K1
         _ => {}
     }
 }
@@ -552,7 +555,9 @@ pub fn pay_ability_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
     }
 }
 
-pub fn pay_additional_costs(_g: &mut Game, _card: u8, _from: u8, _idx: u8) {}
+pub fn pay_additional_costs(_g: &mut Game, _card: u8, _from: u8, _idx: u8) {
+    v11_k1::pay_additional_costs(_g, _card); // v1.1 K1
+}
 
 pub fn card_play_triggers(_g: &mut Game, _card: u8, _from: u8) {}
 
@@ -615,6 +620,7 @@ pub fn on_attack(g: &mut Game, card: u8, from: u8, _idx: u8) {
             k += 1;
         }
     }
+    v11_k1::on_attack(g, card, from); // v1.1 K1
 }
 
 pub fn on_defense_reaction_resolve(_g: &mut Game, _card: u8, _player: u8) {}
@@ -776,6 +782,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             BLOOD_IN_THE_WATER_RED => {
                 g.add_layer(Layer { kind: LK_TRIGGER, player: p, card: BLOOD_IN_THE_WATER_RED, ..Default::default() });
             }
+            c if v11_k1::is_mine(c) => v11_k1::play_ability(g, l), // v1.1 K1
             _ => {}
         },
     }
@@ -937,6 +944,7 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
         E_AVAST => ci(a.card).pirate && a.from == F_PLAY && is_ally_card(a.card),
         // SEAShared.php:168,196、MPGShared.php:44
         E_GOLDKISS | E_JITTERY | E_FEARLESS => true,
+        id if v11_k1::is_my_effect(id) => v11_k1::combat_effect_active(g, id), // v1.1 K1
         _ => false,
     }
 }
@@ -959,6 +967,7 @@ pub fn effect_name(id: u8) -> &'static str {
         E_SAWBONES => "sawbones_dock_hand_yellow",
         E_FEARLESS => "fearless_confrontation_blue",
         E_CARRION => "carrion_crown",
+        id if v11_k1::is_my_effect(id) => v11_k1::effect_name(id), // v1.1 K1
         _ => "?",
     }
 }
@@ -988,6 +997,7 @@ pub fn effect_card(id: u8) -> u8 {
         E_FEARLESS => FEARLESS_CONFRONTATION_BLUE,
         E_CARRION => CARRION_CROWN,
         E_GRAVY => GRAVY_BONES_SHIPWRECKED_LOOTER,
+        id if v11_k1::is_my_effect(id) => v11_k1::effect_card(id), // v1.1 K1
         _ => 0,
     }
 }
@@ -1003,6 +1013,7 @@ pub fn attack_has_go_again(g: &Game) -> bool {
     if a.from != F_PLAY && ci(a.card).go_again {
         return true;
     }
+    if v11_k1::attack_go_again(g, a) { return true; } // v1.1 K1
     a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED && high_tide(g, a.player)
 }
 
@@ -1017,10 +1028,8 @@ pub fn hit_effects(g: &mut Game, hero: bool) {
         g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: a.card, ability: TR_HIT, ..Default::default() });
     }
     // 攻撃に付いた効果のヒット時の誘発は、今ターンの効果を後ろから見て積む（NetworkingLibraries.php:2044-2050）
-    for j in (0..g.cc_hit_n).rev() {
-        let card = if g.cc_hit_seq & (1 << j) != 0 { GOLD_BAITED_HOOK } else { AVAST_YE_BLUE };
-        g.add_layer(Layer { kind: LK_TRIGGER, player: m, card, ability: TR_HIT, ..Default::default() });
-    }
+    // v1.1 K1: Loot the Hold / Arsenal と並びを混ぜるため、cc_hit_seq ではなく今ターンの効果（active）を後ろから見る
+    v11_k1::effect_hit_triggers(g, m);
 }
 
 pub fn resolution_step_triggers(_g: &mut Game) {}
@@ -1097,6 +1106,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             g.add_dq(OP_C_LOAN_NOTEQ, p, 0, false);
             g.add_dq(OP_C_LOSE2, g.main, 0, true);
         }
+        c if v11_k1::is_mine(c) => v11_k1::process_trigger(g, l), // v1.1 K1
         AVAST_YE_BLUE => g.put_item(GOLD, g.main, 1),
         GOLD_BAITED_HOOK => {
             g.add_dq(OP_C_HOOK_OPTS, p, 0, false);
@@ -1501,6 +1511,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             }
             Ret::Static(last)
         }
+        op if v11_k1::is_my_op(op) => v11_k1::exec_op(g, f, last), // v1.1 K1
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

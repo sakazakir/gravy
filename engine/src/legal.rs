@@ -82,6 +82,11 @@ impl Game {
                     out.push(Action::new(A_BUTTON, self.opts[i].idx));
                 }
             }
+            cards::v11_k1::PH_CHOOSETRIG => {
+                // v1.1 K1: CHOOSETRIGGERS（パスは Mine と同じなので数えない。TALISHAR_PROTOCOL.md §5.3）
+                out.push(Action::new(A_BUTTON, cards::v11_k1::BTN_MINE));
+                out.push(Action::new(A_BUTTON, cards::v11_k1::BTN_THEIRS));
+            }
             PH_ORDERTRIG => {
                 // 違う並びすべて（ORDERTRIGGERS のパスは既定の並びと同じなので数えない。TALISHAR_PROTOCOL.md §5.3）
                 let n = self.n_opts as usize;
@@ -135,6 +140,7 @@ impl Game {
             Z_THEIRALLY => self.p[th].allies[i].card,
             8 => self.p[th].hero(),
             Z_EFFECT => crate::cards::effect_card(self.eff[i].id),
+            crate::cards::v11_k1::Z_THEIRARS => self.p[th].arsenal, // v1.1 K1
             _ => 0,
         }
     }
