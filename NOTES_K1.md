@@ -31,3 +31,13 @@
 ## 計測（条件つきの参考値。コンテナは負荷 15 前後）
 
 - bench（v1 のデッキ）: 変更前 1089 ns/手・1382 ns/判断、変更後 1028〜1299 ns/手（3 回。手数は同じ 2011076 手で挙動は不変）。Game 2456 バイト（変わらず）。
+
+## 照合の結果（2026-12-13 最終）
+
+- 自分の記録: 96 局（seed 41000〜41023・41024〜41055: 6 枚、41100〜41107: Scoundrel/Puppetry/Arsenal、41200〜41231: Scoundrel/Puppetry/Arsenal/Sink）が**全局最後まで一致**（63877 手）。
+  `/mnt/project-files/gravy/traces_k/K1.tar.gz`（tr〜tr5 と照合の道具）。CHOOSETRIGGERS 19 回、MAYCHOOSEHAND 120 回、ORDERTRIGGERS、Puppetry の pass 341 回などを含む。
+- エンジン主導: lockstep.py 4 局一致。lock2.py（`mod_k1.py`）80 局: 78 局一致、2 局（seed 136・166）は連鎖上の Dead Threads の自動パスのずれ（F の担当範囲。K1 のカードではない）。
+  `mod_wager0.py`（手札 0 で wager に負け）・`mod_lde.py`（デッキ 0 の LDE）も一致。
+- traces_v11b（200 局）: 最後まで一致 0 局（他の担当のカードが未実装で早く止まる。一致手数の分布は 0〜49 手 187 局、50〜99 手 12 局、100〜149 手 1 局）。
+  止まった所の前後に K1 のカードが出る 22 局を見たが、原因はすべて他のカード（Crown of Dominion の開始時の Gold、Restless Bones／Jittery 色違いの攻撃時の選択、Crown of Providence、Sea Floor Salvage、Oysten など）。K1 のカードが原因のずれは 0。
+- cargo test 75 件成功、replay traces 66/66・traces2 96/96、selfplay 300 局×2（K1 のカード入りデッキ）不変量 OK。
