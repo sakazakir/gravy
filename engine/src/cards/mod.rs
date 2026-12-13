@@ -182,6 +182,7 @@ fn ally_attack_cost(c: u8) -> i8 {
     match c {
         ANKA_DRAG_UNDER_YELLOW | RIGGERMORTIS_YELLOW | SAWBONES_DOCK_HAND_YELLOW => 1,
         SCOOBA_SALTY_SEA_DOG_YELLOW => 3,
+        c if v11_k3::is_mine(c) => v11_k3::attack_cost(c),
         _ => 0,
     }
 }
@@ -197,6 +198,7 @@ fn ally_ability_names(g: &Game, p: u8, c: u8, afford: bool) -> u16 {
             }
         }
         SAWBONES_DOCK_HAND_YELLOW => b |= 1,
+        c if v11_k3::modal(c) => b |= (!afford || affordable(g, p, v11_k3::instant_cost(c), 0)) as u16,
         _ => {}
     }
     if ally_can_attack(g, p) && (!afford || affordable(g, p, ally_attack_cost(c), 0)) {
@@ -267,11 +269,13 @@ pub fn ally_playable(g: &Game, p: u8, i: usize, phase: u8, _main_ok: bool, stric
             }
             SAWBONES_DOCK_HAND_YELLOW => (p == g.main && g.ap > 0 && ally_can_attack(g, p)) || instant_phase(phase),
             RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW => phase == PH_M && g.ap > 0,
+            c if v11_k3::modal(c) => (p == g.main && g.ap > 0 && ally_can_attack(g, p)) || instant_phase(phase),
+            c if v11_k3::attack_only(c) => phase == PH_M && g.ap > 0,
             _ => false,
         };
     }
     match a.card {
-        CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW => {
+        c if c == CHUM_FRIENDLY_FIRST_MATE_YELLOW || c == ANKA_DRAG_UNDER_YELLOW || c == SAWBONES_DOCK_HAND_YELLOW || v11_k3::modal(c) => {
             // 選べる能力が 1 つ以上あること（行き止まりの除外、TALISHAR_PROTOCOL.md §5.2）
             if !(instant_phase(phase) || (p == g.main && g.ap > 0)) {
                 return false;
@@ -292,7 +296,7 @@ pub fn ally_playable(g: &Game, p: u8, i: usize, phase: u8, _main_ok: bool, stric
             names != 0
         }
         // 攻撃だけの Ally（能力の種類 AA。IsPlayable の最後の switch で phase == M）
-        RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW => {
+        c if c == RIGGERMORTIS_YELLOW || c == SCOOBA_SALTY_SEA_DOG_YELLOW || v11_k3::attack_only(c) => {
             phase == PH_M && p == g.main && g.ap > 0 && affordable(g, p, ally_attack_cost(a.card), 0)
         }
         _ => false,
@@ -323,6 +327,7 @@ pub fn can_play_as_instant(g: &Game, card: u8, from: u8, _idx: u8) -> bool {
         F_PLAY => match card {
             GOLDKISS_RUM => true,
             SAWBONES_DOCK_HAND_YELLOW => true,
+            c if v11_k3::modal(c) => true,
             CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW => hand_has_wg(g, g.current),
             _ => false,
         },
@@ -348,6 +353,7 @@ pub fn resolved_ability_type(g: &Game, card: u8, from: u8, _idx: u8) -> u8 {
             GOLD => AT_A,
             GOLDKISS_RUM => AT_I,
             RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW => AT_AA,
+            c if v11_k3::attack_only(c) => AT_AA,
             _ => {
                 if pend && g.pend_ability == BTN_INSTANT {
                     AT_I
@@ -374,7 +380,7 @@ pub fn resolved_ability_type(g: &Game, card: u8, from: u8, _idx: u8) -> u8 {
 }
 
 pub fn default_ability(card: u8, from: u8) -> u8 {
-    if from == F_PLAY && matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) {
+    if from == F_PLAY && (matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) || v11_k3::attack_only(card)) {
         BTN_ATTACK
     } else {
         AB_NONE
@@ -391,7 +397,7 @@ pub fn is_attack_play(g: &Game, card: u8, from: u8, ability: u8) -> bool {
             match ability {
                 BTN_ATTACK => true,
                 BTN_INSTANT => false,
-                _ => matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) || !can_play_as_instant(g, card, from, 0),
+                _ => (matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) || v11_k3::attack_only(card)) || !can_play_as_instant(g, card, from, 0),
             }
         }
         F_EQUIP => false,
@@ -422,7 +428,7 @@ pub fn goes_on_chain(g: &Game, card: u8, from: u8, ability: u8, is_block: bool) 
     }
     match from {
         F_EQUIP => false,
-        F_PLAY => is_ally_card(card) && (ability == BTN_ATTACK || matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW)),
+        F_PLAY => is_ally_card(card) && (ability == BTN_ATTACK || (matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) || v11_k3::attack_only(card))),
         _ => {
             let _ = g;
             ci(card).ty == TY_ATTACK && !(card == FEARLESS_CONFRONTATION_BLUE && ability == BTN_INSTANT)
@@ -444,10 +450,10 @@ pub fn play_cost(_g: &Game, card: u8, from: u8, ability: u8) -> i8 {
             GOLD => 2,
             GOLDKISS_RUM => 0,
             _ => {
-                if ability == BTN_ATTACK || matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) {
+                if ability == BTN_ATTACK || (matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) || v11_k3::attack_only(card)) {
                     ally_attack_cost(card)
                 } else {
-                    0
+                    v11_k3::instant_cost(card)
                 }
             }
         },
@@ -466,7 +472,7 @@ pub fn play_cost(_g: &Game, card: u8, from: u8, ability: u8) -> i8 {
 pub fn add_prepitch_dq(g: &mut Game, card: u8, from: u8, _idx: u8) {
     let p = g.current;
     match from {
-        F_PLAY if matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW) => {
+        F_PLAY if matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW) || v11_k3::modal(card) => {
             let names = ally_ability_names(g, p, card, false);
             if names != 0 {
                 g.add_dq(OP_ABILITYCHOICE, p, names, false);
@@ -553,6 +559,7 @@ pub fn pay_ability_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
         g.add_dq(OP_C_WG_OPTS, p, 0, false);
         g.add_dq(OP_C_DISCARD_HAND, p, 0, true);
     }
+    v11_k3::pay_ability_costs(g, card, from, idx);
 }
 
 pub fn pay_additional_costs(_g: &mut Game, _card: u8, _from: u8, _idx: u8) {
@@ -634,7 +641,7 @@ pub fn resolve_permanent(g: &mut Game, card: u8, from: u8, player: u8) {
     let pl = player as usize;
     if info.sub == SUB_ALLY {
         let uid = g.new_uid();
-        g.p[pl].add_ally(Ally { card, status: 2, life: info.ally_health, tapped: false, uid });
+        g.p[pl].add_ally(Ally { card, status: 2, life: info.ally_health, tapped: false, uid, power: 0 });
     } else if info.sub == SUB_AURA {
         g.p[pl].auras.push(card);
     }
@@ -696,6 +703,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 g.add_dq(OP_C_SCOOBA_OPTS, p, 0, true);
                 g.add_dq(OP_C_SCOOBA_DO, p, 0, true);
             }
+            c if v11_k3::is_mine(c) => v11_k3::play_ability(g, l),
             _ => {}
         },
         _ => match l.card {
@@ -906,6 +914,7 @@ pub fn attack_power(g: &Game) -> i16 {
     if a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED && high_tide(g, a.player) {
         pow += 1;
     }
+    pow += v11_k3::attack_power_mod(g); // v1.1 K3: Ally の +1 力カウンター
     pow
 }
 
@@ -1018,6 +1027,9 @@ pub fn attack_has_go_again(g: &Game) -> bool {
         return true;
     }
     if v11_k1::attack_go_again(g, a) { return true; } // v1.1 K1
+    if v11_k3::attack_go_again(a) {
+        return true;
+    }
     a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED && high_tide(g, a.player)
 }
 
@@ -1135,6 +1147,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             }
         }
         c if v11_k2::is_mine_trigger(c) => v11_k2::process_trigger(g, l),
+        c if v11_k3::is_mine(c) => v11_k3::process_trigger(g, l),
         _ => {}
     }
 }
@@ -1519,6 +1532,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         }
         op if v11_k1::is_my_op(op) => v11_k1::exec_op(g, f, last), // v1.1 K1
         op if v11_k2::is_my_op(op) => v11_k2::exec_op(g, f, last),
+        op if v11_k3::is_my_op(op) => v11_k3::exec_op(g, f, last),
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)
@@ -1547,5 +1561,5 @@ pub fn in_transit(g: &Game, p: u8) -> (usize, usize) {
 
 /// 能力の種類を選ぶカード（GetAbilityTypes が空でない）。
 pub fn is_modal(card: u8) -> bool {
-    matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW | FEARLESS_CONFRONTATION_BLUE)
+    matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW | FEARLESS_CONFRONTATION_BLUE) || v11_k3::modal(card)
 }

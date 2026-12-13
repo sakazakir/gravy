@@ -64,6 +64,19 @@ fn ids(v: &Value) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// 1 人の Ally のカード（場・手札・デッキ・墓地・アーセナルの合計）が MAX_ALLY を超えるとエラー
+/// （全部が場に出ると Ally の配列が溢れるので、そういうデッキ・シナリオは受け付けない。PR #1 レビュー 重大3、v1.1 K3）。
+/// 攻撃対象の行動番号（A_TARGET、区間 32）は 1+スロット ≤ MAX_ALLY なのでヒーロー（0）と重ならない。
+pub fn check_ally_limit(c: &Config) -> Result<(), String> {
+    for (k, s) in c.p.iter().enumerate() {
+        let n = [&s.allies, &s.hand, &s.deck, &s.grave, &s.arsenal].iter().map(|z| z.iter().filter(|&&x| ci(x).sub == SUB_ALLY).count()).sum::<usize>();
+        if n > MAX_ALLY {
+            return Err(format!("p{}: {} Ally cards exceed MAX_ALLY ({})", k + 1, n, MAX_ALLY));
+        }
+    }
+    Ok(())
+}
+
 impl Config {
     /// runner.php に渡すシナリオ（make_scenario.py の出力）から。
     pub fn from_scenario_json(s: &str) -> Result<Config, String> {
@@ -89,13 +102,7 @@ impl Config {
         }
         c.first = (v["first"].as_u64().unwrap_or(1) as u8).clamp(1, 2) - 1;
         c.turn = v["turn"].as_u64().unwrap_or(0) as u16;
-        // 場の Ally は MAX_ALLY - 1 体まで（攻撃対象の行動番号 A_TARGET は 1+スロットを 4 ビットで持ち、スロット 15 がヒーローと
-        // 衝突する: PR #1 レビュー 重大3）。黙って動かさずエラーにする
-        for k in 0..2 {
-            if c.p[k].allies.len() > MAX_ALLY - 1 {
-                return Err(format!("scenario p{}: {} allies on the field (the engine supports at most {})", k + 1, c.p[k].allies.len(), MAX_ALLY - 1));
-            }
-        }
+        check_ally_limit(&c)?; // v1.1 K3
         Ok(c)
     }
 
@@ -113,11 +120,6 @@ impl Config {
                 }
             }
         }
-        // デッキの Ally カードは MAX_ALLY - 1 枚まで（全部が場に出ても攻撃対象の行動番号が衝突しない: PR #1 レビュー 重大3）
-        let n_ally = cards.iter().filter(|&&id| ci(id).sub == SUB_ALLY).count();
-        if n_ally > MAX_ALLY - 1 {
-            return Err(format!("deck has {n_ally} ally cards (the engine supports at most {})", MAX_ALLY - 1));
-        }
         let mut rng = Rng::new(seed);
         let mut c = Config::default();
         for k in 0..2 {
@@ -129,6 +131,7 @@ impl Config {
             c.p[k] = SideConfig { hero, equip: equip.clone(), hand: d[..4].to_vec(), deck: d[4..].to_vec(), life: None, ..Default::default() };
         }
         c.first = (rng.next() & 1) as u8;
+        check_ally_limit(&c)?; // v1.1 K3
         Ok(c)
     }
 }
@@ -226,7 +229,7 @@ impl Game {
             }
             for &x in &s.allies {
                 let uid = g.new_uid();
-                g.p[k].add_ally(Ally { card: x, status: 2, life: ci(x).ally_health, tapped: false, uid });
+                g.p[k].add_ally(Ally { card: x, status: 2, life: ci(x).ally_health, tapped: false, uid, power: 0 });
             }
         }
         g.n_layers = 0;

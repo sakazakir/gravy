@@ -517,9 +517,10 @@ fn fearless_block_with_missing_target_vanishes_unless_ability_index_is_attack() 
     }
 }
 
-/// 相手の Ally が 16 体だと攻撃対象の行動番号（A_TARGET、1+スロットの下 4 ビット）がヒーローと重なるので、
-/// Ally のカードが 15 枚を超えるデッキと、場の Ally が 15 体を超えるシナリオは設定の時点でエラーにする（PR #1 レビュー 重大3）。
-/// 溢れ（17 体目）は release でも Game::overflowed で分かる。
+/// Ally のカード（場・手札・デッキ・墓地・アーセナルの合計）が MAX_ALLY を超えるデッキ・シナリオは設定の時点でエラーにする
+/// （PR #1 レビュー 重大3。v1 は 1+スロットの下 4 ビットで 16 体目がヒーローと重なったので 15 枚までだった。v1.1 は A_TARGET の
+/// 区間が 32・MAX_ALLY が 24 で、全部が場に出ても攻撃対象の行動番号は重ならない）。溢れ（MAX_ALLY+1 体目）は release でも
+/// Game::overflowed で分かる。
 #[test]
 fn too_many_allies_are_rejected_and_overflow_is_flagged() {
     let deck = |n: usize| {
@@ -528,23 +529,26 @@ fn too_many_allies_are_rejected_and_overflow_is_flagged() {
             40 - n
         )
     };
-    assert!(Config::from_deck_json(&deck(15), 1).is_ok());
-    assert!(Config::from_deck_json(&deck(16), 1).is_err());
+    assert!(Config::from_deck_json(&deck(MAX_ALLY), 1).is_ok());
+    assert!(Config::from_deck_json(&deck(MAX_ALLY + 1), 1).is_err());
     let side = |n: usize| {
         let a = vec![r#""riggermortis_yellow""#; n].join(",");
         format!(r#"{{"hero":"gravy_bones_shipwrecked_looter","equip":["carrion_crown"],"hand":[],"deck":["avast_ye_blue"],"allies":[{a}]}}"#)
     };
     let sc = |n: usize| format!(r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#, side(0), side(n));
-    assert!(Config::from_scenario_json(&sc(15)).is_ok());
-    assert!(Config::from_scenario_json(&sc(16)).is_err());
-    let mut g = Game::new(&Config::from_scenario_json(&sc(15)).unwrap(), 1);
+    assert!(Config::from_scenario_json(&sc(MAX_ALLY)).is_ok());
+    assert!(Config::from_scenario_json(&sc(MAX_ALLY + 1)).is_err());
+    let mut g = Game::new(&Config::from_scenario_json(&sc(MAX_ALLY - 1)).unwrap(), 1);
     assert!(!g.overflowed());
+    // 攻撃対象の行動番号はヒーロー（0）とも互いにも重ならない
+    assert!(Action::new(A_TARGET, MAX_ALLY as u8).index() < ACTION_START[A_TARGET as usize + 1]);
+    assert_ne!(Action::new(A_TARGET, MAX_ALLY as u8).index(), Action::new(A_TARGET, 0).index());
     for _ in 0..2 {
         let a = g.p[1].allies[0];
         g.p[1].add_ally(a);
     }
     assert_eq!(g.p[1].n_allies as usize, MAX_ALLY);
-    assert!(g.overflowed(), "17 体目は捨てられ、印が残る");
+    assert!(g.overflowed(), "MAX_ALLY+1 体目は捨てられ、印が残る");
     let mut h = Game::new(&Config::from_scenario_json(&sc(0)).unwrap(), 1);
     for _ in 0..MAX_HAND + 1 {
         h.p[0].hand.push(AVAST_YE_BLUE);

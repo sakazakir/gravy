@@ -441,7 +441,7 @@ impl Game {
                 for k in (0..self.n_layers as usize).rev() {
                     let l = self.layers[k];
                     if l.kind == LK_PRETRIGGER && l.player == p && (self.n_opts as usize) < 8 {
-                        let c = l.card;
+                        let c = cards::v11_k3::order_key(&l); // v1.1 K3: WATERYGRAVE はカードと別の鍵
                         if !self.opts[..self.n_opts as usize].iter().any(|o| o.idx == c) {
                             uniq += 1;
                         }
@@ -535,7 +535,7 @@ impl Game {
         for &c in cards {
             if let Some(k) = (0..self.n_layers as usize).rev().find(|&k| {
                 let l = self.layers[k];
-                l.kind == LK_PRETRIGGER && l.player == p && l.card == c
+                l.kind == LK_PRETRIGGER && l.player == p && cards::v11_k3::order_key(&l) == c
             }) {
                 let mut l = self.layers[k];
                 l.kind = LK_TRIGGER;
@@ -1189,6 +1189,7 @@ impl Game {
     /// DestroyAlly: 墓地へ（Chum の効果も消す）。
     pub fn destroy_ally(&mut self, player: u8, i: usize) {
         let a = self.p[player as usize].remove_ally(i);
+        cards::v11_k3::ally_destroyed(self, player, a); // v1.1 K3: 死亡時の能力（AllyDestroyedAbility）は墓地より先
         // RemoveAllyEffects: Chum の「攻撃対象にしなければならない」。相手の最初の Chum の効果の対象がこの Ally のときだけ
         // それを消す（AllyAbilities.php:118。2 つ目以降の効果の対象が死んでも残る。trace g2008 #482）
         let other = 1 - player;

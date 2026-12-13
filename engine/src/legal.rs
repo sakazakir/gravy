@@ -80,6 +80,9 @@ impl Game {
                     if self.opts[i].idx == BTN_ATTACK && !cards::button_attack_affordable(self) {
                         continue;
                     }
+                    if self.opts[i].idx == BTN_INSTANT && !cards::v11_k3::button_instant_affordable(self) {
+                        continue;
+                    }
                     out.push(Action::new(A_BUTTON, self.opts[i].idx));
                 }
             }
@@ -108,6 +111,9 @@ impl Game {
     }
 
     fn gen_option_moves(&self, out: &mut ActionList) {
+        if cards::v11_k3::is_ally_slot_prompt(self) {
+            return cards::v11_k3::ally_slot_moves(self, out); // v1.1 K3: Moray の対象（Ally をスロットで区別）
+        }
         for i in 0..self.n_opts as usize {
             let o = self.opts[i];
             if o.zone == 8 {
@@ -372,6 +378,7 @@ impl Game {
                 let Some(i) = self.p[pl].items.find(arg) else { return };
                 self.play_card(arg, F_PLAY, i as u8);
             }
+            A_ALLY if cards::v11_k3::is_ally_slot_prompt(self) => self.continue_dq(Lr::Mz(Z_MYALLY, arg)), // v1.1 K3
             A_ALLY => {
                 let i = arg as usize;
                 self.p[pl].allies[i].status = 1;
@@ -556,7 +563,7 @@ impl Game {
                 let me = &self.p[self.current as usize];
                 let a = me.allies[first.idx as usize];
                 let b = me.allies[o.idx as usize];
-                if a.card != b.card || a.life != b.life || a.status != b.status || a.tapped != b.tapped {
+                if a.card != b.card || a.life != b.life || a.status != b.status || a.tapped != b.tapped || a.power != b.power {
                     return false;
                 }
             } else if self.opt_card(o) != self.opt_card(first) {

@@ -8,7 +8,7 @@ use crate::types::*;
 pub const MAX_HAND: usize = 24;
 pub const MAX_DECK: usize = 80; // 開始時のデッキ（手札 4 枚を引いた後）は最大 76 枚
 pub const MAX_GRAVE: usize = 96; // 自分のデッキ全部＋対象の無いブロックの重複（card_adj）
-pub const MAX_ALLY: usize = 16; // デッキの Ally は 15 枚
+pub const MAX_ALLY: usize = 24; // v1.1 K3: 16 → 24（Ally を 16 枚以上入れたデッキが探索で出る）。行動番号の A_ALLY・A_TARGET の区間は 32
 pub const MAX_LAYERS: usize = 16;
 pub const MAX_DQ: usize = 48;
 pub const MAX_EFF: usize = 24;
@@ -47,6 +47,8 @@ pub struct Ally {
     pub life: i8,
     pub tapped: bool,
     pub uid: u16,
+    /// v1.1 K3: +1 力カウンターの数（Talishar の AllyPieces の piece 9。Moray le Fay）。場を離れるまで残る
+    pub power: i8,
 }
 
 /// 今ターンの効果（Talishar の currentTurnEffects）。
