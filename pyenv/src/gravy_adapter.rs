@@ -56,7 +56,7 @@ impl GravyCfg {
                 return Err(format!("デッキが {} 枚（上限 {}）", all.len(), gravy_engine::game::MAX_DECK));
             }
             all.sort_unstable();
-            sides[k] = SideConfig { hero: s.hero, equip: s.equip.clone(), deck: all, hand: vec![], life: None };
+            sides[k] = SideConfig { hero: s.hero, equip: s.equip.clone(), deck: all, hand: vec![], life: None, ..Default::default() };
         }
         if max_decisions == 0 {
             return Err("max_decisions は 1 以上".into());
