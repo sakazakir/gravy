@@ -39,6 +39,7 @@ fn zone_prefix(z: u8) -> &'static str {
         Z_MYALLY => "MYALLY",
         Z_THEIRALLY => "THEIRALLY",
         Z_EFFECT => "CURRENTTURNEFFECTS",
+        crate::cards::v11_k1::Z_THEIRARS => "THEIRARS", // v1.1 K1
         _ => "THEIRCHAR",
     }
 }
@@ -121,7 +122,8 @@ impl Game {
             "past_link_cards": past_link_cards,
             "discard_pieces": 3,
             "context": crate::cards::ctx_name(self.ctx),
-            "option_cards": self.opts[..self.n_opts as usize].iter().map(|&o| id(self.opt_card(o))).collect::<Vec<_>>(),
+            // v1.1 K1: ORDERTRIGGERS・BUTTONINPUT・CHOOSETRIGGERS の opts はゾーンの添字ではない（カード ID 24 以上で手札の範囲外を読んでいた）
+            "option_cards": if matches!(self.phase, PH_ORDERTRIG | PH_BUTTON | crate::cards::v11_k1::PH_CHOOSETRIG) { Vec::new() } else { self.opts[..self.n_opts as usize].iter().map(|&o| id(self.opt_card(o))).collect::<Vec<_>>() },
         });
         for k in 0..2 {
             let p = &self.p[k];
@@ -266,6 +268,7 @@ fn zone_name(z: u8) -> &'static str {
         Z_THEIRITEMS => "theiritems",
         Z_MYALLY => "myally",
         Z_THEIRALLY => "theirally",
+        crate::cards::v11_k1::Z_THEIRARS => "theirarsenal", // v1.1 K1（推測: 自動で選ばれるので記録には出ない見込み）
         _ => "theirchar",
     }
 }
@@ -342,6 +345,10 @@ pub fn normalize(&self, a: Action) -> Value {
         A_BUTTON => {
             let label = if arg == BTN_ATTACK {
                 "Attack"
+            } else if arg == crate::cards::v11_k1::BTN_MINE {
+                "Mine" // v1.1 K1: CHOOSETRIGGERS
+            } else if arg == crate::cards::v11_k1::BTN_THEIRS {
+                "Theirs"
             } else if g.pend_from == F_HAND {
                 "Ability"
             } else {

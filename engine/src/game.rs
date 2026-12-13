@@ -196,6 +196,7 @@ pub fn phase_name(p: u8) -> &'static str {
         PH_ORDERTRIG => "ORDERTRIGGERS",
         PH_STARTTURN => "STARTTURN",
         PH_MAYCHOOSEDECK => "MAYCHOOSEDECK",
+        crate::cards::v11_k1::PH_CHOOSETRIG => "CHOOSETRIGGERS", // v1.1 K1
         _ => "?",
     }
 }

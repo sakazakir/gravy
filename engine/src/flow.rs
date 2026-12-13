@@ -495,14 +495,20 @@ impl Game {
         }
         // 両者に誘発があると CHOOSETRIGGERS（Mine/Theirs）で手番に聞く。v1 の trace では出ていないので未実装（TODO.md）。
         // 推測: 既定の "Theirs"（手番の誘発を先に積む = 後で解決）として扱う。
-        let _ = (mainn, defn);
+        // v1.1 K1: 両者に誘発があれば CHOOSETRIGGERS（CardLogic.php:488-507。sub つき）
+        if mainn > 0 && defn > 0 {
+            self.add_dq(cards::v11_k1::OP_K1_CHOOSETRIG, self.main, 0, true);
+            self.add_dq(OP_TRIGGERORDER, self.main, 1, true);
+            return;
+        }
         self.add_dq(OP_TRIGGERORDER, self.main, 1, false);
     }
 
     /// TRIGGERORDERING（GameLogic.php:3555-3608）: 先に積む人（"Theirs" なら手番）→ もう 1 人の順に、
     /// ORDERTRIGGERS で順を聞くか、PRETRIGGER を TRIGGER にして層の一番上へ移す。
     fn trigger_ordering(&mut self, _last: Lr) {
-        let first = self.main;
+        // v1.1 K1: CHOOSETRIGGERS の "Mine" なら防御側から積む（= 手番の誘発が先に解決。GameLogic.php:3556）
+        let first = if _last == Lr::Num(cards::v11_k1::BTN_MINE as i16) { self.def() } else { self.main };
         // 最後の TRIGGERTRIGGERS（このプールでは何もしない）の答える人は手番。誘発を積んだ後の優先権はここから
         self.prepend_dq(OP_NOOP, self.main, 0, false);
         self.prepend_dq(OP_NOOP, self.def(), 0, false);
@@ -1211,6 +1217,7 @@ impl Game {
             self.cc_damage += dmg;
             cards::hit_effects(self, self.attack_target_ally == 0);
         }
+        cards::v11_k1::resolve_wagers(self); // v1.1 K1: ResolveWagers（NetworkingLibraries.php:2117）
         // ResolveCombatDamage の末尾の ResolveWagers が $EffectContext を攻撃のカードにする（Keywords.php:479、
         // NetworkingLibraries.php:2117。ヒットしてもしなくても）
         if self.n_chain > 0 {
