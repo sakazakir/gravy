@@ -9,19 +9,24 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | ファイル | 役割 |
 |---|---|
 | `src/game.rs` | 状態（`Game`・`Player`・`Layer`・`Effect` など）。全部固定長の POD（`Copy`）で、ヒープを持たない。ゾーン操作（墓地・アイテム・効果の出し入れ） |
-| `src/types.rs` | フェイズ・行動（`Action` = 種類<<8 \| 引数、`N_ACTIONS` = 528 の固定添字）・`ActionList`・固定長の `Zone<N>` |
-| `src/config.rs` | 開始局面（シナリオ JSON・デッキ JSON から）と `Game::new` |
+| `src/types.rs` | カード表の行（`CardInfo`）・行動（`Action` = 種類<<11 \| 引数、`N_ACTIONS` = 2868 の固定添字、`action_table()`）・`ActionList`・固定長の `Zone<N>` |
+| `src/know.rs` | 既知情報の追跡（デッキの上・下の既知、手札・デッキにあると知られているカード）。規則では読まない（観測と determinize 用） |
+| `src/config.rs` | 開始局面（シナリオ JSON・デッキ JSON から。未実装のカードは拒否）と `Game::new`、`determinize` |
 | `src/flow.rs` | 進行の本体。Talishar の決定キュー（`dq`、`OP_*` の継続フレーム）、層（`LK_*`）、優先権、プレイと支払い、チェイン・ダメージ・リンクの終わり・ターンの終わり |
 | `src/legal.rs` | 合法手の列挙（`legal`）、行動の適用（`apply`）、自動処理（`macros` = Talishar の ProcessMacros）。`step` = `apply` + `macros` |
 | `src/cards/mod.rs` | カード固有の部分（直書き）。プレイできるか、能力の種類、プレイ・解決・誘発・ヒット時の効果、カード固有の DQ 操作（`OP_C_*`、100 以上） |
-| `src/cards_gen.rs` | カードの静的データ（生成物） |
+| `src/cards_gen.rs` | カードの静的データ（生成物。`tools/gen_cards.py` が `data/pool.txt`＋`data/pool_v11.txt` と `data/cards.json` から作る） |
+| `src/obs.rs` | 観測の符号化（版 2。方策用と critic 用） |
 | `src/snapshot.rs` | 照合用: runner.php と同じ形の Snapshot、`snapshot_x`（state.x の一部）、行動の正規化入力。対局の経路では使わない |
 | `src/bin/replay.rs` | Talishar の記録（`traces/*.jsonl`）を再生して照合 |
-| `src/bin/selfplay.rs` | 無作為の方策で多数局を流し、不変量（カードの保存など）を確かめる |
+| `src/bin/selfplay.rs` | 無作為の方策で多数局を流し、不変量（カードの保存、既知情報、determinize）を確かめる |
 | `src/bin/bench.rs` | 速さ（1 コア） |
 | `src/bin/serve.rs`・`tools/lockstep.py` | エンジンと Talishar を 1 手ずつ並べて動かす自己照合 |
 | `src/bin/stepper.rs` | デバッグ用: 手順を流して各手の状態を出す |
 | `tests/rules.rs` | 規則ごとの単体テスト |
+| `tests/actions.rs` | 行動番号・行動の表・カード表（implemented）のテスト |
+| `tests/know.rs` | 既知情報の追跡と観測 v2 の既知情報・determinize のテスト |
+| `tests/obs.rs` | 観測（区間の表、隠れ情報と相手のリストの漏れ、席の対称性） |
 | `tests/fixes.rs` | Talishar の記録との照合で見つかったずれの回帰テスト（1 つのずれに 1 つ、根拠の `ファイル:行` と trace の判断点つき） |
 
 ### 動き方の要点
@@ -62,6 +67,79 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 3. 状態を足すときは固定長にする（`Vec` は使わない）。`config.rs` の初期化にも足す。
 4. 根拠の `ファイル:行` をコメントに書き、`tests/fixes.rs`（記録のずれ）か `tests/rules.rs`（規則）にテストを 1 つ足す。
 5. `cargo test --release -q`、`selfplay`、`replay` を通す。
+
+## カード表（cards_gen.rs）
+
+- `python3 tools/gen_cards.py` が `data/cards.json` から作る（`--dump` で先に Talishar からスタッツを取り直す。`implemented` は残る）。
+- カード ID は `data/pool.txt`（v1、ID 1..=30）→ `data/pool_v11.txt`（v1.1 の候補、31..=69）の順。**既存の ID は変えない**（新しいカードは後ろに足す）。
+  上限は 127（`types::MAX_CARD_ID` = 128。墓地の裏向きの印が ID の最上位ビット 0x80 を使う）。
+- `CardInfo` の静的な情報: 種類（`ty`）・サブタイプ（`sub`: 装備の部位 Head/Off-Hand/Chest/Arms/Legs、Item、Ally、Aura、Gem）・クラス（`class` の
+  `CL_PIRATE`・`CL_NECRO`・`CL_GENERIC`、`pirate`・`necro`）・色（`color`、ピッチ値から）・コスト・ピッチ・力・防御・go again・watery grave・
+  high tide・blade break・battleworn・temper・legendary・Ally の体力・`implemented`。
+- `implemented` が false のカード（v1.1 の 39 枚、効果は次のラウンドで実装）を含むデッキ・シナリオは `Config` がエラーで拒否する
+  （`config::implemented_card`）。カードを実装したら `data/cards.json` の `implemented` を true にして生成し直す。
+- v1.1 のカードがトークン（Gold 以外）を作るなら、そのトークンもプールに足す必要がある（今の表には入っていない）。
+
+## 行動番号（Action::index、N_ACTIONS = 2868）
+
+`Action(u16)` = 種類（5 ビット）<<11 | 引数（11 ビット）。番号は種類ごとの区間（`types::ACTION_BLOCKS`・`ACTION_START`）で、区間の大きさは
+カード ID の上限（128）などの固定の上限なので、**プールが増えても番号は変わらない**。種類を足すときは後ろに足す。
+
+| 種類 | 番号 | 区間の大きさ | 引数 |
+|---|---|---|---|
+| `A_PASS` | 0 | 1 | なし |
+| `A_HAND` | 1..=128 | 128 | カード ID（番号 = 1 + ID） |
+| `A_EQUIP` | 129..=136 | 8 | 装備スロット（0 ヒーロー、1..5） |
+| `A_ITEM` | 137..=264 | 128 | カード ID |
+| `A_ALLY` | 265..=296 | 32 | Ally のスロット（`MAX_ALLY` = 16 だが番号は 32 ぶん空ける） |
+| `A_GRAVE` | 297..=424 | 128 | カード ID |
+| `A_ARS_PLAY` | 425 | 1 | なし |
+| `A_TO_ARS` | 426..=553 | 128 | カード ID |
+| `A_PDECK` | 554..=681 | 128 | カード ID |
+| `A_YES` / `A_NO` | 682 / 683 | 1 / 1 | なし |
+| `A_CHOOSE` | 684..=2731 | 16×128 | ゾーン（`Z_*`、4 ビット）×128 + カード ID。ゾーン 8..15 は将来用 |
+| `A_TARGET` | 2732..=2763 | 32 | 0 ヒーロー、1+相手の Ally スロット |
+| `A_BUTTON` | 2764..=2771 | 8 | ボタン（`BTN_*`） |
+| `A_ORDER` | 2772..=2803 | 32 | 誘発の並びの番号 |
+| `A_EFFECT` | 2804..=2867 | 64 | 今ターンの効果 ID（`E_*`） |
+
+`types::action_table()` は全番号の（種類、ゾーン or -1、カード ID or -1、その他の引数 or -1）を返す（方策の頭をカードの埋め込みで共有するため）。
+`Action::new(kind, arg)`（引数 8 ビット）・`Action::choose(zone, card)`・`a.kind()`・`a.arg()`（u16）・`a.zone()`・`a.card()`。
+合法手のバッファ `ActionList` は 128 手まで（選択肢は (ゾーン, カード) で重ならないので、70 種類のプールの両方の墓地でも足りる見込み。溢れたら debug で止まる）。
+
+ゾーンの上限: 手札 24、デッキ 80（CC のデッキ 60〜80 枚）、墓地 96、選択肢 192、ピッチ 16、追放 16、アイテム 40、オーラ 6、Ally 16。
+
+## 既知情報（know.rs）と determinize
+
+人が完全に記憶していれば分かる情報を `Player.kn` に持つ（規則の経路は読まないので、Talishar との一致は変わらない）。
+
+| 項目 | 意味 | 増える経路 | 減る・崩れる経路 |
+|---|---|---|---|
+| `top_pub` | 上から何枚を全員が知っているか | Murderous Rabble・Saltwater Swell の公開（`Deck::Reveal`、SEAShared.php:849-869） | 上から取り除く、切り混ぜ |
+| `top_own`・`ktop` | 上から何枚を持ち主が知っているか（4 枚まで）とそのカード | Compass（`LookAtTopCard`→PEEKTOPCARD、本人だけ）、Chart the High Seas（本人の SETDQCONTEXT だけ）、公開 | 同上 |
+| `bot_pub` | 下から何枚を全員が知っているか | ピッチの戻し（PDECK）、Scooba、Tip the Barkeep で下へ | 下の区間を引き切る、切り混ぜ |
+| `kdeck` | 位置は分からないがデッキにあると全員が知っている | 切り混ぜ（Call to the Grave）で上・下の既知の区間が崩れたもの | 同名のカードが位置の分からない所から公開ゾーンへ、位置の分からないカードを引く（→ `khid`） |
+| `khand` | 手札（と裏向きのアーセナル）にあると全員が知っている | 全員が知っているデッキのカード（上の公開、下の区間）を引く | 同名のカードが手札・裏向きアーセナルから公開ゾーンへ |
+| `khid` | 手札・アーセナル・デッキのどこかにあると全員が知っている | `kdeck` があるときに位置の分からないカードを引く | 同名のカードが隠れたゾーンから公開ゾーンへ |
+
+単純化: 既知のカードと同じ名前のカードが公開ゾーンへ出たら、既知の 1 枚を使ったものとして既知を 1 減らす（既知は「少なくともこれだけ」の
+下限として正しいまま、情報を少し失う）。手札から裏向きのアーセナルへ置いたカードは相手に分からないので、手札と裏向きアーセナルを 1 つの区域として扱う。
+下へ戻す順は公開とみなす（推測）。`kdeck`・`khid` は 16 枚、`khand` は 8 枚まで（溢れたら捨てる。下限としては正しい）。
+不変量（既知の枚数 ≤ 実際の枚数、`ktop` = 実際の上のカード）は `Game::kn_check`（selfplay が毎手確かめる）。
+
+`determinize(viewer, seed)`: 相手の手札・裏向きアーセナル・デッキの「全員が知っている上と下」以外の位置を配り直す（`khand` は手札側、
+`kdeck` はデッキ側に残す。相手だけが知っている上は viewer には分からないので並べ直し、相手の `ktop` を付け直す）。自分のデッキは
+「自分が知っている上と全員が知っている下」以外を混ぜる。保つもの: カードの総数、viewer の方策の観測（1 バイトも変わらない。tests/obs.rs・
+tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデッキから選んでいる途中の判断点で呼ぶと選択肢と食い違いうる（相手の判断点では呼ばない想定）。
+
+## 観測の版（obs.rs、OBS_VERSION = 2）
+
+- 版 2: カードの種類の次元を表の枚数 `NC`（= 69）に、Ally・装備の one-hot を表の Ally（11 種）・ヒーローと装備（15 種）に。
+  **相手のデッキリストは知らない前提**: 版 1 の `op.cards.unseen`（相手の手札＋デッキ＋裏向きアーセナルの合計の内訳）を外し、
+  既知情報（`me.known_deck_top0..3`、`op.known_deck_top0..3`、`{me,op}.known.{deck,hand,hidden}`、`{me,op}.kn.top_pub`・`bot_pub`、`op.kn.top_own`）を足した。
+  critic 用（`write_critic_extra`）は相手の手札・裏向きアーセナル・デッキの内訳と両者のデッキの上 4 枚（隠れ情報）。OBS_DIM 3522、COBS_DIM 767。
+- カードを表に足すと `NC` が増えて後ろの区間の位置がずれ、`OBS_DIM` が変わる（ID 順なので、新しいカードは各カードの区間の末尾に入る）。
+  学習済みのネットを引き継ぐときは `obs_layout()` の区間の名前と ID 順で重みを写す。区間の種類・意味を変えたときは版を上げる。
 
 ## 使い方
 
@@ -120,6 +198,6 @@ python3 tools/lockstep.py --games 5 --seed0 1              # Talishar と並べ�
 
 ## 現在の結果（2026-12-13、Talishar b34ad12b）
 
-- `traces/` 66 局・`traces2/` 96 局: 162/162 局が最後まで一致（厳しい照合込み、116,858 手）。
-- `selfplay 1000`: 不変量の違反なし。
+- `traces/` 66 局・`traces2/` 96 局: 162/162 局が最後まで一致（厳しい照合込み、116,858 手）。v1.1 の土台（行動番号・既知情報・観測 v2）を入れた後も同じ。
+- `selfplay 1000`: 不変量（カードの保存・既知情報・determinize）の違反なし。
 - 未実装・推測・簡略化は `TODO.md`。

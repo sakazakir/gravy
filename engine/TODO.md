@@ -16,7 +16,9 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - **CacheCombatResult のタイミング**: CCS_CurrentAttackGainedGoAgain（「この攻撃は go again を得た」の固定）は Talishar では
   キャッシュの評価のたびに立つ。エンジンはダメージの解決で立てるだけ。go again を与える効果がリンクの終わりまで残るこのプールでは
   規則に効かないので照合から外している（README）。
-- **公開情報の追跡**（見たデッキの上など）: `config.rs` の切り混ぜは入口だけ。
+- **既知情報の追跡の残り**（know.rs）: 「リスト公開」の観測の切り替えは無い（既定の非公開だけ）。下の区間の順を公開とみなしたのは推測
+  （PDECK の入力を相手が見られるか未確認）。デッキの上に置く・手札に戻す v1.1 のカードは `kn_put_top`・`kn_hand_add` を呼ぶこと。
+  determinize は相手の判断点（相手が自分のデッキから選んでいる途中など）では選択肢と食い違いうる。
 
 ## 簡略化（意図した違い）
 
@@ -50,7 +52,10 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 
 ## 他の担当へ
 
-- `N_ACTIONS` は 496 → 528（`A_EFFECT` = 15、添字 496..528: Sawbones の防止に使う今ターンの効果の選択）。方策の出力の大きさを合わせる。
-  `A_ORDER`（誘発の順番）は順列の番号を引数に持つ。
+- `N_ACTIONS` は 528 → 2868（カード ID の上限 128 で固定の割り当て。表は README「行動番号」）。`Action` のビット割りが
+  種類<<11 | 引数 に変わり、`Action::arg()` は u16 を返す。`A_CHOOSE` は `Action::choose(zone, card)`。`types::action_table()`・`types::kind_name()`。
+- 観測は版 2（OBS_DIM 1454 → 3522、COBS_DIM 338 → 767）。相手のリストを知っている前提の `op.cards.unseen` は無くなった。
+- 未実装のカードを含むデッキは `Config::from_deck_json` などがエラーを返す。
+- `A_ORDER`（誘発の順番）は順列の番号を引数に持つ。
 - `Game::apply` を `pub` にした（unsettled の判断点をテストで作るため）。
-- `Effect` に `active` を足した（6 バイト）。`Game` は 2200 バイト。
+- `Effect` に `active` を足した（6 バイト）。`Game` は 2456 バイト（既知情報と広げたゾーン）。

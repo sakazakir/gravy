@@ -24,3 +24,8 @@
 - 計測（base = 6a0f01c を /tmp/agentA1/base で同じ時間に交互に 2 回。共有 CPU で大きくぶれる）:
   legal+step base 558/493 ns、new 542/495 ns。step_auto base 921/775、new 852/938。Game 2200 → 2456 バイト、clone 31〜33 → 26〜38 ns。
   obs の書き込み 方策 1009 → 1285 ns、critic 319 → 291 ns。
+
+## 節目 3: README・TODO、最終確認
+- engine/README.md: カード表、行動番号の表、既知情報と determinize、観測の版。TODO.md: 既知情報の残り、他の担当への変更点。
+- 最終: cargo test --release 61 件 OK（0 失敗）、警告 0。replay 66/66（45,662 手）・96/96（71,196 手）。selfplay 1000（seed 1・7）OK。
+  pyenv は cargo check が通る（API の名前は変えていない）。
