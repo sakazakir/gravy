@@ -68,6 +68,7 @@ impl Game {
                 out.push(Action::new(A_NO, 0));
             }
             PH_OK => out.push(Action::PASS),
+            PH_OPT => cards::v11_k2::legal_opt(self, out), // v1.1 K2
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ | PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_CHOOSEDECK | PH_MAYCHOOSEDECK => {
                 self.gen_option_moves(out);
                 if self.phase == PH_MAYCHOOSEMZ || self.phase == PH_MAYCHOOSEHAND || self.phase == PH_MAYCHOOSEDECK {
@@ -143,6 +144,7 @@ impl Game {
             8 => self.p[th].hero(),
             Z_EFFECT => crate::cards::effect_card(self.eff[i].id),
             crate::cards::v11_k1::Z_THEIRARS => self.p[th].arsenal, // v1.1 K1
+            crate::cards::v11_k2::Z_OPT => o.idx, // v1.1 K2: OPT で見ているカード（ID そのもの）
             _ => 0,
         }
     }
@@ -423,6 +425,7 @@ impl Game {
             }
             A_BUTTON => self.continue_dq(Lr::Num(arg as i16)),
             A_ORDER => self.continue_dq(Lr::Num(arg as i16)),
+            A_OPT => self.continue_dq(Lr::Num(arg as i16)), // v1.1 K2
             A_EFFECT => {
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];

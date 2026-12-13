@@ -122,8 +122,9 @@ impl Game {
             "past_link_cards": past_link_cards,
             "discard_pieces": 3,
             "context": crate::cards::ctx_name(self.ctx),
-            // v1.1 K1: ORDERTRIGGERS・BUTTONINPUT・CHOOSETRIGGERS の opts はゾーンの添字ではない（カード ID 24 以上で手札の範囲外を読んでいた）
-            "option_cards": if matches!(self.phase, PH_ORDERTRIG | PH_BUTTON | crate::cards::v11_k1::PH_CHOOSETRIG) { Vec::new() } else { self.opts[..self.n_opts as usize].iter().map(|&o| id(self.opt_card(o))).collect::<Vec<_>>() },
+            // ORDERTRIGGERS の opts は Opt.idx がカード ID（zone 0）、BUTTONINPUT・CHOOSETRIGGERS の opts はゾーンの添字ではないので
+            // opt_card を通さない（v1.1: カード ID 24 以上を手札の添字として読んで範囲外になった。g42115 #73）。照合には使わない表示用
+            "option_cards": if matches!(self.phase, PH_BUTTON | crate::cards::v11_k1::PH_CHOOSETRIG) { Vec::new() } else { self.opts[..self.n_opts as usize].iter().map(|&o| id(if self.phase == PH_ORDERTRIG { o.idx } else { self.opt_card(o) })).collect::<Vec<_>>() },
         });
         for k in 0..2 {
             let p = &self.p[k];
@@ -342,6 +343,7 @@ pub fn normalize(&self, a: Action) -> Value {
             json!({"t": "order", "cards": perm[..n].iter().map(|&c| id(c)).collect::<Vec<_>>()})
         }
         A_EFFECT => json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(arg))}),
+        A_OPT => crate::cards::v11_k2::normalize_opt(g, arg), // v1.1 K2
         A_BUTTON => {
             let label = if arg == BTN_ATTACK {
                 "Attack"

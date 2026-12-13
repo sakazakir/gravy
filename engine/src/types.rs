@@ -155,8 +155,9 @@ pub const A_TARGET: u8 = 12; // mode 16: 攻撃対象。引数 0 = ヒーロー�
 pub const A_BUTTON: u8 = 13; // mode 17: ボタン。引数 = ボタン番号（BTN_*）
 pub const A_ORDER: u8 = 14; // 誘発の順番（ORDERTRIGGERS）。引数 = 違う並びの番号 k（flow.rs order_permutation の数え方、24 個まで）
 pub const A_EFFECT: u8 = 15; // mode 16: 今ターンの効果を選ぶ（CURRENTTURNEFFECTS-i、ダメージを防ぐ効果）。引数 = 効果 ID（E_*）
+pub const A_OPT: u8 = 16; // v1.1 K2: OPT（Eye of Ophidia）の並べ方。引数 = 並びの番号×3 + 上に置く枚数（cards/v11_k2.rs）
 /// 種類の数（A_PASS..=A_EFFECT）。種類を足すときは後ろに足し、ACTION_BLOCKS の後ろに区間を足す（既存の番号を変えない）。
-pub const N_KINDS: usize = 16;
+pub const N_KINDS: usize = 17;
 
 pub const BTN_INSTANT: u8 = 0;
 pub const BTN_ATTACK: u8 = 1;
@@ -196,6 +197,7 @@ pub const ACTION_BLOCKS: [usize; N_KINDS] = [
     8,                              // A_BUTTON
     32,                             // A_ORDER（並びの番号）
     64,                             // A_EFFECT（効果 ID）
+    8,                              // A_OPT（v1.1 K2: OPT の並べ方）
 ];
 
 const fn block_starts() -> [usize; N_KINDS + 1] {
@@ -213,7 +215,7 @@ pub const ACTION_START: [usize; N_KINDS + 1] = block_starts();
 /// 行動番号の数（方策の logits の長さ）。
 pub const N_ACTIONS: usize = ACTION_START[N_KINDS];
 
-const _: () = assert!(N_ACTIONS == 2868);
+const _: () = assert!(N_ACTIONS == 2876);
 const _: () = assert!(MAX_CARD_ID <= 128);
 
 impl Action {
@@ -294,6 +296,7 @@ pub fn kind_name(k: u8) -> &'static str {
         A_BUTTON => "button",
         A_ORDER => "order",
         A_EFFECT => "effect",
+        A_OPT => "opt",
         _ => "?",
     }
 }
@@ -313,7 +316,7 @@ pub fn action_table() -> Vec<(u8, i16, i16, i16)> {
             match k {
                 A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => (k, -1, arg, -1),
                 A_CHOOSE => (k, a.zone() as i16, a.card() as i16, -1),
-                A_EQUIP | A_ALLY | A_TARGET | A_BUTTON | A_ORDER | A_EFFECT => (k, -1, -1, arg),
+                A_EQUIP | A_ALLY | A_TARGET | A_BUTTON | A_ORDER | A_EFFECT | A_OPT => (k, -1, -1, arg),
                 _ => (k, -1, -1, -1),
             }
         })
