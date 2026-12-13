@@ -212,10 +212,11 @@ Tricorn of Saltwater Death、Crown of Dominion）、v1 のカードの色違い�
 - Necromancer、防 0、Arcane Barrier 1。クラス `Classes/CardObjects/PENCards.php:5062-5106`。宝石の既定 1（`DefaultActiveState`、`:5068-5070`）。使用回数 1。
 - **能力**: タイプ `I`（`:5081-5083`）、コスト 2（`:5077-5079`）。起動できない条件: 自分の Ally が 0 体（`:5072-5075`。タップ済みかは見ない）。
 - **追加コスト**（`:5085-5092`）: まず自分を破壊（墓地へ。キャラクターの列から消える）→ MULTIZONEINDICES `MYALLY` → CHOOSEMULTIZONE「Choose an ally to untap an ally」（必須。1 体なら自動）→ 層の対象。
-  **実機での順**: 起動 → **すぐに破壊と Ally の選択**（資源の支払いは実機 t8 では浮いた資源 2 で自動。P が出る順は未確認。推測: Moray と同じく P が先）。
+  **実機での順**: 起動 → **P（{r}{r}）が先** → 支払いの後に自分の破壊と Ally の選択（実機 t20: 浮いた資源 0 のとき P が出て、ピッチの後に Ally の選択（1 体なので自動）。t8 は浮いた資源 2 で P なし）。
 - **解決**（`:5094-5099`）: 対象の Ally をアンタップ（`Tap(..., 0)`）し、効果 `scuttle_toes`（uid = その Ally）を足す。**アンタップされていない Ally も選べる**（何も起きないが効果は付く）。
 - **手番の終わり**（`CurrentEffectEndTurnAbilities`、`:5101-5106`）: 効果の Ally を破壊（`FinalizeTurn` の先頭）。その時点で Ally がいなければ何もしない（空の AllyCard）。死亡の誘発は次のターンの頭（0.6）。
-- **使い方**: 自分の手番に Ally で攻撃 → Scuttle でアンタップ → もう一度攻撃（AP が要る。Limpit の go again など）。相手の手番に Instant で使ったアンタップした Ally を自分の手番に使える、ただし**相手の手番の終わりに破壊**される（効果は起動したプレイヤーの物だが、`CurrentEffectEndTurnAbilities` はターンの終わりに両者の効果を処理する。推測: 相手の手番に使うと、その手番の終わりに破壊されて自分の手番に使えない）。
+- **使い方**: 自分の手番に Ally で攻撃 → Scuttle でアンタップ → もう一度攻撃（AP が要る。Limpit の go again など）。
+  **相手の手番に使うと、その手番の終わりに破壊される**ので自分の手番には使えない（実機 t20: p1 の手番に p2 が Chowder の Instant → Scuttle で Chowder をアンタップ → p1 の手番の終わりに Chowder が墓地）。
 - Arcane Barrier はミラーでは無関係（Arcane ダメージの経路 `GameLogic.php:1832` だけで聞く）。
 - **実機**: t8（Limpit で攻撃 → `{"t":"ability","zone":"char","card":"scuttle_toes"}` → Scuttle Toes が墓地、選択肢 `MYALLY-0,MYALLY-15` → Oysten → 両者パス → 効果 `scuttle_toes`（uid Oysten）→ 手番の終わりに Oysten 破壊 → 0.6）。
 
@@ -378,11 +379,10 @@ v1 の 0.3 (d) の 4 経路のうち、**ピッチ経路（Chart の「青をピ
 4. Base で防御に加えた Ally のカードが墓地へ入ったときの `NumAllyPutInGraveyard` — 推測（墓地へは `AddGraveyard` を通るはず）。
 5. Crown of Providence で手札・アーセナルが空のとき質問なし — 推測。
 6. Quickdodge Flexors を、起動の層が積まれている間にもう一度起動した場合 — 未確認（{r} を払うだけと推測）。
-7. Scuttle Toes の資源の支払い（P）と Ally の選択の順 — 未確認（t8 では浮いた資源で自動に払われた）。相手の手番に使った場合、その手番の終わりに破壊されるか — 推測（`CurrentEffectEndTurnAbilities` は手番に関係なく効果を処理すると読んだ）。
-8. Moray の攻撃（力 0、カウンターあり）がチェインに載る流れ — 未確認（一般の AA の規則と推測）。
-9. Oysten の誘発と WATERYGRAVE の既定の順（WATERYGRAVE が先）— 実機で 1 回だけ（t3、t8 も同じ並び）。
-10. Golden Tipple の赤・黄の禁止が Talishar の CC の対局作成でだけ効く（ゲームロジックは見ない）— コードの読み（`APIs/JoinGame.php`）。
-11. Circlet で攻撃側の追放にカードがある場合 — ミラーで作れないので未確認。
+7. Moray の攻撃（力 0、カウンターあり）がチェインに載る流れ — 未確認（一般の AA の規則と推測）。
+8. Oysten の誘発と WATERYGRAVE の既定の順（WATERYGRAVE が先）— 実機で 1 回だけ（t3、t8 も同じ並び）。
+9. Golden Tipple の赤・黄の禁止が Talishar の CC の対局作成でだけ効く（ゲームロジックは見ない）— コードの読み（`APIs/JoinGame.php`）。
+10. Circlet で攻撃側の追放にカードがある場合 — ミラーで作れないので未確認。
 
 ---
 
@@ -409,4 +409,5 @@ v1 の 0.3 (d) の 4 経路のうち、**ピッチ経路（Chart の「青をピ
 | t16 | p2 allies Moray・Limpit | Moray Instant で Limpit に → Limpit で攻撃 | 3 点 |
 | t17 | p2 equip Flexors | B で Flexors だけブロック → 手番の終わりまで | 次のターンに Flexors が墓地 |
 | t19 | p2 allies Swabbie・Moray | `ally swabbie` → `pitch riggermortis` → 両者パス | P の必要 2、7 点 |
+| t20 | p1 先手、p2 allies Chowder、equip Scuttle Toes | p1 の攻撃の層で p2 `ally chowder`（Instant）→ `ability char scuttle_toes` → P → 自動で Chowder → … 手番の終わり | p1 の手番の終わりに Chowder が墓地 |
 | t18 | p2 hand Limpit | `play hand limpit` → 両者パス | AP 0 のまま（手札からは go again なし） |
