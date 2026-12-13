@@ -165,6 +165,17 @@ pub fn pay_zone_costs_equip(g: &mut Game, card: u8, p: u8, i: usize) {
     }
 }
 
+/// DestroyCharacter の `$CombatChain->Remove(GetCombatChainIndex(...))`（CoreLogic.php:2880）: 今のリンクから取り除く。
+/// 見つからなければ何もしない。
+pub fn remove_from_chain(g: &mut Game, player: u8, card: u8) {
+    let n = g.n_chain as usize;
+    if let Some(k) = (1..n).find(|&k| g.chain[k].card == card && g.chain[k].player == player && g.chain[k].from == F_EQUIP) {
+        g.chain.copy_within(k + 1..n, k);
+        g.chain[n - 1] = ChainCard::default();
+        g.n_chain -= 1;
+    }
+}
+
 /// HasPlayableCard は今のリンクのカードも IsPlayable("CC") で見る（AI/PlayerMacros.php:565-570）。ブロックに出た
 /// Balance of Justice は、持ち主でないプレイヤーから見ると IsPlayRestricted が「$currentPlayer の相手」（= 持ち主）のドロー数を読む。
 /// 持ち主は CHAR の列挙で数えるので、ここでは持ち主でない側だけ（コードの読み。推測を含む）。

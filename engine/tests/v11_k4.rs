@@ -277,3 +277,21 @@ fn tricorn_discard_wg_draw() {
         }
     }
 }
+
+/// ブロックに出た Balance of Justice を起動すると、破壊で今のリンクから取り除かれる（DestroyCharacter、CoreLogic.php:2880）。
+/// 自分の記録 tr3 g44236 #371 で見つけたずれ（Talishar の chain が攻撃だけになる）。相手の引いた枚数はテストでは直接置く。
+#[test]
+fn balance_of_justice_on_chain_activation_leaves_chain() {
+    let mut g = game(side(CARRION_CROWN, &[SALTWATER_SWELL_BLUE, SUNKEN_TREASURE_BLUE], &[]), side(BALANCE_OF_JUSTICE, &[], &[]));
+    attack_to_block(&mut g);
+    act(&mut g, Action::new(A_EQUIP, S_HEAD));
+    act(&mut g, PASS);
+    assert_eq!(g.n_chain, 2);
+    g.p[0].drawn = 2;
+    // A（攻撃側）→ D（防御側）で起動
+    act(&mut g, PASS);
+    assert_eq!((g.phase, g.current), (PH_D, 1));
+    act(&mut g, Action::new(A_EQUIP, S_HEAD));
+    assert_eq!(g.n_chain, 1, "チェインから取り除かれる");
+    assert!(grave(&g, 1).contains(&BALANCE_OF_JUSTICE));
+}

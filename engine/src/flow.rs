@@ -1478,6 +1478,10 @@ impl Game {
     /// DestroyCharacter
     /// 壊した装備は墓地へ置き、キャラクターの配列から取り除く（CoreLogic.php:2867-2900 DestroyCharacter → RemoveCharacter）。
     pub fn destroy_character(&mut self, player: u8, i: usize) {
+        // v1.1 K4: チェインに載っている装備（ブロックした Balance of Justice を起動したとき）は今のリンクから取り除く（CoreLogic.php:2880）
+        if self.p[player as usize].chr[i].on_chain {
+            crate::cards::v11_k4::remove_from_chain(self, player, self.p[player as usize].chr[i].card);
+        }
         let pl = &mut self.p[player as usize];
         let c = pl.chr[i].card;
         let n = pl.n_chr as usize;
