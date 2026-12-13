@@ -94,6 +94,8 @@ impl Game {
                     out.push(Action::new(A_ORDER, k as u8));
                     k += 1;
                 }
+                // 並びは 24 個（違う 4 種）まで。このプールで同時に積まれる誘発は 4 種以下の想定で、超えると合法手が黙って欠ける
+                debug_assert!(order_permutation(&cards[..n], 24).is_none(), "ORDERTRIGGERS: 並びが 24 個を超える");
             }
             _ => {}
         }
@@ -246,19 +248,20 @@ impl Game {
                 }
             }
         }
-        // 連鎖上の装備（ブロックに出た Compass / Dead Threads）も IsPlayable("CC") で Instant の能力として数える。
-        // 持ち主を問わない（自分の装備はジェム状態 0 なら飛ばすが、既定は 1 とみなす。推測）。
-        // IsPlayRestricted は連鎖上の添字を MYCHAR の生の添字として見るので、添字 1 以上ではタップを見ない
-        // （SEAShared.php:1244、CharacterPieces=16。推測を含む）。Dead Threads は今の手番側の
-        // NumAllyPutInGraveyard を見る（CardDictionary.php:3184）。lockstep seed 6 で確認。
+        // 連鎖上の装備（ブロックに出た Compass / Dead Threads）も IsPlayable("CC", $i) で Instant の能力として数える
+        // （AI/PlayerMacros.php:565-570。$i は今のリンクの何枚目か、攻撃が 0）。持ち主を問わない（自分の装備は
+        // ジェム状態 = piece 9 が 0 なら飛ばすが、この 2 枚は 1 のまま）。制限は CheckTapped("MYCHAR-$i", $currentPlayer)
+        // （CardDictionary.php:3163-3171,3183-3184）で、判断するプレイヤーのキャラクター配列の平らな添字 $i+14 を読む
+        // （SEAShared.php:1238-1249）。Dead Threads はさらに判断するプレイヤーの NumAllyPutInGraveyard > 0。
+        // seed 807・811（レビュー 重大1）で、添字 7 が char[1] の使用回数（Carrion Crown は 1）を読むことを Talishar で確認。
         if matches!(phase, PH_INSTANT | PH_M) {
-            for c in &self.chain[..self.n_chain as usize] {
+            for (k, c) in self.chain[..self.n_chain as usize].iter().enumerate() {
                 if c.from != F_EQUIP {
                     continue;
                 }
                 match c.card {
-                    crate::cards_gen::COMPASS_OF_SUNKEN_DEPTHS => return true,
-                    crate::cards_gen::DEAD_THREADS if self.p[p as usize].allies_to_grave > 0 => return true,
+                    crate::cards_gen::COMPASS_OF_SUNKEN_DEPTHS if !self.char_flat_is_one(p, k + 14) => return true,
+                    crate::cards_gen::DEAD_THREADS if !self.char_flat_is_one(p, k + 14) && self.p[p as usize].allies_to_grave > 0 => return true,
                     _ => {}
                 }
             }
@@ -266,6 +269,31 @@ impl Game {
         let mut out = ActionList::default();
         self.gen_moves(p, phase, &mut out, false);
         !out.is_empty()
+    }
+
+    /// プレイヤー `p` のキャラクター配列を Talishar の平らな列（1 枚 16 piece、Constants.php:43-62）とみなしたとき、
+    /// 添字 `f` の値が `== 1` か（CheckTapped("MYCHAR-…") が生の添字で読む値。SEAShared.php:1238-1249）。
+    /// エンジンが持たない piece は Talishar で実際に見た値（runner で配列を出力: このプールでは counters 0、
+    /// 使用回数 = Gravy・Dead Threads・Compass は 999・他は 1（Hook は起動しても 1、Crown・Boots は起動で壊れる）、
+    /// 破壊予定 0、凍結 0、Is Active = Gravy・Dead Threads・Compass は 1・他は 2、subcards "-"、uid ";;n"、向き "UP"、
+    /// marked 0、slot は文字列）を使う。カード ID・文字列の piece は `== 1` が偽（PHP 8 の比較）。
+    pub fn char_flat_is_one(&self, p: u8, f: usize) -> bool {
+        let pl = &self.p[p as usize];
+        let (j, q) = (f / 16, f % 16);
+        if j >= pl.n_chr as usize {
+            return false; // isset が偽
+        }
+        let e = &pl.chr[j];
+        let unlimited = matches!(e.card, crate::cards_gen::GRAVY_BONES_SHIPWRECKED_LOOTER | crate::cards_gen::DEAD_THREADS | crate::cards_gen::COMPASS_OF_SUNKEN_DEPTHS);
+        match q {
+            1 => e.status == 1,
+            4 => e.def_counters == 1,
+            5 => !unlimited, // 使用回数（CharacterNumUsesPerTurn、CardDictionary.php:3774-3794）
+            6 => e.on_chain,
+            9 => unlimited, // Is Active（CharacterDefaultActiveState、CardDictionary.php:3797-）
+            14 => e.tapped,
+            _ => false,
+        }
     }
 
     /// IsHeroAttackTarget

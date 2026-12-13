@@ -89,6 +89,13 @@ impl Config {
         }
         c.first = (v["first"].as_u64().unwrap_or(1) as u8).clamp(1, 2) - 1;
         c.turn = v["turn"].as_u64().unwrap_or(0) as u16;
+        // 場の Ally は MAX_ALLY - 1 体まで（攻撃対象の行動番号 A_TARGET は 1+スロットを 4 ビットで持ち、スロット 15 がヒーローと
+        // 衝突する: PR #1 レビュー 重大3）。黙って動かさずエラーにする
+        for k in 0..2 {
+            if c.p[k].allies.len() > MAX_ALLY - 1 {
+                return Err(format!("scenario p{}: {} allies on the field (the engine supports at most {})", k + 1, c.p[k].allies.len(), MAX_ALLY - 1));
+            }
+        }
         Ok(c)
     }
 
@@ -105,6 +112,11 @@ impl Config {
                     cards.push(id);
                 }
             }
+        }
+        // デッキの Ally カードは MAX_ALLY - 1 枚まで（全部が場に出ても攻撃対象の行動番号が衝突しない: PR #1 レビュー 重大3）
+        let n_ally = cards.iter().filter(|&&id| ci(id).sub == SUB_ALLY).count();
+        if n_ally > MAX_ALLY - 1 {
+            return Err(format!("deck has {n_ally} ally cards (the engine supports at most {})", MAX_ALLY - 1));
         }
         let mut rng = Rng::new(seed);
         let mut c = Config::default();

@@ -64,11 +64,13 @@ pub struct CardInfo {
 pub struct Zone<const N: usize> {
     pub c: [u8; N],
     pub n: u8,
+    /// 上限を超えて入れようとした（入れずに捨てた）印。release でも残す（selfplay の不変量・Game::overflowed で確かめる）
+    pub over: bool,
 }
 
 impl<const N: usize> Default for Zone<N> {
     fn default() -> Self {
-        Zone { c: [0; N], n: 0 }
+        Zone { c: [0; N], n: 0, over: false }
     }
 }
 
@@ -92,6 +94,7 @@ impl<const N: usize> Zone<N> {
             self.c[n] = x;
             self.n += 1;
         } else {
+            self.over = true;
             debug_assert!(false, "zone overflow");
         }
     }
@@ -99,6 +102,7 @@ impl<const N: usize> Zone<N> {
     pub fn insert(&mut self, i: usize, x: u8) {
         let n = self.n as usize;
         if n >= N {
+            self.over = true;
             debug_assert!(false, "zone overflow");
             return;
         }
@@ -149,7 +153,7 @@ pub const A_NO: u8 = 10; // mode 20 NO
 pub const A_CHOOSE: u8 = 11; // mode 16: 選択肢。引数 = ゾーン(4bit)<<7 | カード(7bit)（Action::choose）
 pub const A_TARGET: u8 = 12; // mode 16: 攻撃対象。引数 0 = ヒーロー、1+i = 相手の Ally スロット i
 pub const A_BUTTON: u8 = 13; // mode 17: ボタン。引数 = ボタン番号（BTN_*）
-pub const A_ORDER: u8 = 14; // 誘発の順番（ORDERTRIGGERS）。引数 = 並びの番号（flow.rs order_permutation）
+pub const A_ORDER: u8 = 14; // 誘発の順番（ORDERTRIGGERS）。引数 = 違う並びの番号 k（flow.rs order_permutation の数え方、24 個まで）
 pub const A_EFFECT: u8 = 15; // mode 16: 今ターンの効果を選ぶ（CURRENTTURNEFFECTS-i、ダメージを防ぐ効果）。引数 = 効果 ID（E_*）
 /// 種類の数（A_PASS..=A_EFFECT）。種類を足すときは後ろに足し、ACTION_BLOCKS の後ろに区間を足す（既存の番号を変えない）。
 pub const N_KINDS: usize = 16;
@@ -319,6 +323,10 @@ pub fn action_table() -> Vec<(u8, i16, i16, i16)> {
 /// 合法手の上限。選択肢（両方の墓地の表向きのカードなど）は (ゾーン, カード) で重ならないので、
 /// 70 種類のプールでも 2 つの墓地で 2×(デッキの種類数) 程度。余裕を見て 128。
 pub const MAX_LEGAL: usize = 128;
+
+// カードを引数に持つ行動（A_HAND・A_ITEM・A_GRAVE・A_TO_ARS・A_PDECK、A_CHOOSE の下 7 ビット）はカード ID をそのまま引数に持つ。
+// カードの種類が MAX_CARD_ID を超えると別のカードと同じ番号になる（PR #1 レビュー 軽微1。v1.1 で 5 ビットから 7 ビットに広げた）
+const _: () = assert!(crate::cards_gen::N_CARDS <= MAX_CARD_ID, "カード ID が行動番号の 7 ビットに収まらない");
 
 /// 合法手の固定長バッファ。
 #[derive(Clone, Copy)]

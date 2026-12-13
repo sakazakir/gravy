@@ -34,6 +34,24 @@ fn pobs(g: &Game, v: u8) -> Vec<u8> {
     o
 }
 
+/// 方策のマスク（今の判断する人の合法手の行動番号、昇順）。
+fn mask(g: &Game) -> Vec<usize> {
+    let mut l = ActionList::default();
+    g.legal(&mut l);
+    let mut m: Vec<usize> = l.as_slice().iter().map(|a| a.index()).collect();
+    m.sort_unstable();
+    m
+}
+
+/// 「デッキの上を破壊」（Jittery Bones・Blood in the Water の MAYCHOOSEMULTIZONE の `choose mydeck <カード>`）がある判断点。
+/// Talishar の画面はこの選択肢をカードの裏で出す（BuildPlayerInputPopup.php:690-693,1048-1050）ので、カード ID を引数に持つ
+/// エンジンの行動番号は自分のデッキの上を教えてしまう（既知の漏れ。TODO.md「観測・マスクの漏れ」。統合ブランチで行動番号を直す）。
+fn has_deck_top_choice(g: &Game) -> bool {
+    let mut l = ActionList::default();
+    g.legal(&mut l);
+    l.as_slice().iter().any(|a| a.kind() == A_CHOOSE && a.zone() == Z_MYDECK)
+}
+
 fn cobs(g: &Game, v: u8) -> Vec<u8> {
     let mut o = vec![0u8; COBS_DIM];
     write_critic_extra(g, v, &mut o);
@@ -135,11 +153,22 @@ fn policy_obs_does_not_leak_hidden_info() {
     assert!(states.len() > 500, "局面 {}", states.len());
     let mut critic_changed = 0;
     let mut checks = 0;
+    let mut mask_checks = 0;
+    let mut deck_top_skipped = 0;
     for (i, g) in states.iter().enumerate() {
         for v in 0..2u8 {
             for k in 0..3u64 {
                 let h = perturb_hidden(g, v, (i as u64) * 31 + k * 7 + v as u64);
                 assert_eq!(pobs(g, v), pobs(&h, v), "局面 {i} 席 {v}: 隠れ情報を並べ直したら方策の観測が変わった");
+                // マスクも方策の入力（PR #1 レビュー 軽微5）。判断する人から見えない情報でマスクが変わってはいけない
+                if v == g.current {
+                    if has_deck_top_choice(g) {
+                        deck_top_skipped += 1;
+                    } else {
+                        assert_eq!(mask(g), mask(&h), "局面 {i} 席 {v}: 隠れ情報を並べ直したらマスクが変わった");
+                        mask_checks += 1;
+                    }
+                }
                 checks += 1;
                 critic_changed += (cobs(g, v) != cobs(&h, v)) as usize;
             }
@@ -148,6 +177,7 @@ fn policy_obs_does_not_leak_hidden_info() {
     // critic 用は隠れ情報を見るので、並べ直すと多くは変わる（デッキの上 4 枚・相手の手札の内訳。無作為の長い局では
     // デッキが尽きた局面や、デッキが既知の下の区間だけになった局面が多く、変わらないこともある）
     assert!(critic_changed * 3 > checks, "critic が変わった割合 {critic_changed}/{checks}");
+    assert!(mask_checks * 4 > checks, "マスクを比べた数 {mask_checks}/{checks}（デッキの上の選択で飛ばした {deck_top_skipped}）");
 }
 
 #[test]
