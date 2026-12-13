@@ -70,7 +70,8 @@ fn main() {
                     fail = Some(format!("カードの数 p{} {} → {}", k + 1, base[k], c));
                 }
                 let p = &g.p[k];
-                if p.life > 40 || p.res < 0 || p.res > 30 {
+                // v1.1 K3: ライフ回復（Chowder）で開始時の 40 を超えうるので上限を広げた（範囲の確認のための値）
+                if p.life > 1000 || p.res < 0 || p.res > 30 {
                     fail = Some(format!("範囲外 p{} life {} res {}", k + 1, p.life, p.res));
                 }
             }
@@ -79,6 +80,10 @@ fn main() {
             }
             if let Err(e) = g.kn_check() {
                 fail = Some(format!("既知情報: {e}"));
+            }
+            // v1.1 K3: Ally の配列・固定長ゾーンの溢れ（release でも検出する印）
+            if g.p.iter().any(|p| p.ally_overflow) || gravy_engine::types::ZONE_OVERFLOWS.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+                fail = Some("ゾーンの溢れ（Ally が MAX_ALLY を超えた、または Zone::push の溢れ）".to_string());
             }
             for p in &g.p {
                 let k = &p.kn;
