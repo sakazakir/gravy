@@ -3,17 +3,22 @@
     python3 -m train.ladder match A.pt B.pt --out DIR            # A 対 B を打ち、DIR/m_<A>_<B>_s<seed>.json に 1 局 1 行の生の結果
     python3 -m train.ladder fit DIR --out DIR/curve.json         # DIR の全対戦から Elo（Bradley-Terry）と区間
 
-測り方（何を相手に測ったかをここに書く。変えたら数字の意味が変わる）:
-- **相手**: 他のチェックポイント（同じ学習の、別の反復）。固定の弱い相手（無作為・ルール）だけだと後半の伸びが 100% 近くに潰れるので、
-  近い世代（1・2 個前）と離れた世代（4・8 個前）を組み合わせ、全部の対戦結果から Bradley-Terry で 1 本の Elo に直す
-  （どの組を打つかは呼ぶ側が決める。`schedule()` が既定の組）。
-- **デッキ**: 人間のミラー用リストの学習用の側（`--opps-meta` の train。holdout は最終確認用なので使わない）から、重みどおりに
-  K 組 (c_i, o_i) を引く（`--deck-seed` で固定。どの対戦でも同じ K 組）。
-- **1 組につき 4 局**（席と先攻を入れ替える。切り混ぜの種は 4 局とも組 i のもの = 同じ並びのデッキ）:
-  A が c_i・B が o_i で先攻を入れ替えて 2 局、デッキを入れ替えて（B が c_i・A が o_i）2 局。
-- **手の選び方**: 学習の自己対戦と同じく方策の分布から引く（`--greedy` で最大の手）。
-- **得点**: 勝ち 1・引き分け（判断数の上限での打ち切りを含む）0.5。区間は組（4 局の平均）を単位にした標準誤差と、組を引き直すブートストラップ。
-- 生の結果（1 局 1 行: 組、A の席、先攻、結果、判断数、ターン数、打ち切り）と、デッキの組・種を JSON に残す（測り方を変えても集計し直せる）。
+測り方（第三者レビュー /mnt/project-files/gravy/reviews/2026-12-14_strength_metric_review.md の勧める形。変えたら数字の意味が変わる）:
+- **相手**: 同じ学習の、別の反復のチェックポイント。辺は各チェックポイントから 1・2・4・8 個前と、固定のアンカー（最初の 1 つと
+  真ん中あたりの 1 つ）。隣だけの梯子は後半の伸びを潰し、離れた相手だけだと 0.99 に張り付くので、飛び飛びの辺を全部まとめて
+  Bradley-Terry で 1 本の Elo に直す（最初のチェックポイント = 0）。学習中に出る数字（過去の自分への得点率・入れ替えデッキ側の
+  得点率・無作為への勝率）は縦軸に使わない。
+- **デッキ**: 両席とも人間のミラー用リストの最終確認用の側（holdout）から、メタの重みで別々に引く。学習用の側と同じ中身のリストは除く。
+  この数字は報告用で、学習・探索の判断には使わない（holdout を選ぶ基準にしない）。`--split train` は最後に過学習を 1 回確かめる用。
+- **配牌**: 辺ごとに新しい種（デッキの組も切り混ぜも辺ごとに別。同じ標本を使い回さない）。K 組のデッキ × 先攻を入れ替えた 2 配牌。
+  各配牌で A と B を入れ替えて 2 局打つ（同じデッキの割り当て・同じ種・同じ先攻）ので、デッキの差と配牌の差は打ち消える。
+- **手の選び方**: 学習で実際に打っているのと同じく方策の分布から引く（温度 1）。`--greedy` は最後の参考値だけ。
+- **得点**: 勝ち 1・引き分け（判断数の上限での打ち切りを含む）0.5。標準誤差と Elo の区間は配牌（2 局の平均）を単位にする
+  （ブートストラップで全部の辺を引き直して当てはめ直す）。打ち切りの割合を辺ごとに出す。
+- **確かめること**: 推移性の残差（辺ごとに、当てはめた Elo から予測した得点率と実際の差。`fit` の z）と、最後のチェックポイントの
+  全世代への得点率が古いほど高いか（`mono`。崩れていたら循環）。
+- 生の結果（1 局 1 行: 組、A の席、先攻、結果、判断数、ターン数、打ち切り）と、デッキの組・種・エンジンの版・チェックポイントの反復を
+  JSON に残す（測り方を変えても集計し直せる）。
 """
 from __future__ import annotations
 
@@ -37,20 +42,28 @@ from .ppo import EnvViews
 ELO = 400.0 / math.log(10.0)
 
 
-def deck_pairs(meta: str, k: int, deck_seed: int, split: str = "train"):
-    """(リストの列, c_idx (k,), o_idx (k,), 名前の列)。重みどおりに独立に引く。"""
+def deck_pairs(meta: str, k: int, deck_seed: int, split: str = "holdout"):
+    """(リストの列, c_idx (k,), o_idx (k,), 名前の列, 除いたリストの名前)。両席を重みどおりに別々に引く。
+    holdout のうち学習用の側と同じ中身のリストは除く（学習で相手に使ったリストそのものになるため）。"""
     from .deck_dist import load_opps_meta
 
-    if split != "train":
-        raise ValueError("途中の測定は train の側だけ（holdout は最終確認用）")
+    if split not in ("holdout", "train"):
+        raise ValueError("split は holdout（報告用の既定）か train（過学習の確認）")
     opps, w = load_opps_meta(meta, split)
-    w = np.asarray(w if w is not None else np.ones(len(opps)), dtype=np.float64)
+    dropped = []
+    if split == "holdout":
+        train, _ = load_opps_meta(meta, "train")
+        tk = {D.key(x) for x in train}
+        keep = [i for i, x in enumerate(opps) if D.key(x) not in tk]
+        dropped = [opps[i]["name"] for i in range(len(opps)) if i not in keep]
+        opps, w = [opps[i] for i in keep], [w[i] for i in keep]
+    w = np.asarray(w, dtype=np.float64)
     w = w / w.sum()
     rng = np.random.default_rng(deck_seed)
     c = rng.choice(len(opps), size=k, p=w)
     o = rng.choice(len(opps), size=k, p=w)
-    names = [x.get("name") or x.get("id") or str(i) for i, x in enumerate(opps)]
-    return opps, c.astype(np.int64), o.astype(np.int64), names
+    names = [x.get("name") or str(i) for i, x in enumerate(opps)]
+    return opps, c.astype(np.int64), o.astype(np.int64), names, dropped
 
 
 @torch.inference_mode()
@@ -131,18 +144,21 @@ def score_a(rows: dict) -> np.ndarray:
 
 
 def summarize(rows: dict, k: int) -> dict:
+    """配牌 = (組, 何局目)。各配牌は A/B を入れ替えた 2 局。標準誤差は配牌の平均を単位にする。"""
     s = score_a(rows)
-    pair = np.asarray(rows["pair"])
-    pm = np.array([s[pair == i].mean() for i in range(k)])
+    pair, ep = np.asarray(rows["pair"]), np.asarray(rows["ep"])
+    g = int(ep.max()) + 1 if len(ep) else 0
+    deal = pair * g + ep
+    dm = np.array([s[deal == i].mean() for i in range(k * g)])
     n = len(s)
-    return dict(games=int(n), score=float(s.mean()), wins=int((s == 1).sum()), draws=int((s == 0.5).sum()),
-                losses=int((s == 0).sum()), se_pair=float(pm.std(ddof=1) / math.sqrt(k)) if k > 1 else float("nan"),
+    a_seat, first = np.asarray(rows["a_seat"]), np.asarray(rows["first"])
+    return dict(games=int(n), deals=int(len(dm)), score=float(s.mean()), wins=int((s == 1).sum()), draws=int((s == 0.5).sum()),
+                losses=int((s == 0).sum()), se=float(dm.std(ddof=1) / math.sqrt(len(dm))) if len(dm) > 1 else float("nan"),
                 se_naive=float(s.std(ddof=1) / math.sqrt(n)) if n > 1 else float("nan"),
-                pair_means=[float(x) for x in pm], avg_len=float(np.mean(rows["len"])), avg_turns=float(np.mean(rows["turns"])),
-                trunc=int(np.sum(rows["trunc"])),
-                score_a_seat0=float(s[np.asarray(rows["a_seat"]) == 0].mean()), score_a_seat1=float(s[np.asarray(rows["a_seat"]) == 1].mean()),
-                score_a_first=float(s[np.asarray(rows["first"]) == np.asarray(rows["a_seat"])].mean()),
-                score_a_second=float(s[np.asarray(rows["first"]) != np.asarray(rows["a_seat"])].mean()))
+                deal_means=[float(x) for x in dm], avg_len=float(np.mean(rows["len"])), avg_turns=float(np.mean(rows["turns"])),
+                trunc=int(np.sum(rows["trunc"])), trunc_rate=float(np.mean(rows["trunc"])),
+                score_a_seat0=float(s[a_seat == 0].mean()), score_a_seat1=float(s[a_seat == 1].mean()),
+                score_a_first=float(s[first == a_seat].mean()), score_a_second=float(s[first != a_seat].mean()))
 
 
 def tag(path: str) -> str:
@@ -153,11 +169,36 @@ def tag(path: str) -> str:
     return f"it{int(m.group(1)):06d}" if m else os.path.splitext(os.path.basename(path))[0]
 
 
-def run_match(a: str, b: str, out: str, meta: str, k: int = 64, deck_seed: int = 20261214, seed: int = 1, threads: int = 2,
-              max_decisions: int | None = None, greedy: bool = False, agents: dict | None = None) -> dict:
+def ckpt_iter(path: str) -> int | None:
+    if path == RANDOM:
+        return None
+    return int(torch.load(path, map_location="cpu", weights_only=False).get("iter", -1))
+
+
+def edge_seed(a_iter, b_iter, rep: int = 0) -> int:
+    """辺ごとの種（デッキの組と切り混ぜ）。同じ辺をもう一度測るときは rep を変える。"""
+    return int((int(a_iter or 0) * 1_000_003 + int(b_iter or 0) * 9_176 + rep * 7_919 + 12_345) % 2_000_000_011)
+
+
+def engine_commit() -> str:
+    import subprocess
+
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=os.path.dirname(os.path.abspath(__file__)),
+                              capture_output=True, text=True, timeout=10).stdout.strip()
+    except Exception:   # noqa: BLE001
+        return ""
+
+
+def match_path(out: str, a: str, b: str, split: str, rep: int = 0, greedy: bool = False) -> str:
+    return os.path.join(out, f"m_{tag(a)}_{tag(b)}_{split}_r{rep}{'_greedy' if greedy else ''}.json")
+
+
+def run_match(a: str, b: str, out: str, meta: str, k: int = 128, rep: int = 0, threads: int = 2, max_decisions: int | None = None,
+              greedy: bool = False, agents: dict | None = None, split: str = "holdout") -> dict:
     """A 対 B を打って JSON を書く（既にあれば読むだけ）。agents は読み込んだ方策の使い回し用。"""
     os.makedirs(out, exist_ok=True)
-    path = os.path.join(out, f"m_{tag(a)}_{tag(b)}_s{seed}{'_greedy' if greedy else ''}.json")
+    path = match_path(out, a, b, split, rep, greedy)
     if os.path.exists(path):
         with open(path) as f:
             return json.load(f)
@@ -165,12 +206,15 @@ def run_match(a: str, b: str, out: str, meta: str, k: int = 64, deck_seed: int =
     for p in (a, b):
         if p != RANDOM and p not in agents:
             agents[p] = load_agent(p)
-    decks, c_idx, o_idx, names = deck_pairs(meta, k, deck_seed)
+    ia, ib = ckpt_iter(a), ckpt_iter(b)
+    seed = edge_seed(ia, ib, rep)
+    decks, c_idx, o_idx, names, dropped = deck_pairs(meta, k, seed, split)
     t0 = time.time()
     rows = play_ab(agents.get(a, RANDOM), agents.get(b, RANDOM), decks, c_idx, o_idx, seed, threads, max_decisions, greedy)
     sm = summarize(rows, k)
-    rec = dict(a=tag(a), b=tag(b), a_path=a, b_path=b, seed=seed, deck_seed=deck_seed, k=k, greedy=greedy, meta=meta, split="train",
-               max_decisions=max_decisions, sec=round(time.time() - t0, 1), steps=int(rows["steps"]), policy_calls=int(rows["policy_calls"]),
+    rec = dict(a=tag(a), b=tag(b), a_iter=ia, b_iter=ib, a_path=a, b_path=b, rep=rep, seed=seed, k=k, greedy=greedy, meta=meta,
+               split=split, dropped_lists=dropped, n_lists=len(decks), engine_commit=engine_commit(), max_decisions=max_decisions,
+               sec=round(time.time() - t0, 1), steps=int(rows["steps"]), policy_calls=int(rows["policy_calls"]),
                pairs=[[names[int(c)], names[int(o)]] for c, o in zip(c_idx, o_idx)], **sm,
                rows={kk: [int(x) for x in vv] for kk, vv in rows.items() if isinstance(vv, np.ndarray)})
     tmp = path + ".tmp"
@@ -180,15 +224,25 @@ def run_match(a: str, b: str, out: str, meta: str, k: int = 64, deck_seed: int =
     return rec
 
 
-def schedule(iters: list[int], offsets=(1, 2, 4, 8)) -> list[tuple[int, int]]:
-    """既定の組: 各チェックポイントを 1・2・4・8 個前と（新しい方を A に）。"""
+def schedule(iters: list[int], offsets=(1, 2, 4, 8), anchors=()) -> list[tuple[int, int]]:
+    """既定の辺: 各チェックポイントを 1・2・4・8 個前と、固定のアンカー（あれば）と。新しい方を A にする。"""
     its = sorted(iters)
     out = []
     for i, x in enumerate(its):
         for d in offsets:
             if i - d >= 0:
                 out.append((x, its[i - d]))
-    return out
+        for an in anchors:
+            if an in its and an != x:
+                e = (max(x, an), min(x, an))
+                if e not in out:
+                    out.append(e)
+    seen, uniq = set(), []
+    for e in out:
+        if e not in seen:
+            seen.add(e)
+            uniq.append(e)
+    return uniq
 
 
 # ---------------------------------------------------------------- Elo（Bradley-Terry）
@@ -216,19 +270,19 @@ def fit_bt(n_players: int, games: list[tuple[int, int, float, float]], ridge: fl
     return d - d.mean()
 
 
-def load_matches(dir_: str, greedy: bool = False) -> list[dict]:
+def load_matches(dir_: str, greedy: bool = False, split: str = "holdout") -> list[dict]:
     out = []
     for p in sorted(glob.glob(os.path.join(dir_, "m_*.json"))):
         with open(p) as f:
             m = json.load(f)
-        if bool(m.get("greedy")) == greedy:
+        if bool(m.get("greedy")) == greedy and m.get("split", "holdout") == split:
             out.append(m)
     return out
 
 
 def fit(matches: list[dict], boot: int = 200, seed: int = 0, anchor: str | None = None) -> dict:
-    """全対戦から Elo。区間は対戦ごとに組（デッキの組 = 4 局）を引き直すブートストラップの 2.5〜97.5%。anchor の Elo を 0 に置く
-    （既定は名前順の最初 = いちばん古いチェックポイント）。"""
+    """全部の辺から Elo。区間は辺ごとに配牌（2 局の平均）を引き直すブートストラップの 2.5〜97.5%。anchor の Elo を 0 に置く
+    （既定は名前順の最初 = いちばん古いチェックポイント）。辺ごとに、予測した得点率と実際の差（z = 差 / SE）も返す。"""
     names = sorted({m["a"] for m in matches} | {m["b"] for m in matches})
     ix = {n: i for i, n in enumerate(names)}
     anchor = anchor if anchor in ix else names[0]
@@ -236,9 +290,9 @@ def fit(matches: list[dict], boot: int = 200, seed: int = 0, anchor: str | None 
     def games_of(pick=None):
         g = []
         for t, m in enumerate(matches):
-            pm = np.asarray(m["pair_means"])
-            per = m["games"] / len(pm)
-            sel = pm if pick is None else pm[pick[t]]
+            dm = np.asarray(m["deal_means"])
+            per = m["games"] / len(dm)
+            sel = dm if pick is None else dm[pick[t]]
             g.append((ix[m["a"]], ix[m["b"]], float(sel.sum() * per), float(len(sel) * per)))
         return g
 
@@ -247,18 +301,28 @@ def fit(matches: list[dict], boot: int = 200, seed: int = 0, anchor: str | None 
     rng = np.random.default_rng(seed)
     bs = []
     for _ in range(boot):
-        pick = [rng.integers(0, len(m["pair_means"]), size=len(m["pair_means"])) for m in matches]
+        pick = [rng.integers(0, len(m["deal_means"]), size=len(m["deal_means"])) for m in matches]
         db = fit_bt(len(names), games_of(pick))
         bs.append((db - db[ix[anchor]]) * ELO)
     bs = np.array(bs) if bs else np.zeros((0, len(names)))
     lo = np.percentile(bs, 2.5, axis=0) if len(bs) else elo
     hi = np.percentile(bs, 97.5, axis=0) if len(bs) else elo
+    iters = {}
+    for m in matches:
+        iters[m["a"]], iters[m["b"]] = m.get("a_iter"), m.get("b_iter")
     rows = []
     for m in matches:
         exp = 1.0 / (1.0 + math.exp(-(d[ix[m["a"]]] - d[ix[m["b"]]])))
-        rows.append(dict(a=m["a"], b=m["b"], games=m["games"], score=m["score"], se=m["se_pair"], expected=exp, seed=m["seed"]))
-    return dict(anchor=anchor, players=[dict(name=n, elo=float(elo[i]), lo=float(lo[i]), hi=float(hi[i])) for n, i in ix.items()],
-                matches=rows, total_games=int(sum(m["games"] for m in matches)))
+        z = (m["score"] - exp) / m["se"] if m.get("se") else float("nan")
+        rows.append(dict(a=m["a"], b=m["b"], games=m["games"], score=m["score"], se=m["se"], expected=exp, z=z,
+                         trunc_rate=m.get("trunc_rate", 0.0), avg_len=m.get("avg_len"), avg_turns=m.get("avg_turns"), seed=m["seed"]))
+    # 最後のチェックポイントの、全世代への得点率（古いほど高いはず）
+    last = names[-1]
+    mono = sorted(((r["b"], r["score"], r["se"]) for r in rows if r["a"] == last), key=lambda x: x[0])
+    return dict(anchor=anchor, players=[dict(name=n, iter=iters.get(n), elo=float(elo[i]), lo=float(lo[i]), hi=float(hi[i])) for n, i in ix.items()],
+                matches=rows, total_games=int(sum(m["games"] for m in matches)), last=last,
+                mono=[dict(vs=b, score=sc, se=se) for b, sc, se in mono],
+                max_abs_z=float(max((abs(r["z"]) for r in rows if r["z"] == r["z"]), default=0.0)))
 
 
 # ---------------------------------------------------------------- 学習中のチェックポイントを順に測る
@@ -266,6 +330,9 @@ def fit(matches: list[dict], boot: int = 200, seed: int = 0, anchor: str | None 
 def slim(src: str, dst: str):
     """チェックポイントから対戦に要るものだけ残す（最適化の状態・局面を落として小さく）。"""
     ck = torch.load(src, map_location="cpu", weights_only=False)
+    m = re.search(r"ckpt_(\d+)\.pt", os.path.basename(dst))
+    if m and int(ck.get("iter", -1)) != int(m.group(1)):
+        raise ValueError(f"{src}: 中の反復 {ck.get('iter')} とファイル名 {m.group(1)} が違う")
     keep = {k: ck[k] for k in ("iter", "model", "net_config", "args") if k in ck}
     tmp = dst + ".tmp"
     torch.save(keep, tmp)
@@ -293,51 +360,51 @@ def pull_ckpts(hf_repo: str, hf_prefix: str, work: str, every: int = 1) -> list[
     return out
 
 
-def auto(hf_repo: str, hf_prefix: str, work: str, meta: str, k: int, seed: int, threads: int, budget_sec: float,
-         offsets=(1, 2, 4, 8), deck_seed: int = 20261214, greedy: bool = False) -> dict:
-    """新しいチェックポイントを取り、まだ打っていない既定の組を budget_sec の間だけ打ち、Elo を出し直す。"""
+def auto(hf_repo: str, hf_prefix: str, work: str, meta: str, k: int, threads: int, budget_sec: float,
+         offsets=(1, 2, 4, 8), anchors=(1000, 10000), greedy: bool = False, split: str = "holdout") -> dict:
+    """新しいチェックポイントを取り、まだ打っていない既定の辺を budget_sec の間だけ打ち、Elo を出し直す。"""
     t0 = time.time()
     cks = pull_ckpts(hf_repo, hf_prefix, work)
     path_of = dict(cks)
-    todo = []
-    for a, b in schedule([it for it, _ in cks], offsets):
-        f = os.path.join(work, "matches", f"m_it{a:06d}_it{b:06d}_s{seed}{'_greedy' if greedy else ''}.json")
-        if not os.path.exists(f):
-            todo.append((a, b))
-    # 近い世代の組を先に（1 個前が無いとグラフがつながらない）。古いチェックポイントから
+    mdir = os.path.join(work, "matches")
+    todo = [(a, b) for a, b in schedule([it for it, _ in cks], offsets, anchors)
+            if not os.path.exists(match_path(mdir, path_of[a], path_of[b], split, 0, greedy))]
+    # 近い世代の辺を先に（1 個前が無いとグラフがつながらない）。古いチェックポイントから
     todo.sort(key=lambda ab: (ab[0] - ab[1], ab[0]))
     agents: dict = {}
     done = 0
     for a, b in todo:
         if time.time() - t0 > budget_sec:
             break
-        r = run_match(path_of[a], path_of[b], os.path.join(work, "matches"), meta, k, deck_seed, seed, threads, None, greedy, agents)
-        print(f"{r['a']} 対 {r['b']}: {r['score']:.3f} ± {r['se_pair']:.3f}（{r['games']} 局、{r['sec']} 秒）", file=sys.stderr)
+        r = run_match(path_of[a], path_of[b], mdir, meta, k, 0, threads, None, greedy, agents, split)
+        print(f"{r['a']} 対 {r['b']}: {r['score']:.3f} ± {r['se']:.3f}（{r['games']} 局、打ち切り {r['trunc']}、{r['sec']} 秒）", file=sys.stderr)
         done += 1
         for p in list(agents):   # 読み込んだ方策を溜めすぎない
             if p not in (path_of[a], path_of[b]) and len(agents) > 6:
                 del agents[p]
-    ms = load_matches(os.path.join(work, "matches"), greedy)
-    res = fit(ms) if ms else dict(players=[], matches=[], total_games=0, anchor=None)
+    ms = load_matches(mdir, greedy, split)
+    res = fit(ms) if ms else dict(players=[], matches=[], total_games=0, anchor=None, mono=[], max_abs_z=0.0)
     res["ckpts"] = [it for it, _ in cks]
     res["left"] = len(todo) - done
-    res["k"], res["seed"], res["deck_seed"], res["offsets"], res["greedy"] = k, seed, deck_seed, list(offsets), greedy
-    with open(os.path.join(work, "curve_greedy.json" if greedy else "curve.json"), "w") as f:
+    res["k"], res["offsets"], res["anchors"], res["greedy"], res["split"] = k, list(offsets), list(anchors), greedy, split
+    name = "curve" + ("_train" if split == "train" else "") + ("_greedy" if greedy else "") + ".json"
+    with open(os.path.join(work, name), "w") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
     return res
 
 
 def main(argv=None):
+    meta_default = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "decks_meta", "mirror_1207.json")
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("match")
     m.add_argument("a")
     m.add_argument("b", help='チェックポイントか "random"')
     m.add_argument("--out", required=True)
-    m.add_argument("--opps-meta", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "decks_meta", "mirror_1207.json"))
-    m.add_argument("--pairs", type=int, default=64, help="デッキの組の数 K（局数は 4K）")
-    m.add_argument("--deck-seed", type=int, default=20261214)
-    m.add_argument("--seed", type=int, default=1)
+    m.add_argument("--opps-meta", default=meta_default)
+    m.add_argument("--split", choices=["holdout", "train"], default="holdout")
+    m.add_argument("--pairs", type=int, default=128, help="デッキの組の数 K（配牌は 2K、局数は 4K）")
+    m.add_argument("--rep", type=int, default=0, help="同じ辺をもう一度測るときの番号（種が変わる）")
     m.add_argument("--threads", type=int, default=2)
     m.add_argument("--torch-threads", type=int, default=0)
     m.add_argument("--max-decisions", type=int, default=None)
@@ -346,35 +413,37 @@ def main(argv=None):
     f.add_argument("dir")
     f.add_argument("--out", default=None)
     f.add_argument("--boot", type=int, default=200)
+    f.add_argument("--split", choices=["holdout", "train"], default="holdout")
     f.add_argument("--greedy", action="store_true")
-    u = sub.add_parser("auto", help="HF のチェックポイントを取り、まだの組を打ち、Elo を出し直す（何度呼んでもよい）")
+    u = sub.add_parser("auto", help="HF のチェックポイントを取り、まだの辺を打ち、Elo を出し直す（何度呼んでもよい）")
     u.add_argument("--hf-repo", default="sakazaki-r/iar-ckpt")
     u.add_argument("--hf-prefix", required=True, help="例 gravy/gravy-main1/run")
     u.add_argument("--work", required=True)
-    u.add_argument("--opps-meta", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "decks_meta", "mirror_1207.json"))
+    u.add_argument("--opps-meta", default=meta_default)
+    u.add_argument("--split", choices=["holdout", "train"], default="holdout")
     u.add_argument("--pairs", type=int, default=128)
-    u.add_argument("--seed", type=int, default=1)
+    u.add_argument("--anchors", type=int, nargs="*", default=[1000, 10000])
     u.add_argument("--threads", type=int, default=2)
     u.add_argument("--torch-threads", type=int, default=0)
     u.add_argument("--budget-sec", type=float, default=90.0, help="この秒数を超えたら新しい対戦を始めない")
     u.add_argument("--greedy", action="store_true")
     a = ap.parse_args(argv)
+    if getattr(a, "torch_threads", 0) > 0:
+        torch.set_num_threads(a.torch_threads)
     if a.cmd == "auto":
-        if a.torch_threads > 0:
-            torch.set_num_threads(a.torch_threads)
-        res = auto(a.hf_repo, a.hf_prefix, a.work, a.opps_meta, a.pairs, a.seed, a.threads, a.budget_sec, greedy=a.greedy)
+        res = auto(a.hf_repo, a.hf_prefix, a.work, a.opps_meta, a.pairs, a.threads, a.budget_sec, anchors=tuple(a.anchors),
+                   greedy=a.greedy, split=a.split)
         for p in res["players"]:
             print(f"{p['name']}: {p['elo']:+.0f} [{p['lo']:+.0f}, {p['hi']:+.0f}]", file=sys.stderr)
-        print(f"チェックポイント {len(res['ckpts'])} 個、対戦 {len(res['matches'])} 本（{res['total_games']} 局）、残り {res['left']} 本", file=sys.stderr)
+        print(f"チェックポイント {len(res['ckpts'])} 個、辺 {len(res['matches'])} 本（{res['total_games']} 局）、残り {res['left']} 本、"
+              f"残差の最大 |z| {res['max_abs_z']:.1f}", file=sys.stderr)
         return res
     if a.cmd == "match":
-        if a.torch_threads > 0:
-            torch.set_num_threads(a.torch_threads)
-        r = run_match(a.a, a.b, a.out, a.opps_meta, a.pairs, a.deck_seed, a.seed, a.threads, a.max_decisions, a.greedy)
-        print(f"{r['a']} 対 {r['b']}: {r['score']:.3f} ± {r['se_pair']:.3f}（{r['games']} 局、勝 {r['wins']} 分 {r['draws']} 負 {r['losses']}、"
+        r = run_match(a.a, a.b, a.out, a.opps_meta, a.pairs, a.rep, a.threads, a.max_decisions, a.greedy, split=a.split)
+        print(f"{r['a']} 対 {r['b']}: {r['score']:.3f} ± {r['se']:.3f}（{r['games']} 局、勝 {r['wins']} 分 {r['draws']} 負 {r['losses']}、"
               f"平均 {r['avg_len']:.0f} 判断・{r['avg_turns']:.1f} ターン、打ち切り {r['trunc']}、{r['sec']} 秒）", file=sys.stderr)
         return r
-    res = fit(load_matches(a.dir, a.greedy), a.boot)
+    res = fit(load_matches(a.dir, a.greedy, a.split), a.boot)
     if a.out:
         with open(a.out, "w") as fo:
             json.dump(res, fo, ensure_ascii=False, indent=1)

@@ -27,14 +27,18 @@ def test_fit_bt_recovers_known_strengths():
 
 def test_fit_uses_pair_means_and_anchor():
     def m(a, b, pm):
-        return dict(a=a, b=b, pair_means=pm, games=4 * len(pm), score=float(np.mean(pm)), se_pair=0.01, seed=1)
+        return dict(a=a, b=b, deal_means=pm, games=2 * len(pm), score=float(np.mean(pm)), se=0.05, seed=1,
+                    a_iter=int(a[2:]), b_iter=int(b[2:]))
     ms = [m("it002000", "it001000", [0.75, 0.5, 0.75, 1.0]), m("it003000", "it002000", [0.5, 0.75, 0.5, 0.75]),
           m("it003000", "it001000", [1.0, 0.75, 0.75, 0.75])]
     r = ladder.fit(ms, boot=20)
     elo = {p["name"]: p["elo"] for p in r["players"]}
     assert r["anchor"] == "it001000" and elo["it001000"] == 0.0
     assert elo["it003000"] > elo["it002000"] > 0
-    assert r["total_games"] == 48
+    assert r["total_games"] == 24
+    assert {p["name"]: p["iter"] for p in r["players"]}["it003000"] == 3000
+    assert r["last"] == "it003000" and [x["vs"] for x in r["mono"]] == ["it001000", "it002000"]
+    assert all(abs(x["z"]) < 3 for x in r["matches"]) and r["max_abs_z"] >= 0
     for p in r["players"]:
         assert p["lo"] <= p["elo"] <= p["hi"] or p["name"] == "it001000"
     exp = {(x["a"], x["b"]): x["expected"] for x in r["matches"]}
@@ -43,20 +47,37 @@ def test_fit_uses_pair_means_and_anchor():
 
 def test_schedule_and_tag():
     assert ladder.schedule([3000, 1000, 2000]) == [(2000, 1000), (3000, 2000), (3000, 1000)]
+    # アンカー（固定の相手）への辺を足す。重なる辺は 1 回だけ
+    its = [1000 * i for i in range(1, 13)]
+    sc = ladder.schedule(its, anchors=(1000, 10000))
+    assert len(sc) == len(set(sc)) and (12000, 1000) in sc and (12000, 10000) in sc and (10000, 6000) in sc and (10000, 3000) in sc
+    assert all(a > b for a, b in sc)
+    # 辺ごとに種が違う
+    assert len({ladder.edge_seed(a, b) for a, b in sc}) == len(sc) and ladder.edge_seed(2000, 1000, 1) != ladder.edge_seed(2000, 1000)
     assert ladder.tag("/x/run/ckpt_012000.pt") == "it012000" and ladder.tag(RANDOM) == RANDOM
 
 
-def test_deck_pairs_fixed_and_train_only():
-    d1, c1, o1, n1 = ladder.deck_pairs(META, 16, 7)
-    d2, c2, o2, _ = ladder.deck_pairs(META, 16, 7)
+def test_deck_pairs_holdout_without_train_duplicates():
+    from train import decks as D
+    from train.deck_dist import load_opps_meta
+
+    d1, c1, o1, n1, dropped = ladder.deck_pairs(META, 16, 7)
+    d2, c2, o2, _, _ = ladder.deck_pairs(META, 16, 7)
     assert (c1 == c2).all() and (o1 == o2).all() and len(d1) == len(n1)
     assert c1.max() < len(d1) and len(set(c1.tolist()) | set(o1.tolist())) > 4
+    hold, _ = load_opps_meta(META, "holdout")
+    train, _ = load_opps_meta(META, "train")
+    tk = {D.key(x) for x in train}
+    assert len(d1) + len(dropped) == len(hold) and all(D.key(x) not in tk for x in d1)   # 学習用と同じ中身は除く
+    assert set(n1) <= {x["name"] for x in hold}
+    dt, _, _, nt, dr = ladder.deck_pairs(META, 4, 7, split="train")
+    assert len(dt) == len(train) and dr == []
     with pytest.raises(ValueError):
-        ladder.deck_pairs(META, 4, 7, split="holdout")
+        ladder.deck_pairs(META, 4, 7, split="all")
 
 
 def test_play_ab_rows_are_complete_and_paired():
-    decks, c, o, _ = ladder.deck_pairs(META, 3, 1)
+    decks, c, o, _, _ = ladder.deck_pairs(META, 3, 1)
     rows = ladder.play_ab(RANDOM, RANDOM, decks, c, o, seed=5, threads=2, max_decisions=300)
     assert len(rows["result"]) == 3 * 4                       # 組 × 4 局
     key = sorted(zip(rows["pair"].tolist(), rows["a_seat"].tolist(), rows["ep"].tolist()))
@@ -68,7 +89,14 @@ def test_play_ab_rows_are_complete_and_paired():
         assert first[(i, 0, 0)] == first[(i, 1, 0)]           # 席を入れ替えた側も同じ種（同じ先攻の順）
     assert set(rows["result"].tolist()) <= {-1, 0, 1}
     sm = ladder.summarize(rows, 3)
-    assert sm["games"] == 12 and sm["wins"] + sm["draws"] + sm["losses"] == 12 and len(sm["pair_means"]) == 3
+    assert sm["games"] == 12 and sm["wins"] + sm["draws"] + sm["losses"] == 12
+    assert sm["deals"] == 6 and len(sm["deal_means"]) == 6 and 0 <= sm["trunc_rate"] <= 1    # 配牌 = 組 × 先攻の 2 通り
+    # 配牌の平均 = A/B を入れ替えた 2 局の平均
+    s_all = ladder.score_a(rows)
+    for i in range(3):
+        for e in (0, 1):
+            sel = (rows["pair"] == i) & (rows["ep"] == e)
+            assert sel.sum() == 2 and abs(sm["deal_means"][i * 2 + e] - s_all[sel].mean()) < 1e-12
     # A の得点は席で符号を直す
     s = ladder.score_a(dict(result=np.array([1, 1, -1, 0]), a_seat=np.array([0, 1, 1, 0])))
     assert s.tolist() == [1.0, 0.0, 1.0, 0.5]
