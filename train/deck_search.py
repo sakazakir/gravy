@@ -177,7 +177,7 @@ def main(argv=None):
                     help="第 1・2 段の相手の側（holdout は最終確認用なので選べない）")
     ap.add_argument("--confirm-split", choices=["holdout", "train", "all"], default="holdout",
                     help="第 3 段（最終確認）の相手の側（既定 holdout）")
-    ap.add_argument("--pool", default=None, help="入れ替え候補のプールのファイル（既定は cards.json の実装済みのメイン全部）")
+    ap.add_argument("--pool", default=None, help="入れ替え候補のプールのファイル（既定はカード表の実装済みのメイン全部）")
     ap.add_argument("--n-cands", type=int, default=64)
     ap.add_argument("--kmax", type=int, default=3)
     ap.add_argument("--games1", type=int, default=16)

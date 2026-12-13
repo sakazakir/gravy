@@ -171,7 +171,7 @@ def bench_mlp(widths, depths, obs_dim, cobs_dim, n_actions, batch, upd_samples, 
     return rows
 
 
-def bench_train(env, envs, threads, steps, iters, width, depth, minibatch, epochs, amp=False):
+def bench_train(env, envs, threads, steps, iters, width, depth, minibatch, epochs, amp=False, head="linear"):
     import tempfile
 
     from . import run
@@ -179,7 +179,7 @@ def bench_train(env, envs, threads, steps, iters, width, depth, minibatch, epoch
     with tempfile.TemporaryDirectory() as d:
         argv = ["--env", env, "--envs", str(envs), "--threads", str(threads), "--steps", str(steps), "--iters", str(iters),
                 "--width", str(width), "--depth", str(depth), "--minibatch", str(minibatch), "--epochs", str(epochs),
-                "--eval-every", "0", "--ckpt-every", "0", "--out", d, "--quiet"] + (["--amp"] if amp else [])
+                "--eval-every", "0", "--ckpt-every", "0", "--out", d, "--quiet", "--head", head] + (["--amp"] if amp else [])
         run.main(argv)
         recs = [json.loads(x) for x in open(f"{d}/log.jsonl")]
     recs = recs[1:] if len(recs) > 1 else recs  # 1 反復目（暖機）は除く
@@ -187,10 +187,10 @@ def bench_train(env, envs, threads, steps, iters, width, depth, minibatch, epoch
     wall = sum(r["wall"] for r in recs)
     stp = sum(r["steps"] for r in recs)
     parts = {k: sum(r[k] for r in recs) for k in keys}
-    print(f"学習全体 env={env} N={envs} T={steps} 幅{width}×{depth} amp={amp} 環境スレッド {threads} torch スレッド {torch.get_num_threads()}: "
+    print(f"学習全体 env={env} head={head} N={envs} T={steps} 幅{width}×{depth} amp={amp} 環境スレッド {threads} torch スレッド {torch.get_num_threads()}: "
           f"{stp / wall:,.0f} 手/秒（{len(recs)} 反復の平均）")
     print("  内訳: " + "  ".join(f"{k[2:]} {100 * v / wall:4.1f}%" for k, v in parts.items()))
-    return dict(env=env, envs=envs, width=width, depth=depth, amp=amp, steps_per_s=stp / wall, parts={k: v / wall for k, v in parts.items()})
+    return dict(env=env, head=head, envs=envs, width=width, depth=depth, amp=amp, steps_per_s=stp / wall, parts={k: v / wall for k, v in parts.items()})
 
 
 def main(argv=None):
@@ -230,6 +230,7 @@ def main(argv=None):
     t.add_argument("--minibatch", type=int, default=32768)
     t.add_argument("--epochs", type=int, default=2)
     t.add_argument("--amp", action="store_true")
+    t.add_argument("--head", choices=["linear", "shared"], default="linear")
     for p in (e, m, t):
         p.add_argument("--torch-threads", type=int, default=2)
         p.add_argument("--json", default=None, help="結果を JSON で書く")
@@ -251,7 +252,7 @@ def main(argv=None):
         rows = bench_mlp(a.widths, a.depths, obs, cobs, acts, a.batch, a.update_samples, a.minibatch, a.amp, a.reps,
                          a.heads, table, a.card_dim, a.device, [False, True] if a.amp_both else None)
     else:
-        rows = bench_train(a.env, a.envs, a.threads, a.steps, a.iters, a.width, a.depth, a.minibatch, a.epochs, a.amp)
+        rows = bench_train(a.env, a.envs, a.threads, a.steps, a.iters, a.width, a.depth, a.minibatch, a.epochs, a.amp, a.head)
     if a.json:
         with open(a.json, "w") as f:
             json.dump(rows, f, indent=1)

@@ -46,7 +46,7 @@ def build_parser():
     ap.add_argument("--gear-swap", type=float, default=0.1, help="自分側の装備を 1 部位入れ替える確率")
     ap.add_argument("--deck-variants", type=int, default=64, help="作り直しごとの自分側の変種の数")
     ap.add_argument("--opp-frac", type=float, default=None, help="相手のリストの重みの合計（既定 0.5。相手のリストが無ければ 0）")
-    ap.add_argument("--swap-pool", default=None, help="入れ替え候補のプールのファイル（既定は cards.json の実装済みのメイン全部）")
+    ap.add_argument("--swap-pool", default=None, help="入れ替え候補のプールのファイル（既定はカード表の実装済みのメイン全部）")
     ap.add_argument("--deck-every", type=int, default=1, help="この反復ごとに分布を作り直す")
     ap.add_argument("--envs", type=int, default=4096)
     ap.add_argument("--threads", type=int, default=2, help="VecEnv のスレッド数")
