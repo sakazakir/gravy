@@ -29,4 +29,11 @@
 - replay: traces 66/66（45,662 手）、traces2 96/96（71,196 手）。
 - selfplay 1000: OK（1,052,306 手）。selfplay 3000 も OK。
 - bench（負荷 12〜19 の中で交互に 3 回、参考値）: step_auto 1445/1121/1509 ns（base）vs 1301/1059/1901 ns（新）。Game 2200 → 2216 バイト。
-- lockstep（レビューの 66 局の条件をやり直し、seed は推測で 701-720 aggro・721-732 many・801-812 defend・901-910 deckout・921-930 lowlife・941-942 wg）: 実行中。
+- lockstep（厳しい照合込み）。レビューの 66 局の条件をやり直し（seed はレビューに書かれていないので推測で選んだ: 701-720 aggro・
+  721-732 many（aggro）・801-812 defend・901-910 deckout（aggro）・921-930 lowlife（aggro）・941-942 wg（aggro））:
+  66 局 53,463 手で Talishar との不一致 0。停止は end 61、max_steps 4（deckout 3・many 1、山札切れで進まない局）、engine_limit 1（seed 725、
+  場の Ally 16 体で行動番号が重なる = 重大3 の既知の上限で止めたもの）。
+  新しい seed 26 局 25,134 手（1801-1810 defend・1721-1728 many・1901-1903 deckout・1921-1923 lowlife・1701-1702 aggro）: 不一致 0
+  （end 24、max_steps 2）。
+- bench（負荷 3 前後で交互に 4 回。値が 2 つの山に分かれる）: legal+step base 324/413/407/322 ns・新 326/320/404/401 ns、
+  step_auto base 475/613/607/476 ns・新 579/476/479/606 ns。最小値どうしで base 322/475、新 320/476（差は誤差の範囲）。
