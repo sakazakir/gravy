@@ -194,6 +194,9 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--torch-threads", type=int, default=2)
+    ap.add_argument("--device", default="cpu", help="方策の推論の場所: cpu（既定）・cuda・auto（GPU があれば使う）。同じ seed でも device を変えると対局は変わる")
+    ap.add_argument("--draw-value", type=float, default=None,
+                    help="引き分けの数え方（勝ち 1・負け 0・引き分け (値+1)/2）。既定はチェックポイントの学習の値（零和なら 0 = 0.5 点）")
     ap.add_argument("--max-decisions", type=int, default=None)
     add_cap_args(ap)
     ap.add_argument("--out", default=None)
@@ -216,9 +219,9 @@ def main(argv=None):
     check_opps(opps, db, "第 1・2 段の相手のリスト")
     if copps:
         check_opps(copps, db, "第 3 段の相手のリスト")
-    pol = RANDOM if a.policy == RANDOM else load_agent(a.policy)
+    pol = RANDOM if a.policy == RANDOM else load_agent(a.policy, a.device)
     # 打ち切りの取り決めはチェックポイントの学習と同じ（引数で明示した分だけ変える）
-    maxd = cap_spec(_ckpt_args(a.policy), a.max_decisions, a.max_rounds, a.cap_win)
+    maxd = cap_spec(_ckpt_args(a.policy), a.max_decisions, a.max_rounds, a.cap_win, a.draw_value)
     log = lambda s: print(s, file=sys.stderr, flush=True)  # noqa: E731
     res = search(pol, base, opps, db.main_pool(a.pool), db, a.n_cands, a.kmax, a.games1, a.top, a.games2, a.games3, a.seed,
                  a.threads, maxd, a.ridge, a.rank_by, copps, a.out, log, ow, cw)

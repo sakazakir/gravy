@@ -63,15 +63,18 @@ def cap_kwargs(args) -> dict:
                 life_win=(getattr(args, "cap_win", None) or "draw") == "life")
 
 
-def cap_spec(ck_args: dict | None = None, max_decisions=None, max_rounds=None, cap_win=None) -> dict:
-    """評価・探索・表示で使う打ち切りの取り決め {max_decisions, max_rounds, life_win}。
+def cap_spec(ck_args: dict | None = None, max_decisions=None, max_rounds=None, cap_win=None, draw_value=None) -> dict:
+    """評価・探索・表示で使う打ち切りの取り決め {max_decisions, max_rounds, life_win, draw_value}。
     チェックポイントの学習の取り決め（args）を既定にして、引数で明示した分（None でない）で上書きする。
-    学習と違う取り決めで評価すると、学習した方策の前提（上限で誰が勝つか）とずれるので、既定を学習に合わせる。"""
+    学習と違う取り決めで評価すると、学習した方策の前提（上限で誰が勝つか）とずれるので、既定を学習に合わせる。
+    draw_value は引き分けの報酬（零和なら 0）。対局には影響せず、デッキ評価の得点の数え方に使う（deck_eval._score）。"""
     a = ck_args or {}
     md = max_decisions if max_decisions is not None else a.get("max_decisions")
     mr = max_rounds if max_rounds is not None else a.get("max_rounds")
     cw = cap_win if cap_win is not None else a.get("cap_win")
-    return dict(max_decisions=int(md) if md else None, max_rounds=int(mr or 0), life_win=(cw or "draw") == "life")
+    dv = draw_value if draw_value is not None else a.get("draw_value")
+    return dict(max_decisions=int(md) if md else None, max_rounds=int(mr or 0), life_win=(cw or "draw") == "life",
+                draw_value=float(dv or 0.0))
 
 
 def cap_env_kwargs(spec) -> dict:

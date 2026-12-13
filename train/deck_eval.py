@@ -10,7 +10,8 @@
 - **共通の種**: 種の番号を (相手 o, 複製 r) にする（候補に依らない）。どの 2 つの候補も、同じ相手・同じ種（同じ切り混ぜ・同じ先攻）で
   比べることになる（差の分散が減る。`--pairs` で基準の候補との対比較の差と区間を出す）。デッキが 1 枚違うと切り混ぜの位置が
   1 か所だけ違う並びになる（同じ置換を使うため）。方策のサンプリングの乱数は共通にしていない。
-- 勝ち 1・引き分け 0.5 の得点率。区間は Wilson の 95%。順位は経験ベイズの縮小推定（候補の間の真のばらつき τ² = 観測の分散 − 平均の誤差²）。
+- 得点率は 勝ち 1・負け 0・引き分け (draw_value + 1) / 2。draw_value は学習の引き分けの報酬（零和なら 0 で 0.5 点、`--draw-value -0.3333` の学習なら 1/3 点）。
+  区間は Wilson の 95%。順位は経験ベイズの縮小推定（候補の間の真のばらつき τ² = 観測の分散 − 平均の誤差²）。
 - 同じ seed・同じ局数・同じスレッド数なら同じ結果（VecEnv は種で決まり、方策の乱数は torch の種で決まる）。
 - **相手の重み**（`--opps-meta` のとき。`opp_weights`）: 局数はどの組も同じにし、成績は相手ごとの得点率の重みつき平均
   （層別の平均。標準誤差 = √Σ w²·分散/局数、区間は正規近似）で出す。対比較の差も相手ごとの差の重みつき平均。
@@ -129,22 +130,24 @@ def shrink(b: np.ndarray, se: np.ndarray):
     return mu + w * (b - mu), tau2, w
 
 
-def _score(res):
-    # 席 0（候補）から見た 勝 1・分 0.5・負 0。
-    # TODO: --draw-value（引き分けは両席とも損）で学習した方策でデッキを比べるときは、引き分けを学習と同じ重み
-    #       （−1/3 なら 1/3）で数える物差しを選べるようにする。今は出力の draws（引き分けの数）と打ち切りの割合を一緒に読む。
-    return (res + 1) / 2
+def _score(res, draw_value: float = 0.0):
+    """席 0（候補）から見た得点: 勝ち 1・負け 0・引き分け (draw_value + 1) / 2。
+    draw_value は学習の引き分けの報酬（train.run --draw-value）。0（零和）なら引き分けは 0.5、
+    −1/3（大会の勝ち点 3・1・0 と同じ重み）なら 1/3 で、学習の目的と同じ物差しになる。"""
+    r = np.where(res == 0, float(draw_value), res)
+    return (r + 1) / 2
 
 
-def _stat(s: np.ndarray) -> dict:
+def _stat(s: np.ndarray, r: np.ndarray) -> dict:
+    """s は得点、r は候補から見た結果（+1/0/-1）。勝ち・引き分けの数は r から数える（得点の値に依らない）。"""
     n = len(s)
     tot = float(s.sum())
     lo, hi = wilson(tot, n)
-    return dict(games=n, score=tot / max(n, 1), ci95=[lo, hi], wins=int((s == 1).sum()), draws=int((s == 0.5).sum()))
+    return dict(games=n, score=tot / max(n, 1), ci95=[lo, hi], wins=int((r == 1).sum()), draws=int((r == 0).sum()))
 
 
-def _wstat(s: np.ndarray, opp: np.ndarray, w: np.ndarray) -> dict:
-    """相手ごとの得点率の重みつき平均（層別）。重み 0 の相手と局の無い相手は除き、残りで正規化する。"""
+def _wstat(s: np.ndarray, r: np.ndarray, opp: np.ndarray, w: np.ndarray) -> dict:
+    """相手ごとの得点率の重みつき平均（層別）。重み 0 の相手と局の無い相手は除き、残りで正規化する。r は候補から見た結果。"""
     n_all = len(s)
     mean, var, wsum = 0.0, 0.0, 0.0
     for o in range(len(w)):
@@ -161,13 +164,16 @@ def _wstat(s: np.ndarray, opp: np.ndarray, w: np.ndarray) -> dict:
     mean /= wsum
     se = math.sqrt(var) / wsum
     return dict(games=n_all, score=mean, ci95=[max(0.0, mean - 1.96 * se), min(1.0, mean + 1.96 * se)], se=se,
-                wins=int((s == 1).sum()), draws=int((s == 0.5).sum()), weighted=True)
+                wins=int((r == 1).sum()), draws=int((r == 0).sum()), weighted=True)
 
 
-def summarize(rec: dict, cands: list[dict], opps: list[dict], ref: int | None = None, opp_weights=None) -> dict:
+def summarize(rec: dict, cands: list[dict], opps: list[dict], ref: int | None = None, opp_weights=None,
+              draw_value: float = 0.0) -> dict:
     """1 局 1 行の記録から、デッキごとの成績・相手ごとの内訳・先攻後攻・縮小推定の順位・（ref があれば）対比較を作る。
-    opp_weights（相手ごとの重み）を渡すと、成績・区間・対比較を相手ごとの重みつき平均にする（モジュールの説明）。"""
-    s = _score(rec["result"].astype(np.float64))
+    opp_weights（相手ごとの重み）を渡すと、成績・区間・対比較を相手ごとの重みつき平均にする（モジュールの説明）。
+    draw_value は引き分けの数え方（_score）。"""
+    res = rec["result"].astype(np.float64)   # 席 0（候補）から見た +1/0/-1
+    s = _score(res, draw_value)
     w = None if opp_weights is None else np.asarray(opp_weights, np.float64) / float(np.sum(opp_weights))
     out = {"cands": [], "opps": [D.deck_hash(o) for o in opps], "opp_names": [o.get("name", "") for o in opps]}
     if w is not None:
@@ -175,20 +181,20 @@ def summarize(rec: dict, cands: list[dict], opps: list[dict], ref: int | None = 
     for c in range(len(cands)):
         m = rec["cand"] == c
         if w is None:
-            st = _stat(s[m])
+            st = _stat(s[m], res[m])
         else:
-            st = _wstat(s[m], rec["opp"][m], w)
+            st = _wstat(s[m], res[m], rec["opp"][m], w)
             st["score_unweighted"] = float(s[m].mean()) if m.any() else float("nan")
         st["name"] = cands[c].get("name", "")
         st["hash"] = D.deck_hash(cands[c])
         if w is None:
-            st["first"] = _stat(s[m & (rec["first"] == 0)])
-            st["second"] = _stat(s[m & (rec["first"] == 1)])
+            st["first"] = _stat(s[m & (rec["first"] == 0)], res[m & (rec["first"] == 0)])
+            st["second"] = _stat(s[m & (rec["first"] == 1)], res[m & (rec["first"] == 1)])
         else:
             for nm, f in (("first", 0), ("second", 1)):
                 mm = m & (rec["first"] == f)
-                st[nm] = _wstat(s[mm], rec["opp"][mm], w)
-        st["by_opp"] = [_stat(s[m & (rec["opp"] == o)]) for o in range(len(opps))]
+                st[nm] = _wstat(s[mm], res[mm], rec["opp"][mm], w)
+        st["by_opp"] = [_stat(s[m & (rec["opp"] == o)], res[m & (rec["opp"] == o)]) for o in range(len(opps))]
         st["avg_turns"] = float(rec["turns"][m].mean()) if m.any() else float("nan")
         st["avg_len"] = float(rec["len"][m].mean()) if m.any() else float("nan")
         st["trunc_rate"] = float(rec["trunc"][m].mean()) if m.any() else float("nan")
@@ -206,18 +212,20 @@ def summarize(rec: dict, cands: list[dict], opps: list[dict], ref: int | None = 
         x["shrink_weight"] = float(sw[k])
     out["tau2"] = tau2
     out["rank"] = [int(k) for k in np.argsort(-sh, kind="stable")]
-    out["seat_first_score"] = float(np.where(rec["first"] == 0, s, 1 - s).mean()) if len(s) else float("nan")
+    # 先攻の席から見た得点（引き分けは先攻・後攻とも同じ点なので、1 − s ではなく結果の符号を返してから数える）
+    out["seat_first_score"] = (float(_score(np.where(rec["first"] == 0, res, -res), draw_value).mean()) if len(s)
+                               else float("nan"))
     out["games"] = int(len(s))
     if ref is not None:
         out["pairs_ref"] = ref
-        out["pairs"] = paired(rec, ref, len(cands), w)
+        out["pairs"] = paired(rec, ref, len(cands), w, draw_value)
     return out
 
 
-def paired(rec: dict, ref: int, n_cands: int, opp_weights=None) -> list[dict]:
+def paired(rec: dict, ref: int, n_cands: int, opp_weights=None, draw_value: float = 0.0) -> list[dict]:
     """基準の候補 ref との対比較: 同じ (相手, 複製, 何局目か) の局どうしの得点の差の平均と 95% 区間（対の標準誤差）。
     opp_weights を渡すと、相手ごとの差の平均の重みつき平均（標準誤差は √Σ w²·分散/対の数）。"""
-    s = _score(rec["result"].astype(np.float64))
+    s = _score(rec["result"].astype(np.float64), draw_value)
     key = rec["opp"] * 1_000_000_007 + rec["rep"] * 1009 + rec["ep"]
     base = {}
     m = rec["cand"] == ref
@@ -256,7 +264,9 @@ def to_markdown(sm: dict, title: str = "デッキ評価") -> str:
     L = [f"# {title}", "", f"局数 {sm['games']}、候補 {len(sm['cands'])}、相手 {len(sm['opps'])}。"
          f"先攻の得点率 {pc(sm['seat_first_score'])}%。縮小の τ² = {sm['tau2']:.5f}。"
          + ("得点率・区間・対比較は相手の重みつき平均（層別、区間は正規近似）。" if "opp_weights" in sm else "")
-         + (f"相手: {sm['opps_meta']} の {sm['opps_split']}。" if "opps_meta" in sm else ""), "",
+         + (f"相手: {sm['opps_meta']} の {sm['opps_split']}。" if "opps_meta" in sm else "")
+         + (f"引き分けは {(sm['draw_value'] + 1) / 2:.3f} 点（学習の引き分けの報酬 {sm['draw_value']:+.4f} と同じ重み。勝ち 1・負け 0）。"
+            if sm.get("draw_value") else ""), "",
          "| 順位 | 候補 | 得点率 % [95%] | 縮小 % | 先攻 % | 後攻 % | 局 | 平均ラウンド | 打ち切り % |", "|---|---|---|---|---|---|---|---|---|"]
     for r, k in enumerate(sm["rank"]):
         x = sm["cands"][k]
@@ -283,7 +293,10 @@ def evaluate(policy, cands, opps, games=16, seed=0, threads=2, max_decisions=Non
              greedy=False, opp_weights=None) -> dict:
     t0 = time.perf_counter()
     rec = play_decks(policy, cands, opps, games, games_per_env, seed, threads, max_decisions, greedy)
-    sm = summarize(rec, cands, opps, ref, opp_weights)
+    # 引き分けの数え方は学習と同じにする（max_decisions が cap_spec の dict のとき、その draw_value）
+    dv = float(max_decisions.get("draw_value") or 0.0) if isinstance(max_decisions, dict) else 0.0
+    sm = summarize(rec, cands, opps, ref, opp_weights, dv)
+    sm["draw_value"] = dv
     sm["seconds"] = time.perf_counter() - t0
     sm["steps"] = int(rec["steps"])
     sm["seed"] = seed
@@ -322,6 +335,9 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=12345)
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--torch-threads", type=int, default=2)
+    ap.add_argument("--device", default="cpu", help="方策の推論の場所: cpu（既定）・cuda・auto（GPU があれば使う）。同じ seed でも device を変えると対局は変わる")
+    ap.add_argument("--draw-value", type=float, default=None,
+                    help="引き分けの数え方（勝ち 1・負け 0・引き分け (値+1)/2）。既定はチェックポイントの学習の値（零和なら 0 = 0.5 点）")
     ap.add_argument("--max-decisions", type=int, default=None)
     add_cap_args(ap)
     ap.add_argument("--greedy", action="store_true")
@@ -344,9 +360,9 @@ def main(argv=None):
     for x in cands:
         D.check(x, db)
     check_opps(opps, db)
-    pol = RANDOM if a.policy == RANDOM else load_agent(a.policy)
+    pol = RANDOM if a.policy == RANDOM else load_agent(a.policy, a.device)
     # 打ち切りの取り決めはチェックポイントの学習と同じ（引数で明示した分だけ変える）
-    maxd = cap_spec(_ckpt_args(a.policy), a.max_decisions, a.max_rounds, a.cap_win)
+    maxd = cap_spec(_ckpt_args(a.policy), a.max_decisions, a.max_rounds, a.cap_win, a.draw_value)
     sm = evaluate(pol, cands, opps, a.games, a.seed, a.threads, maxd, a.ref if a.pairs else None, a.games_per_env, a.greedy,
                   opp_w)
     if a.opps_meta:

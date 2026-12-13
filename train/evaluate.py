@@ -90,14 +90,25 @@ def play_match(env, pol_a, pol_b, games_per_env: int = 1, greedy: bool = False, 
                 med_turns=float(turns_t.median()), steps=step)
 
 
+def pick_device(device: str = "cpu") -> str:
+    """"auto" は GPU があれば cuda、無ければ cpu。"""
+    if device == "auto":
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    return device
+
+
 def load_agent(path: str, device="cpu") -> Agent:
+    """チェックポイントの方策を読む。device は "cpu"（既定）・"cuda"・"auto"。
+    GPU では、学習が混合精度（チェックポイントの args の amp）だったときだけ同じ混合精度で推論する。
+    CPU と GPU では方策のサンプリングの乱数の列が違うので、同じ seed でも device を変えると対局は変わる。"""
     from .model import net_from_config
 
     ck = torch.load(path, map_location="cpu", weights_only=False)
     net = net_from_config(ck["net_config"])
     net.load_state_dict(ck["model"])
     net.eval()
-    return Agent(net, device)
+    dev = pick_device(device)
+    return Agent(net, dev, amp=str(dev).startswith("cuda") and bool((ck.get("args") or {}).get("amp")))
 
 
 def main(argv=None):
