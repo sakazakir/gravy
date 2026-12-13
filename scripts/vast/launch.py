@@ -93,12 +93,23 @@ def plan_budget(price: float, max_hours: float, budget: float) -> dict:
                 worst_usd=round(worst, 3), cap_hours=round(cap_sec / 3600, 3))
 
 
-def pick_offer(offers: list, max_price: float | None, sort: str = "price") -> dict | None:
+def geo_ok(offer: dict, exclude_geo=()) -> bool:
+    """出品の場所（Vast の geolocation。例 "Thailand, TH"）の国コードが除外に入っていないか。"""
+    g = str(offer.get("geolocation") or "")
+    code = g.rsplit(",", 1)[-1].strip().upper() if g else ""
+    return code not in {x.upper() for x in exclude_geo}
+
+
+def pick_offer(offers: list, max_price: float | None, sort: str = "price", prefer_machine: int | None = None) -> dict | None:
     """price: いちばん安いもの。vcpu: 1 ドルあたりの vCPU がいちばん多いもの（エンジンが CPU で回るので、学習の本番向け。
-    同じなら安い方）。"""
+    同じなら安い方）。prefer_machine のマシンが出品にあれば（料金の上限の中で）それを先に選ぶ（前に動いた台を借り直すとき）。"""
     ok = [o for o in offers if max_price is None or float(o["dph_total"]) <= max_price]
     if not ok:
         return None
+    if prefer_machine:
+        pref = [o for o in ok if int(o.get("machine_id") or 0) == int(prefer_machine)]
+        if pref:
+            return min(pref, key=lambda o: float(o["dph_total"]))
     if sort == "vcpu":
         return max(ok, key=lambda o: (float(o.get("cpu_cores_effective") or 0) / float(o["dph_total"]), -float(o["dph_total"])))
     return min(ok, key=lambda o: float(o["dph_total"]))
@@ -218,6 +229,9 @@ def main(argv=None) -> int:
     p.add_argument("--disk-gb", type=int, default=40)
     p.add_argument("--max-price", type=float, default=None, help="1 時間あたりの上限（USD、ディスク込み）")
     p.add_argument("--sort", choices=("price", "vcpu"), default="price", help="price: 最安 / vcpu: 1 ドルあたりの vCPU 最大")
+    p.add_argument("--prefer-machine", type=int, default=None, help="このマシン（machine_id）が出品にあれば先に選ぶ（前に動いた台の借り直し）")
+    p.add_argument("--exclude-geo", nargs="*", default=["CN"],
+                   help="借りない国コード（既定 CN: コードと結果を HF 経由で渡すので、HF に届かない場所は使えない）")
     p.add_argument("--min-reliability", type=float, default=api.MIN_RELIABILITY)
     p.add_argument("--monthly-cap-usd", type=float, default=600.0,
                    help="pods.json（iar-simu と共有）の今月の合計（実績＋動いている台の上限）＋今回の上限がこれを超えたら起動しない")
@@ -266,7 +280,11 @@ def main(argv=None) -> int:
             return 3
         print(f"出品を検索できないので仮の料金 ${a.price_per_hr}/h で見積もる: {api.redact(e)}")
         offers = [dict(id=0, machine_id=0, dph_total=a.price_per_hr, cpu_cores_effective=a.min_vcpu, gpu_name=api.gpu_name(a.gpu))]
-    offer = pick_offer(offers, a.max_price, a.sort)
+    n_all = len(offers)
+    offers = [o for o in offers if geo_ok(o, a.exclude_geo)]
+    if len(offers) < n_all:
+        print(f"場所で除いた出品 {n_all - len(offers)} 件（{','.join(a.exclude_geo)}）")
+    offer = pick_offer(offers, a.max_price, a.sort, a.prefer_machine)
     if offer is not None:   # 借りに行く順: 選んだものを先頭に、残りは安い順
         offers = [offer] + [o for o in offers if o is not offer]
     if not offer:

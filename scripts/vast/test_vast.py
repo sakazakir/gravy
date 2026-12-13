@@ -63,6 +63,17 @@ def test_pick_offer_cheapest_under_cap():
     assert launch.pick_offer(offs, 0.36, "vcpu")["id"] == 1
 
 
+def test_pick_offer_prefers_machine_and_geo_filter():
+    offs = [dict(offer(1, 0.3), machine_id=11, geolocation="China, CN"), dict(offer(2, 0.4), machine_id=22, geolocation="Thailand, TH"),
+            dict(offer(3, 0.5), machine_id=33, geolocation="France, FR")]
+    assert launch.pick_offer(offs, None)["id"] == 1
+    assert launch.pick_offer(offs, None, prefer_machine=33)["id"] == 3      # 出品にあればそれを先に
+    assert launch.pick_offer(offs, 0.45, prefer_machine=33)["id"] == 1      # 料金の上限を超えるなら選ばない
+    assert launch.pick_offer(offs, None, prefer_machine=99)["id"] == 1      # 無ければ普通に選ぶ
+    assert [o["id"] for o in offs if launch.geo_ok(o, ["CN"])] == [2, 3]
+    assert launch.geo_ok(dict(geolocation=None), ["CN"]) and launch.geo_ok(offs[0], [])
+
+
 def test_plan_budget_respects_budget_and_hours():
     p = launch.plan_budget(0.40, max_hours=6, budget=1.0)   # 予算 1 ドルなら 2.5 時間で頭打ち
     assert p["cap_hours"] == 2.5
