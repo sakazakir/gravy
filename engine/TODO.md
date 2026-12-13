@@ -7,6 +7,8 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 
 - **CHOOSETRIGGERS**（両者に同時の誘発があるとき、手番に Mine/Theirs を聞く。GameLogic.php の TRIGGERORDERING まわり）。
   traces では出ていない。いまは既定の「Theirs」（手番の誘発を先に積む = 後で解決）として扱う（`flow.rs` add_triggers_to_stack）。推測。
+  2026-12-13（担当 F）: `add_triggers_to_stack` で両者に PRETRIGGER がある回数を数える一時的な計測で、selfplay 3000 局（約 310 万手）で 0 回。
+  このプールでは起きない見込み（推測。PR #1 レビューの未確認の疑い 1）。
 - **攻撃の待ち行列（AttackQueue）**: このプールでは起きない想定で入口だけ（`flow.rs` play_card_effect）。
 - **CloseCombatChain の反応の層の打ち消し**（7.7.3、CoreLogic.php:2845-2850）: このプールで反応の層が積まれたまま閉じる場面が
   見つかっていないので省略。
@@ -42,15 +44,44 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
   「Ability,-」（Ability だけ）のときは Talishar では選択肢 2 つのボタンになるはずだが、エンジンは 1 つとして自動で選ぶ。traces に
   その場面は無い（出たら判断点が 1 つずれる）。
 - ピッチの誘発の持ち主を常にピッチした本人とする（`flow.rs` PitchAbility の $currentPlayer）。
-- 装備のジェム状態（自動パスの判定で見る）を既定の 1 とみなす（`legal.rs`）。
+- 装備のジェム状態（自動パスの判定で見る）を既定の 1 とみなす（`legal.rs`）。runner で配列を出力し、Dead Threads・Compass の
+  piece 9 が 1 のままであることは確認した（runner はジェムを切り替えない）。
+- 連鎖上の装備の「出せる」判定（`legal.rs` char_flat_is_one）は、エンジンが持たない piece を runner で見た値の定数で埋める
+  （counters 0、使用回数 999/1、Is Active 1/2 など）。カードを足したら（v1.1）その装備の値を runner で確かめて足すこと。
+  添字 7（Crown の使用回数）は seed 807・811 で、ほかの添字は defend・many の lockstep の多数局で不一致が出ないことで確かめた（直接その形を
+  狙ったのは添字 7 だけ）。
 - watery grave の「裏向きにする」誘発は、Talishar は固有 ID で探すが、エンジンは墓地の添字とカードで探す（`flow.rs` destroy_ally）。
   間で同じカードが墓地に入ると違いうる。
 - 手札・墓地から出した Chum・Anka・Sawbones の GetResolvedAbilityType が "I" になるのは runner の計測（g1002・g1003・g1005 を
   全部流して集計）で確認したが、PHP のどの経路で "I" になるかは追い切れていない。
 
+## PR #1 の第三者レビューで残したもの（2026-12-13、担当 F）
+
+- **重大3 の本当の直し（v1.1 で）**: 攻撃対象の行動番号（`A_TARGET`）は 1+スロットの下 4 ビットで、場の Ally が 16 体になるとスロット 15 が
+  ヒーローと重なる。このブランチでは `N_ACTIONS` を変えずに、Ally のカードが 15 枚を超えるデッキ・場の Ally が 15 体を超えるシナリオを
+  設定の時点でエラーにし、溢れ（17 体目）は `Game::overflowed` で、番号の重なりは selfplay・lockstep の不変量で止める。
+  シナリオの山札・墓地から Ally が出て 16 体になるのは止めない（lockstep の many では `engine_limit` で止まる。seed 725）。
+  統合ブランチ（`claude/v11`）は `A_TARGET` の区間を 32 にし、`MAX_ALLY` の拡張は担当 K3。
+- **観測・マスクの漏れ（軽微5、Talishar と違う）**: Jittery Bones・Blood in the Water の「デッキの上を破壊」は `choose mydeck <カード>` で、
+  カード ID が行動番号に入るので、マスクから自分のデッキの上が分かる。Talishar の画面はこの選択肢を**カードの裏**で出す
+  （BuildPlayerInputPopup.php:690-693 の hideTopDeckCard: MAYCHOOSEMULTIZONE・MYDECK が 1 つ・文脈に「destroy from the top of your deck」、
+  :1048-1050 で $MyCardBack に置き換え。BuildGameState.php:911 もこの "MYDECK-0" ではデッキの中身を出さない）。
+  直し方の案（行動番号を変えるので統合ブランチで）: デッキの上の選択をカードによらない行動（例: `A_CHOOSE` のゾーン mydeck・カード 0 の
+  1 つだけ）にし、適用は MYDECK-0 を選ぶ。正規化入力（`{"t":"choose","zone":"mydeck","card":…}`）は照合のためカード名を残してよいが、
+  方策のマスク・行動番号からは消す。`tests/obs.rs` の `policy_obs_does_not_leak_hidden_info` はこの判断点だけ数を分けて飛ばしている
+  （`has_deck_top_choice`）ので、直したら飛ばすのをやめる。
+- **軽微1（カード引数 5 ビット）**: このブランチは `types.rs` の静的な検査（`N_CARDS <= 32`）だけ。v1.1 で行動番号の割り当てを作り直して修正済み。
+- **軽微6（determinize が裏向きのアーセナルを混ぜない）**: 次の PR（v1.1）で修正済み。このブランチでは直さない。
+- **未確認の疑い 3（自動処理の 10 回の上限の数え方）**: ProcessMacros（AI/PlayerMacros.php:13-16、`for ($i = 0; $i < 10 && $somethingChanged; ++$i)` と
+  フェイズが変わったら 0 に戻す）と `legal.rs` macros の数え方は同じ形であることをコードで確かめた。上限の前後でフェイズが一瞬変わる筋を狙った
+  照合はしていない（defend・many の lockstep で unsettled の B を含む局は一致）。
+- **未確認の疑い 4（Fearless の「Ability,-」のボタン）**: 確かめていない（上の「推測」のまま）。
+- **未確認の疑い 5（lockstep の偏り）**: 偏った方策と局面の差し替えは `tools/lockstep.py --policy/--mod` に取り込んだ。アイテム（Gold の山、
+  Goldkiss Rum）を置いた局面はシナリオの `items` をエンジンがまだ読まない（エラーにする）ので狙えていない。
+
 ## 他の担当へ
 
 - `N_ACTIONS` は 496 → 528（`A_EFFECT` = 15、添字 496..528: Sawbones の防止に使う今ターンの効果の選択）。方策の出力の大きさを合わせる。
-  `A_ORDER`（誘発の順番）は順列の番号を引数に持つ。
+  `A_ORDER`（誘発の順番）は順列の番号を引数に持つ（`flow.rs` order_permutation の数え方、24 個 = 違う 4 種まで。超えると debug_assert）。
 - `Game::apply` を `pub` にした（unsettled の判断点をテストで作るため）。
 - `Effect` に `active` を足した（6 バイト）。`Game` は 2200 バイト。

@@ -17,9 +17,10 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | `src/cards_gen.rs` | カードの静的データ（生成物） |
 | `src/snapshot.rs` | 照合用: runner.php と同じ形の Snapshot、`snapshot_x`（state.x の一部）、行動の正規化入力。対局の経路では使わない |
 | `src/bin/replay.rs` | Talishar の記録（`traces/*.jsonl`）を再生して照合 |
-| `src/bin/selfplay.rs` | 無作為の方策で多数局を流し、不変量（カードの保存など）を確かめる |
+| `src/bin/selfplay.rs` | 無作為の方策で多数局を流し、不変量（カードの保存、合法手の行動番号が重ならない、ゾーン・Ally の溢れが無い など）を確かめる |
 | `src/bin/bench.rs` | 速さ（1 コア） |
-| `src/bin/serve.rs`・`tools/lockstep.py` | エンジンと Talishar を 1 手ずつ並べて動かす自己照合 |
+| `src/bin/serve.rs`・`tools/lockstep.py` | エンジンと Talishar を 1 手ずつ並べて動かす自己照合（replay と同じ厳しい照合。偏った方策 `--policy aggro` と局面の差し替え `--mod`） |
+| `tools/lockstep_mods/*.py` | lockstep の開始局面（と方策）の差し替え: deckout・lowlife・many・wg・defend（PR #1 の第三者レビューの道具） |
 | `src/bin/stepper.rs` | デバッグ用: 手順を流して各手の状態を出す |
 | `tests/rules.rs` | 規則ごとの単体テスト |
 | `tests/fixes.rs` | Talishar の記録との照合で見つかったずれの回帰テスト（1 つのずれに 1 つ、根拠の `ファイル:行` と trace の判断点つき） |
@@ -77,6 +78,8 @@ CTX_DIAG=1 ./target/release/replay ../traces/*.jsonl       # $EffectContext の�
 ./target/release/selfplay 1000                             # 1000 局の不変量の確認
 ./target/release/bench 2000                                # 速さ（1 判断の ns）
 python3 tools/lockstep.py --games 5 --seed0 1              # Talishar と並べて自己照合（要 /tmp/Talishar と php）
+python3 tools/lockstep.py --games 12 --seed0 801 --mod defend               # 全部ブロック・Instant 優先（多数ブロックの筋）
+python3 tools/lockstep.py --games 12 --seed0 721 --policy aggro --mod many  # 多数の Ally の筋
 ```
 
 `replay` の出力は局ごとに「一致した手数、止まった理由」（`終局`・`打ち切り（記録側）` は最後まで一致）と、最後に合計。
@@ -88,6 +91,7 @@ python3 tools/lockstep.py --games 5 --seed0 1              # Talishar と並べ�
 1. Snapshot の主な項目: phase・current・main・winner・ap・layers・chain・chain_owner・links・turn・past_links、各プレイヤーの
    life・hand・deck・grave・banish・pitch・arsenal・auras・items・allies・resources・ally_state・char。プロンプトのときは options。
 2. 合法手の集合（正規化入力）。
+   デッキ順は、記録の前の行に `shuffled` があるプレイヤーだけ記録の並びで上書きする（それ以外で並びが違えば不一致）。
 3. 厳しい照合（`state.x` と `Game::snapshot_x` / `snapshot::talishar_x`。`--loose` で外せる）:
 
 | 項目 | 比べ方 |
@@ -106,7 +110,8 @@ python3 tools/lockstep.py --games 5 --seed0 1              # Talishar と並べ�
 - unique ID・`x.context`（`$EffectContext`）・`x.layers` のパラメータ: Talishar の内部の識別子・古い値が残る文字列で、エンジンは同じ値を持たない
   （docs/TALISHAR_PROTOCOL.md §7）。`ctx` は自動選択に効く範囲だけ持ち、`CTX_DIAG` で食い違いを見られる。
 - 効果の残り回数（effects の 4 つ目）: このプールの効果はすべて 1 回で、回数を持たない。
-- 装備の使用回数（char の 5 番）: Talishar の値はカードごとの定数（999 か 1）で、traces では変わらない。
+- 装備の使用回数（char の 5 番）: Talishar の値はカードごとの定数（999 か 1）で、traces では変わらない（Hook は起動しても 1、
+  Crown・Boots は起動で壊れる。runner で配列を出力して確認）。連鎖上の装備の自動パスの判定はこの定数を読む（`legal.rs` char_flat_is_one）。
 - 装備の counters・power counters・flagged・frozen・active・face・marked（char の 2・3・7・8・9・12・13）: traces で一定。
 - Ally の frozen・subcards・endurance/life/power/steam counters・uses・modifier（3・4・6・7・8・9・12・14）: traces で一定。
   Ally の「相手ヒーローに与えたダメージ」（10）と「どこから出たか」（13）はエンジンが持たない（このプールの規則で読まれない）。
