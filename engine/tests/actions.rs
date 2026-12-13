@@ -100,7 +100,7 @@ fn card_table_ids_and_implemented() {
     // v1.1 の静的な情報の例
     let eye = &CARDS[EYE_OF_OPHIDIA_BLUE as usize];
     assert!(eye.legendary && eye.sub == SUB_GEM && eye.ty == TY_RESOURCE && eye.class == CL_GENERIC);
-    assert_eq!(CARDS[QUICKDODGE_FLEXORS as usize].sub, SUB_LEGS);
+    assert_eq!(CARDS[TRICORN_OF_SALTWATER_DEATH as usize].sub, SUB_HEAD);
     assert_eq!(CARDS[WAILER_HUMPERDINCK_YELLOW as usize].sub, SUB_ALLY);
     assert!(ALLY_CARDS.contains(&SWABBIE_YELLOW) && EQUIP_CARDS.contains(&CROWN_OF_PROVIDENCE));
 }
@@ -113,7 +113,7 @@ fn config_rejects_unimplemented_cards() {
     assert_ne!(bad, deck, "デッキ JSON の形が想定と違う");
     let e = Config::from_deck_json(&bad, 1).unwrap_err();
     assert!(e.contains("not implemented"), "{e}");
-    let bad_eq = deck.replacen("\"mage_master_boots\"", "\"quickdodge_flexors\"", 1);
+    let bad_eq = deck.replacen("\"carrion_crown\"", "\"crown_of_providence\"", 1);
     assert_ne!(bad_eq, deck);
     assert!(Config::from_deck_json(&bad_eq, 1).unwrap_err().contains("not implemented"));
     assert!(Config::from_deck_json(&deck.replacen("\"deck\": {", "\"deck\": {\"no_such_card\": 1, ", 1), 1).unwrap_err().contains("unknown"));

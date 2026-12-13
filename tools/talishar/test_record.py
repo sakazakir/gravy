@@ -161,6 +161,8 @@ def test_spec_changes_only_deck_choice():
     assert scenario(d, d, 1000) == sc
 
 
+# この節のテストは Talishar だけを動かして記録の道具（プロンプトの読み取り・正規化・検査）を確かめる。エンジンのプールに無いカード
+# （Base of the Mountain、Golden Tipple 赤、Exorcism: 2026-12-13 にプールから外した）も、プロンプトの形を出すために使っている。
 V11_EQ = ["carrion_crown", "dead_threads", "gold_baited_hook", "base_of_the_mountain", "compass_of_sunken_depths"]
 
 

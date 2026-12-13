@@ -14,16 +14,16 @@
 ## 集計
 
 - 改定後（12/7〜12/12）の Gravy のリスト: ミラーの対局 27 登場（17 リスト）、ほかの対面 859 登場（698 リスト）
-- ミラーのリストのうち、プール（61 枚）で全カードが賄える: 23/27 登場（14 リスト）。足りないカード: exorcism_red×2, diamond_amulet_blue×1, cutty_shark_quick_clip_yellow×1
+- ミラーのリストのうち、プール（59 枚）で全カードが賄える: 23/27 登場（14 リスト）。足りないカード: exorcism_red×2, diamond_amulet_blue×1, cutty_shark_quick_clip_yellow×1
 - ミラーのリストに 1 回以上出たカード: 49 種
 - 補うリスト: ほかの対面のうち (1) 入っているカードが全部ミラーのリストに出たもの 167/859 登場（134 リスト）、そのうち (2) ミラーで少なすぎるカードを含まないもの 97 登場（68 リスト）。うちプールで賄える: 95 登場（66 リスト、人間どうしの勝率 58.9%）。足りないカード: diamond_amulet_blue×1, exorcism_red×1
 - 補うリストが使われた対面の上位: jarl_vetreidi×22, dr_mortimer_blight_of_the_pits×14, arakni_huntsman×11, teklovossen_esteemed_magnate×9, riptide_lurker_of_the_deep×6, marlynn_treasure_hunter×5
 - 参考: 改定前（11/6〜12/6）はミラー 41 登場、ほかの対面 2003 登場（禁止改定の前なので相手のリストには使わない）
 - ミラーで少なすぎるカード（全 Gravy リスト（11/6〜12/12）での使用率 → ミラーのリスト（改定前後 68 登場）での回数、偶然でそうなる確率）。これを含むリストは補うリストに使わない:
-  - quickdodge_flexors: 32.9% → 1 回（p=0.0000）
+  - quickdodge_flexors: 32.9% → 1 回（p=0.0000）  ※プールに無い
   - fiddlers_green_red: 31.0% → 8 回（p=0.0002）
   - carrion_crown: 27.7% → 8 回（p=0.0013）
-  - base_of_the_mountain: 19.2% → 1 回（p=0.0000）
+  - base_of_the_mountain: 19.2% → 1 回（p=0.0000）  ※プールに無い
   - violent_gusto_red: 18.0% → 1 回（p=0.0000）  ※プールに無い
   - scuttle_toes: 12.4% → 0 回（p=0.0001）  ※プールに無い
   - nullrune_hood: 10.7% → 0 回（p=0.0004）  ※プールに無い

@@ -21,9 +21,9 @@ use crate::types::*;
 // v1.1 のカード（追加 39 枚）。担当ごとのファイルに分ける（並行して書くため）。
 // このファイル・flow.rs・legal.rs の共有の match からは、1 行で各ファイルの関数へ渡す。
 pub mod v11_k1; // 「次の攻撃」効果・命中時の誘発・wager・代替コスト・MAYCHOOSEHAND（Last Ditch、Loot ×2、Sink Below、Puppetry、Scoundrel）
-pub mod v11_k2; // OPT・墓地に置かれたときの誘発・コスト軽減・Jittery 系・色違い（色違い 6、Restless、Sloop、Salvage、Fiddler's、Sea Legs、Give No Quarter、Eye）
+pub mod v11_k2; // OPT・墓地に置かれたときの誘発・ライフ回復・Jittery 系・色違い（色違い 6、Restless、Fiddler's、Sea Legs、Eye）
 pub mod v11_k3; // Ally 6 種（Oysten、Wailer、Swabbie、Chowder、Moray、Limpit）
-pub mod v11_k4; // 装備（Dominion、Tricorn、Balance of Justice、Providence、Flexors、Base of the Mountain）
+pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
 // ---- カード固有の決定キュー操作（100 以上）----
 pub const OP_C_CHOOSEHAND: u8 = 100; // FINDINDICES HAND → CHOOSEHAND（空なら PASS）

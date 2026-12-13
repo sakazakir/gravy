@@ -5,7 +5,7 @@
 
 use crate::types::*;
 
-pub const N_CARDS: usize = 62;
+pub const N_CARDS: usize = 60;
 /// v1（data/pool.txt）のカードの数（ID 1..=N_V1）
 pub const N_V1: usize = 30;
 pub const GRAVY_BONES_SHIPWRECKED_LOOTER: u8 = 1;
@@ -64,11 +64,9 @@ pub const JITTERY_BONES_YELLOW: u8 = 53;
 pub const BACK_ALLEY_BREAKLINE_RED: u8 = 54;
 pub const BACK_ALLEY_BREAKLINE_YELLOW: u8 = 55;
 pub const CROWN_OF_PROVIDENCE: u8 = 56;
-pub const QUICKDODGE_FLEXORS: u8 = 57;
-pub const BASE_OF_THE_MOUNTAIN: u8 = 58;
-pub const BALANCE_OF_JUSTICE: u8 = 59;
-pub const TRICORN_OF_SALTWATER_DEATH: u8 = 60;
-pub const CROWN_OF_DOMINION: u8 = 61;
+pub const BALANCE_OF_JUSTICE: u8 = 57;
+pub const TRICORN_OF_SALTWATER_DEATH: u8 = 58;
+pub const CROWN_OF_DOMINION: u8 = 59;
 
 pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, implemented: false },
@@ -128,8 +126,6 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "back_alley_breakline_red", name: "Back Alley Breakline", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 5, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "back_alley_breakline_yellow", name: "Back Alley Breakline", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 2, power: 4, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "crown_of_providence", name: "Crown of Providence", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
-    CardInfo { id: "quickdodge_flexors", name: "Quickdodge Flexors", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
-    CardInfo { id: "base_of_the_mountain", name: "Base of the Mountain", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "balance_of_justice", name: "Balance of Justice", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
     CardInfo { id: "tricorn_of_saltwater_death", name: "Tricorn of Saltwater Death", ty: TY_EQUIP, sub: SUB_HEAD, pirate: true, necro: true, cost: -1, pitch: 0, power: 0, block: 1, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, implemented: false },
     CardInfo { id: "crown_of_dominion", name: "Crown of Dominion", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, implemented: false },
@@ -138,7 +134,7 @@ pub static CARDS: [CardInfo; N_CARDS] = [
 /// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。
 pub const ALLY_CARDS: [u8; 11] = [ANKA_DRAG_UNDER_YELLOW, CHUM_FRIENDLY_FIRST_MATE_YELLOW, RIGGERMORTIS_YELLOW, SAWBONES_DOCK_HAND_YELLOW, SCOOBA_SALTY_SEA_DOG_YELLOW, OYSTEN_HEART_OF_GOLD_YELLOW, WAILER_HUMPERDINCK_YELLOW, SWABBIE_YELLOW, CHOWDER_HEARTY_COOK_YELLOW, MORAY_LE_FAY_YELLOW, LIMPIT_HOP_A_LONG_YELLOW];
 /// 表にあるヒーロー・装備のカード（ID 順）。観測の装備スロットの one-hot の並び。
-pub const EQUIP_CARDS: [u8; 12] = [GRAVY_BONES_SHIPWRECKED_LOOTER, CARRION_CROWN, COMPASS_OF_SUNKEN_DEPTHS, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, CROWN_OF_PROVIDENCE, QUICKDODGE_FLEXORS, BASE_OF_THE_MOUNTAIN, BALANCE_OF_JUSTICE, TRICORN_OF_SALTWATER_DEATH, CROWN_OF_DOMINION];
+pub const EQUIP_CARDS: [u8; 10] = [GRAVY_BONES_SHIPWRECKED_LOOTER, CARRION_CROWN, COMPASS_OF_SUNKEN_DEPTHS, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, CROWN_OF_PROVIDENCE, BALANCE_OF_JUSTICE, TRICORN_OF_SALTWATER_DEATH, CROWN_OF_DOMINION];
 
 /// Talishar の文字列 ID からカード ID を引く（設定・照合用。対局の経路では使わない）。
 pub fn card_by_id(s: &str) -> Option<u8> {
@@ -199,11 +195,9 @@ pub fn card_by_id(s: &str) -> Option<u8> {
         "back_alley_breakline_red" => Some(54),
         "back_alley_breakline_yellow" => Some(55),
         "crown_of_providence" => Some(56),
-        "quickdodge_flexors" => Some(57),
-        "base_of_the_mountain" => Some(58),
-        "balance_of_justice" => Some(59),
-        "tricorn_of_saltwater_death" => Some(60),
-        "crown_of_dominion" => Some(61),
+        "balance_of_justice" => Some(57),
+        "tricorn_of_saltwater_death" => Some(58),
+        "crown_of_dominion" => Some(59),
         _ => None,
     }
 }
