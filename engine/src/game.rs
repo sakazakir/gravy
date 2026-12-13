@@ -8,7 +8,7 @@ use crate::types::*;
 pub const MAX_HAND: usize = 24;
 pub const MAX_DECK: usize = 80; // 開始時のデッキ（手札 4 枚を引いた後）は最大 76 枚
 pub const MAX_GRAVE: usize = 96; // 自分のデッキ全部＋対象の無いブロックの重複（card_adj）
-pub const MAX_ALLY: usize = 16; // デッキの Ally は 15 枚
+pub const MAX_ALLY: usize = 24; // v1.1 K3: 16 → 24（Ally を 16 枚以上入れたデッキが探索で出る）。行動番号の A_ALLY・A_TARGET の区間は 32
 pub const MAX_LAYERS: usize = 16;
 pub const MAX_DQ: usize = 48;
 pub const MAX_EFF: usize = 24;
@@ -47,6 +47,8 @@ pub struct Ally {
     pub life: i8,
     pub tapped: bool,
     pub uid: u16,
+    /// v1.1 K3: +1 力カウンターの数（Talishar の AllyPieces の piece 9。Moray le Fay）。場を離れるまで残る
+    pub power: i8,
 }
 
 /// 今ターンの効果（Talishar の currentTurnEffects）。
@@ -217,6 +219,8 @@ pub struct Player {
     pub auras: Zone<6>,
     pub allies: [Ally; MAX_ALLY],
     pub n_allies: u8,
+    /// v1.1 K3: Ally が MAX_ALLY を超えて場に出ようとした（溢れた Ally は捨てられる）。selfplay の不変量で確かめる
+    pub ally_overflow: bool,
     pub res: i8,  // resources[0]（浮いている資源）
     pub need: i8, // resources[1]（支払い中のコスト）
     // ターンのカウンター（Talishar の class state のうち必要なもの）
@@ -349,6 +353,8 @@ impl Player {
         if n < MAX_ALLY {
             self.allies[n] = a;
             self.n_allies += 1;
+        } else {
+            self.ally_overflow = true; // v1.1 K3: release でも溢れを残す
         }
     }
     pub fn count_gold(&self) -> usize {

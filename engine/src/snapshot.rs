@@ -121,7 +121,7 @@ impl Game {
             "past_link_cards": past_link_cards,
             "discard_pieces": 3,
             "context": crate::cards::ctx_name(self.ctx),
-            "option_cards": self.opts[..self.n_opts as usize].iter().map(|&o| id(self.opt_card(o))).collect::<Vec<_>>(),
+            "option_cards": self.opts[..self.n_opts as usize].iter().map(|&o| if self.phase == PH_ORDERTRIG { crate::cards::v11_k3::order_key_name(o.idx) } else { id(self.opt_card(o)) }).collect::<Vec<_>>(),
         });
         for k in 0..2 {
             let p = &self.p[k];
@@ -192,7 +192,7 @@ impl Game {
                 "resources": [p.res.to_string(), p.need.to_string()],
                 "grave_down": p.grave.as_slice().iter().map(|&c| c & FACE_DOWN != 0).collect::<Vec<_>>(),
                 "arsenal_face": if p.arsenal != 0 { vec![if p.arsenal_up { "UP" } else { "DOWN" }] } else { vec![] },
-                "allies": p.allies().iter().map(|a| json!([id(a.card), a.status.to_string(), a.life.to_string(), (a.tapped as u8).to_string()])).collect::<Vec<_>>(),
+                "allies": p.allies().iter().map(|a| json!([id(a.card), a.status.to_string(), a.life.to_string(), (a.tapped as u8).to_string(), a.power.to_string()])).collect::<Vec<_>>(),
                 "char": p.chr[..p.n_chr as usize].iter().map(|e| json!([id(e.card), e.status.to_string(), e.def_counters.to_string(),
                     (e.on_chain as u8).to_string(), (e.tapped as u8).to_string()])).collect::<Vec<_>>(),
                 "class_state": {
@@ -240,7 +240,7 @@ pub fn talishar_x(t: &Value) -> Value {
             "resources": arr("resources").iter().map(s).collect::<Vec<_>>(),
             "grave_down": arr("grave").iter().map(|g| g[2].as_str() == Some("DOWN")).collect::<Vec<_>>(),
             "arsenal_face": arr("arsenal").iter().map(|a| s(&a[1])).collect::<Vec<_>>(),
-            "allies": arr("allies").iter().map(|a| json!([s(&a[0]), s(&a[1]), s(&a[2]), s(&a[11])])).collect::<Vec<_>>(),
+            "allies": arr("allies").iter().map(|a| json!([s(&a[0]), s(&a[1]), s(&a[2]), s(&a[11]), s(&a[9])])).collect::<Vec<_>>(),
             "char": arr("char").iter().map(|c| json!([s(&c[0]), s(&c[1]), s(&c[4]), s(&c[6]), s(&c[14])])).collect::<Vec<_>>(),
             "class_state": {
                 "NumGoldCreated": csv("NumGoldCreated"),
@@ -299,6 +299,7 @@ pub fn normalize(&self, a: Action) -> Value {
             }
         }
         A_ITEM => json!({"t": "item", "card": id(arg)}),
+        A_ALLY if crate::cards::v11_k3::is_ally_slot_prompt(g) => json!({"t": "choose", "zone": "myally", "card": id(g.p[p].allies[arg as usize].card), "slot": arg}), // v1.1 K3
         A_ALLY => json!({"t": "ally", "slot": arg, "card": id(g.p[p].allies[arg as usize].card)}),
         A_GRAVE => json!({"t": "play", "from": "grave", "card": id(arg)}),
         A_ARS_PLAY => json!({"t": "play", "from": "arsenal", "card": id(g.p[p].arsenal)}),
@@ -336,7 +337,7 @@ pub fn normalize(&self, a: Action) -> Value {
                 cards[i] = o.idx;
             }
             let perm = crate::flow::order_permutation(&cards[..n], arg as usize).unwrap_or([0; 8]);
-            json!({"t": "order", "cards": perm[..n].iter().map(|&c| id(c)).collect::<Vec<_>>()})
+            json!({"t": "order", "cards": perm[..n].iter().map(|&c| crate::cards::v11_k3::order_key_name(c)).collect::<Vec<_>>()})
         }
         A_EFFECT => json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(arg))}),
         A_BUTTON => {

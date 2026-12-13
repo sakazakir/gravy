@@ -59,6 +59,16 @@ pub struct CardInfo {
     pub implemented: bool,
 }
 
+/// v1.1 K3: `Zone::push`・`insert` の溢れの回数（release でも数える。プロセス全体で 1 つ。溢れたときだけ触るので 1 手の速さに影響しない）。
+/// selfplay の不変量で 0 を確かめる。
+pub static ZONE_OVERFLOWS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cold]
+#[inline(never)]
+fn note_zone_overflow() {
+    ZONE_OVERFLOWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// 上限つきの固定長ゾーン（カード ID の列）。並びは Talishar の配列と同じ（先頭 = 添字 0）。
 #[derive(Clone, Copy)]
 pub struct Zone<const N: usize> {
@@ -92,6 +102,7 @@ impl<const N: usize> Zone<N> {
             self.c[n] = x;
             self.n += 1;
         } else {
+            note_zone_overflow(); // v1.1 K3: release でも数える
             debug_assert!(false, "zone overflow");
         }
     }
@@ -99,6 +110,7 @@ impl<const N: usize> Zone<N> {
     pub fn insert(&mut self, i: usize, x: u8) {
         let n = self.n as usize;
         if n >= N {
+            note_zone_overflow(); // v1.1 K3
             debug_assert!(false, "zone overflow");
             return;
         }

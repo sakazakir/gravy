@@ -64,6 +64,18 @@ fn ids(v: &Value) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// v1.1 K3: 1 人の Ally のカード（場・手札・デッキ・墓地・アーセナルの合計）が MAX_ALLY を超えるとエラー
+/// （全部が場に出ると Ally の配列が溢れるので、そういうデッキ・シナリオは受け付けない）。
+fn check_ally_limit(c: &Config) -> Result<(), String> {
+    for (k, s) in c.p.iter().enumerate() {
+        let n = [&s.allies, &s.hand, &s.deck, &s.grave, &s.arsenal].iter().map(|z| z.iter().filter(|&&x| ci(x).sub == SUB_ALLY).count()).sum::<usize>();
+        if n > MAX_ALLY {
+            return Err(format!("p{}: {} Ally cards exceed MAX_ALLY ({})", k + 1, n, MAX_ALLY));
+        }
+    }
+    Ok(())
+}
+
 impl Config {
     /// runner.php に渡すシナリオ（make_scenario.py の出力）から。
     pub fn from_scenario_json(s: &str) -> Result<Config, String> {
@@ -89,6 +101,7 @@ impl Config {
         }
         c.first = (v["first"].as_u64().unwrap_or(1) as u8).clamp(1, 2) - 1;
         c.turn = v["turn"].as_u64().unwrap_or(0) as u16;
+        check_ally_limit(&c)?; // v1.1 K3
         Ok(c)
     }
 
@@ -117,6 +130,7 @@ impl Config {
             c.p[k] = SideConfig { hero, equip: equip.clone(), hand: d[..4].to_vec(), deck: d[4..].to_vec(), life: None, ..Default::default() };
         }
         c.first = (rng.next() & 1) as u8;
+        check_ally_limit(&c)?; // v1.1 K3
         Ok(c)
     }
 }
@@ -214,7 +228,7 @@ impl Game {
             }
             for &x in &s.allies {
                 let uid = g.new_uid();
-                g.p[k].add_ally(Ally { card: x, status: 2, life: ci(x).ally_health, tapped: false, uid });
+                g.p[k].add_ally(Ally { card: x, status: 2, life: ci(x).ally_health, tapped: false, uid, power: 0 });
             }
         }
         g.n_layers = 0;
