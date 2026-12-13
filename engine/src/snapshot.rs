@@ -151,6 +151,110 @@ impl Game {
     }
 }
 
+// ======================= 厳しい照合（state.x と比べる項目） =======================
+fn from_name(f: u8) -> &'static str {
+    match f {
+        F_HAND => "HAND",
+        F_ARS => "ARS",
+        F_GY => "GY",
+        F_EQUIP => "EQUIP",
+        F_PLAY => "PLAY",
+        F_DECK => "DECK",
+        _ => "NA",
+    }
+}
+
+impl Game {
+    /// runner.php の Snapshot の `x` のうち、エンジンが同じ値を持つ項目を同じ形で出す（照合用。対局の経路では使わない）。
+    /// 何を比べ何を比べないかは engine/README.md の「厳しい照合」。
+    pub fn snapshot_x(&self) -> Value {
+        let mut eff: Vec<String> =
+            self.eff[..self.n_eff as usize].iter().map(|e| format!("{}/{}", crate::cards::effect_name(e.id), e.player + 1)).collect();
+        eff.sort();
+        let target = if self.n_chain == 0 && !self.chain_target_set {
+            "NA".to_string()
+        } else if self.attack_target_ally == 0 {
+            "THEIRCHAR-0".to_string()
+        } else {
+            format!("THEIRALLY-{}", self.cc_target_idx as usize * 15)
+        };
+        let mut out = json!({
+            "effects": eff,
+            "ccs": {
+                "AttackTarget": target,
+                "DamageDealt": self.cc_damage.to_string(),
+                "AttackPlayedFrom": if self.n_chain == 0 && !self.chain_target_set { "NA" } else { from_name(self.cc_attack_from) },
+            },
+        });
+        for k in 0..2 {
+            let p = &self.p[k];
+            out[format!("p{}", k + 1)] = json!({
+                "resources": [p.res.to_string(), p.need.to_string()],
+                "grave_down": p.grave.as_slice().iter().map(|&c| c & FACE_DOWN != 0).collect::<Vec<_>>(),
+                "arsenal_face": if p.arsenal != 0 { vec![if p.arsenal_up { "UP" } else { "DOWN" }] } else { vec![] },
+                "allies": p.allies().iter().map(|a| json!([id(a.card), a.status.to_string(), a.life.to_string(), (a.tapped as u8).to_string()])).collect::<Vec<_>>(),
+                "char": p.chr[..p.n_chr as usize].iter().map(|e| json!([id(e.card), e.status.to_string(), e.def_counters.to_string(),
+                    (e.on_chain as u8).to_string(), (e.tapped as u8).to_string()])).collect::<Vec<_>>(),
+                "class_state": {
+                    "NumGoldCreated": p.gold_created.to_string(),
+                    "NumAllyPutInGraveyard": p.allies_to_grave.to_string(),
+                    "NumWateryGrave": p.wg_played.to_string(),
+                    "NextNAACardGoAgain": (p.next_naa_ga as u8).to_string(),
+                    "NumActionsPlayed": p.actions_played.to_string(),
+                    "NumCardsPlayed": p.cards_played.to_string(),
+                },
+            });
+        }
+        out
+    }
+}
+
+/// Talishar の `state.x` から snapshot_x と同じ形を取り出す（照合用）。
+pub fn talishar_x(t: &Value) -> Value {
+    let x = &t["x"];
+    let mut eff: Vec<String> = x["effects"]
+        .as_array()
+        .map(|a| a.iter().map(|e| format!("{}/{}", e[0].as_str().unwrap_or(""), e[1].as_str().unwrap_or(""))).collect())
+        .unwrap_or_default();
+    eff.sort();
+    let s = |v: &Value| match v {
+        Value::String(s) => s.clone(),
+        Value::Null => "0".to_string(),
+        v => v.to_string(),
+    };
+    let ccs = &x["ccs"];
+    let mut out = json!({
+        "effects": eff,
+        "ccs": {
+            "AttackTarget": s(&ccs["AttackTarget"]),
+            "DamageDealt": s(&ccs["DamageDealt"]),
+            "AttackPlayedFrom": s(&ccs["AttackPlayedFrom"]),
+        },
+    });
+    for p in ["p1", "p2"] {
+        let xp = &x[p];
+        let arr = |k: &str| xp[k].as_array().cloned().unwrap_or_default();
+        let cs = &xp["class_state"];
+        let csv = |k: &str| if cs[k].is_null() { "0".to_string() } else { s(&cs[k]) };
+        out[p] = json!({
+            "resources": arr("resources").iter().map(s).collect::<Vec<_>>(),
+            "grave_down": arr("grave").iter().map(|g| g[2].as_str() == Some("DOWN")).collect::<Vec<_>>(),
+            "arsenal_face": arr("arsenal").iter().map(|a| s(&a[1])).collect::<Vec<_>>(),
+            "allies": arr("allies").iter().map(|a| json!([s(&a[0]), s(&a[1]), s(&a[2]), s(&a[11])])).collect::<Vec<_>>(),
+            "char": arr("char").iter().map(|c| json!([s(&c[0]), s(&c[1]), s(&c[4]), s(&c[6]), s(&c[14])])).collect::<Vec<_>>(),
+            "class_state": {
+                "NumGoldCreated": csv("NumGoldCreated"),
+                "NumAllyPutInGraveyard": csv("NumAllyPutInGraveyard"),
+                "NumWateryGrave": csv("NumWateryGrave"),
+                "NextNAACardGoAgain": csv("NextNAACardGoAgain"),
+                "NumActionsPlayed": csv("NumActionsPlayed"),
+                "NumCardsPlayed": csv("NumCardsPlayed"),
+            },
+        });
+    }
+    out
+}
+
 // ======================= 正規化入力 =======================
 fn zone_name(z: u8) -> &'static str {
     match z {

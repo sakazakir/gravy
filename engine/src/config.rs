@@ -122,6 +122,7 @@ impl Game {
             links: 0,
             attack_target_ally: 0,
             chain_target_set: false,
+            cc_target_idx: 0,
             cc_go_again: false,
             cc_damage: 0,
             cc_pow: 0,

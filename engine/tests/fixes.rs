@@ -304,3 +304,93 @@ fn block_value_is_not_negative() {
     let c = ChainCard { card: GOLD_BAITED_HOOK, player: 1, from: F_EQUIP, idx: k as u8, pow_mod: 0, def_mod: 0, still_on_chain: true, link: 0 };
     assert_eq!(gravy_engine::cards::block_value(&g, c), 0);
 }
+
+// ---------------- 厳しい照合（state.x）で見つかったずれ ----------------
+
+/// CS_NumActionsPlayed は解決した能力の種類が "I" でないときだけ増える（NetworkingLibraries.php:3097）。手札・墓地から出した
+/// Chum・Anka・Sawbones の種類は "I" と読まれるので増えない（runner で確認）。trace g1002 #36、g1001 #7。
+#[test]
+fn ally_from_hand_does_not_count_as_action_played() {
+    let mut g = setup(&[SAWBONES_DOCK_HAND_YELLOW, BACK_ALLEY_BREAKLINE_BLUE, TIP_THE_BARKEEP_BLUE, MURDEROUS_RABBLE_BLUE], &[], &[], &[]);
+    g.p[0].res = 6;
+    act(&mut g, hand(SAWBONES_DOCK_HAND_YELLOW));
+    pay(&mut g);
+    assert_eq!(g.p[0].actions_played, 0);
+    let mut g = setup(&[TIP_THE_BARKEEP_BLUE, BACK_ALLEY_BREAKLINE_BLUE, MURDEROUS_RABBLE_BLUE], &[], &[], &[]);
+    g.p[0].res = 6;
+    act(&mut g, hand(TIP_THE_BARKEEP_BLUE));
+    pay(&mut g);
+    assert_eq!(g.p[0].actions_played, 1);
+}
+
+/// CleanUpCombatEffects（NetworkingLibraries.php:2274-2297）: 今の攻撃に当たる効果はリンクの終わりまで残り、そこで持ち主を問わず
+/// 消える（防御側の Goldkiss Rum も。trace g1005 #18）。Hook の効果は Pirate の攻撃に当たる（SEACards.php gold_baited_hook）。
+#[test]
+fn combat_effects_stay_until_link_cleanup() {
+    let mut g = setup(&[], &[], &[], &[]);
+    g.p[0].allies[0] = Ally { card: RIGGERMORTIS_YELLOW, status: 2, life: 4, uid: 101, ..Default::default() };
+    g.p[0].n_allies = 1;
+    g.p[0].res = 3;
+    g.add_effect(E_HOOK, 0, 0);
+    g.add_effect(E_GOLDKISS, 1, 0);
+    act(&mut g, Action::new(A_ALLY, 0));
+    pay(&mut g);
+    while g.n_chain == 0 {
+        act(&mut g, PASS);
+    }
+    // 攻撃が始まっても効果は残る
+    assert!(g.has_effect(E_HOOK, 0));
+    assert!(g.has_effect(E_GOLDKISS, 1));
+    pass_until(&mut g, PH_M, 0);
+    assert!(!g.has_effect(E_HOOK, 0));
+    assert!(!g.has_effect(E_GOLDKISS, 1));
+}
+
+/// StealItem（ItemAbilities.php:292-298）: コントロールを得た Gold は受け取った側の CS_NumGoldCreated を増やす
+/// （Tip the Barkeep で渡した Gold。trace g1003 #49）。Hook の終了時の破壊の判定に効く。
+#[test]
+fn stolen_gold_counts_as_created() {
+    let mut g = setup(&[], &[], &[], &[]);
+    g.steal_item(GOLD, 1);
+    assert_eq!(g.p[1].gold_created, 1);
+    assert_eq!(g.p[1].items.as_slice(), &[GOLD]);
+}
+
+/// RemoveAllyEffects（AllyAbilities.php:118）: 相手の最初の Chum の効果の対象が死んだ Ally のときだけ消す。2 つ目の効果の対象が
+/// 死んでも残る。trace g2008 #482。
+#[test]
+fn chum_effect_removed_only_if_first() {
+    let mut g = setup(&[], &[], &[], &[]);
+    for (i, uid) in [(0usize, 201u16), (1, 202)] {
+        g.p[1].allies[i] = Ally { card: CHUM_FRIENDLY_FIRST_MATE_YELLOW, status: 2, life: 6, uid, ..Default::default() };
+    }
+    g.p[1].n_allies = 2;
+    g.add_effect(E_CHUM, 0, 201);
+    g.add_effect(E_CHUM, 0, 202);
+    g.destroy_ally(1, 1);
+    assert_eq!(g.eff[..g.n_eff as usize].iter().filter(|e| e.id == E_CHUM).count(), 2);
+    g.destroy_ally(1, 0);
+    assert_eq!(g.eff[..g.n_eff as usize].iter().filter(|e| e.id == E_CHUM).count(), 1);
+}
+
+/// CCS_AttackTarget の文字列は対象を決めた時点の添字（THEIRALLY-15 など）のまま、前の Ally が死んでも変わらない（照合用の値）。
+#[test]
+fn attack_target_string_keeps_index() {
+    let mut g = setup(&[], &[], &[], &[]);
+    g.p[0].allies[0] = Ally { card: RIGGERMORTIS_YELLOW, status: 2, life: 4, uid: 101, ..Default::default() };
+    g.p[0].n_allies = 1;
+    for (i, uid) in [(0usize, 201u16), (1, 202)] {
+        g.p[1].allies[i] = Ally { card: SAWBONES_DOCK_HAND_YELLOW, status: 2, life: 2, uid, ..Default::default() };
+    }
+    g.p[1].n_allies = 2;
+    g.p[0].res = 3;
+    act(&mut g, Action::new(A_ALLY, 0));
+    act(&mut g, Action::new(A_TARGET, 2));
+    pay(&mut g);
+    while g.n_chain == 0 {
+        act(&mut g, PASS);
+    }
+    assert_eq!(g.snapshot_x()["ccs"]["AttackTarget"], "THEIRALLY-15");
+    g.destroy_ally(1, 0);
+    assert_eq!(g.snapshot_x()["ccs"]["AttackTarget"], "THEIRALLY-15");
+}

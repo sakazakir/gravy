@@ -54,6 +54,9 @@ pub struct Effect {
     pub id: u8,
     pub player: u8,
     pub uid: u16,
+    /// 今の攻撃に当たっている（IsCombatEffectActive）。リンクの終わりの CleanUpCombatEffects で消える
+    /// （NetworkingLibraries.php:2274-2297）。それまでは currentTurnEffects に残る
+    pub active: bool,
 }
 
 pub const E_GRAVY: u8 = 1; // 今ターン青が墓地に置かれた（watery grave を墓地からプレイ可）
@@ -271,6 +274,8 @@ pub struct Game {
     pub links: u8,
     pub attack_target_ally: u16, // 0 ならヒーロー、それ以外は相手の Ally の uid
     pub chain_target_set: bool,
+    /// CCS_AttackTarget の Ally の添字（対象を決めた時点。後で Ally が減っても変えない）。照合用
+    pub cc_target_idx: u8,
     pub cc_go_again: bool, // CCS_CurrentAttackGainedGoAgain
     pub cc_damage: i16,    // CCS_DamageDealt
     pub cc_pow: i8,        // 攻撃自体へのパワー修整（Murderous Rabble など）
@@ -375,7 +380,7 @@ impl Game {
     pub fn add_effect(&mut self, id: u8, player: u8, uid: u16) {
         let n = self.n_eff as usize;
         if n < MAX_EFF {
-            self.eff[n] = Effect { id, player, uid };
+            self.eff[n] = Effect { id, player, uid, active: false };
             self.n_eff += 1;
         }
     }
@@ -443,6 +448,17 @@ impl Game {
             }
         }
         c
+    }
+
+    /// コントロールを得る（MZOP GAINCONTROL → StealItem、ItemAbilities.php:292-298）。Gold なら受け取った側の
+    /// CS_NumGoldCreated が増える（Tip the Barkeep で渡された Gold も。trace g1003 #49）。
+    pub fn steal_item(&mut self, card: u8, dest: u8) {
+        let dl = dest as usize;
+        self.p[dl].items.push(card);
+        if card == GOLD {
+            self.p[dl].gold_created = self.p[dl].gold_created.saturating_add(1);
+            self.undestroy_hook(dest);
+        }
     }
 
     /// アイテムを場に出す（PutItemIntoPlayForPlayer）。

@@ -1,8 +1,9 @@
 //! Talishar の記録（traces/g<seed>.jsonl、docs/TALISHAR_PROTOCOL.md §6）をエンジンで再生して照合する。
-//! 使い方: replay [-v] <trace.jsonl>…
+//! 使い方: replay [-v] [--loose] <trace.jsonl>…
 //!
 //! 1 行目のシナリオで開始し、各行で (1) 状態の主な項目（tools/lockstep.py の KEYS・PKEYS と同じ）、(2) 合法手の集合
-//! （正規化入力）を比べ、(3) 記録の input をエンジンの合法手から探して進める。最初の食い違いでその局を止める。
+//! （正規化入力）を比べ、(1b) 既定では state.x の項目（今ターンの効果、class state のカウンター、墓地の裏向き、アーセナルの向き、
+//! Ally・装備の状態、資源、combat chain state の一部。Game::snapshot_x）も比べ、(3) 記録の input をエンジンの合法手から探して進める。最初の食い違いでその局を止める。
 //! 乱数（Call to the Grave のシャッフル）は次の行の state のデッキ順で上書きする。
 
 use gravy_engine::types::*;
@@ -37,6 +38,28 @@ fn diff_state(e: &Value, t: &Value) -> Vec<String> {
     d
 }
 
+/// 厳しい照合: snapshot_x と talishar_x の葉を比べる。
+fn diff_x(e: &Value, t: &Value) -> Vec<String> {
+    let mut d = Vec::new();
+    walk("x", e, t, &mut d);
+    d
+}
+
+fn walk(path: &str, e: &Value, t: &Value, d: &mut Vec<String>) {
+    match (e, t) {
+        (Value::Object(a), Value::Object(b)) => {
+            for (k, v) in a {
+                walk(&format!("{path}.{k}"), v, b.get(k).unwrap_or(&Value::Null), d);
+            }
+        }
+        _ => {
+            if e != t {
+                d.push(format!("{path}: engine {e} / talishar {t}"));
+            }
+        }
+    }
+}
+
 fn sync_decks(g: &mut Game, t: &Value) {
     for (k, p) in ["p1", "p2"].iter().enumerate() {
         if let Some(a) = t[*p]["deck"].as_array() {
@@ -54,7 +77,7 @@ fn sync_decks(g: &mut Game, t: &Value) {
 }
 
 /// 1 局を再生。戻り値: (一致した手数, 止まった理由)
-fn replay(path: &str, verbose: bool) -> (usize, String) {
+fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
     let text = std::fs::read_to_string(path).expect("trace");
     let mut lines = text.lines();
     let head: Value = serde_json::from_str(lines.next().unwrap_or("{}")).unwrap_or(Value::Null);
@@ -79,7 +102,10 @@ fn replay(path: &str, verbose: bool) -> (usize, String) {
             ctx_reported = true;
             println!("  context #{}: engine {} / talishar {}", row["k"], e["context"], t["x"]["context"]);
         }
-        let d = diff_state(&e, t);
+        let mut d = diff_state(&e, t);
+        if d.is_empty() && strict && t.get("x").is_some() {
+            d = diff_x(&g.snapshot_x(), &gravy_engine::snapshot::talishar_x(t));
+        }
         if !d.is_empty() {
             if std::env::var("DUMP_DIFF").is_ok() {
                 // 診断用: 食い違った時点の engine の状態を出す
@@ -116,10 +142,14 @@ fn replay(path: &str, verbose: bool) -> (usize, String) {
 
 fn main() {
     let mut verbose = false;
+    let mut strict = true;
     let mut files = Vec::new();
     for a in std::env::args().skip(1) {
         if a == "-v" {
             verbose = true;
+        } else if a == "--loose" {
+            // 厳しい照合（state.x）を外す。診断用
+            strict = false;
         } else {
             files.push(a);
         }
@@ -127,7 +157,7 @@ fn main() {
     let mut total = 0usize;
     let mut full = 0usize;
     for f in &files {
-        let (m, why) = replay(f, verbose);
+        let (m, why) = replay(f, verbose, strict);
         total += m;
         if why == "終局" || why.starts_with("打ち切り") {
             full += 1;

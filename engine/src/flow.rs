@@ -893,7 +893,10 @@ impl Game {
                         self.ap -= 1;
                     }
                 }
-                if at != AT_I {
+                // CS_NumActionsPlayed は「解決した能力の種類」が I でないとき（NetworkingLibraries.php:3097）。手札から出した
+                // （墓地からも）Chum・Anka・Sawbones は GetResolvedAbilityType が "I" を返す（runner で確認: 種類 "" から GetAbilityType に落ちる）
+                let ally_hand_i = from != F_PLAY && cards::is_modal(card) && card != FEARLESS_CONFRONTATION_BLUE;
+                if at != AT_I && !ally_hand_i {
                     self.p[pl].actions_played += 1;
                 }
             }
@@ -935,6 +938,9 @@ impl Game {
             if !is_block && info.ty != TY_DR {
                 // ApplyAttackTargets
                 self.attack_target_ally = l.target;
+                // CCS_AttackTarget の文字列（THEIRALLY-<添字×15>）はこの時点の添字のまま残る（照合用）
+                let d = 1 - self.main as usize;
+                self.cc_target_idx = if l.target == 0 { 0 } else { self.p[d].ally_index_uid(l.target).map_or(255, |i| i as u8) };
                 if l.from == F_PLAY && self.pend_card != card {
                     // 保険: 層ごとの対象を持たないので、直前の対象を使う
                 }
@@ -1169,10 +1175,13 @@ impl Game {
     /// DestroyAlly: 墓地へ（Chum の効果も消す）。
     pub fn destroy_ally(&mut self, player: u8, i: usize) {
         let a = self.p[player as usize].remove_ally(i);
-        // RemoveAllyEffects: Chum の「攻撃対象にしなければならない」
+        // RemoveAllyEffects: Chum の「攻撃対象にしなければならない」。相手の最初の Chum の効果の対象がこの Ally のときだけ
+        // それを消す（AllyAbilities.php:118。2 つ目以降の効果の対象が死んでも残る。trace g2008 #482）
         let other = 1 - player;
-        if let Some(k) = self.eff[..self.n_eff as usize].iter().position(|e| e.id == E_CHUM && e.player == other && e.uid == a.uid) {
-            self.remove_effect_at(k);
+        if let Some(k) = self.eff[..self.n_eff as usize].iter().position(|e| e.id == E_CHUM && e.player == other) {
+            if self.eff[k].uid == a.uid {
+                self.remove_effect_at(k);
+            }
         }
         self.add_graveyard(a.card, player, false);
         // AddGraveyard: watery grave のカードが場から墓地に置かれたら「裏向きにする」誘発（CardSetters.php:876-878、
@@ -1229,6 +1238,16 @@ impl Game {
             if n < MAX_PAST {
                 self.past[n] = c;
                 self.n_past += 1;
+            }
+        }
+        // CleanUpCombatEffects（NetworkingLibraries.php:2225、2274-2297）: 今の攻撃に当たる効果を消す。持ち主も、
+        // 攻撃が始まった後に足されたかも問わない（防御側の Goldkiss Rum も消える。trace g1005 #18）
+        let mut k = 0;
+        while k < self.n_eff as usize {
+            if self.eff[k].active || cards::combat_effect_active(self, self.eff[k]) {
+                self.remove_effect_at(k);
+            } else {
+                k += 1;
             }
         }
         cards::chain_link_resolved(self);

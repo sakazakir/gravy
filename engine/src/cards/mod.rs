@@ -560,7 +560,7 @@ pub fn on_attack(g: &mut Game, card: u8, from: u8, _idx: u8) {
     while k < g.n_eff as usize {
         let e = g.eff[k];
         let mut used = false;
-        if e.player == m {
+        if e.player == m && !e.active {
             match e.id {
                 E_HOOK if pirate => {
                     g.cc_hook = true;
@@ -597,9 +597,14 @@ pub fn on_attack(g: &mut Game, card: u8, from: u8, _idx: u8) {
                 _ => {}
             }
         }
-        if used {
+        if used && matches!(e.id, E_LEYLINE | E_LEY_Y | E_LEY_B) {
+            // Leyline は層に当たる効果（IsLayerContinuousBuff、MSTCards.php:1825）で、攻撃が始まるときに消える
             g.remove_effect_at(k);
         } else {
+            if used {
+                // 使った効果はリンクの終わりまで残る（CleanUpCombatEffects で消える）
+                g.eff[k].active = true;
+            }
             k += 1;
         }
     }
@@ -657,7 +662,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 if is_layer_step(g) || g.n_chain > 0 {
                     let n = g.n_eff_cc as usize;
                     if n < 4 {
-                        g.eff_cc[n] = Effect { id: E_GOLDKISS, player: p, uid: 0 };
+                        g.eff_cc[n] = Effect { id: E_GOLDKISS, player: p, uid: 0, active: false };
                         g.n_eff_cc += 1;
                     }
                 } else {
@@ -768,13 +773,24 @@ pub fn process_ability(g: &mut Game, l: Layer) {
     if l.card == FEARLESS_CONFRONTATION_BLUE && !g.is_resolution_step() {
         // CardLogic.php:1904: 攻撃側に -1 の効果（解決ステップ中は前の攻撃が対象なので何もしない）
         g.add_effect(E_FEARLESS, g.main, 0);
+        // どの攻撃にも当たる（MPGShared.php:44）ので、今か次のリンクの終わりで消える
+        let n = g.n_eff as usize;
+        if n > 0 && g.eff[n - 1].id == E_FEARLESS {
+            g.eff[n - 1].active = true;
+        }
         g.cc_fearless += 1;
     }
 }
 
 /// 非アタックアクションを解決したとき・使ったときに go again を得るか（ResolveGoAgain）。
 fn take_goldkiss(g: &mut Game, p: u8) -> bool {
-    g.remove_effect(E_GOLDKISS, p)
+    match g.eff[..g.n_eff as usize].iter().position(|e| e.id == E_GOLDKISS && e.player == p && !e.active) {
+        Some(i) => {
+            g.remove_effect_at(i);
+            true
+        }
+        None => false,
+    }
 }
 
 pub fn resolve_go_again(g: &mut Game, l: Layer) {
@@ -892,6 +908,23 @@ pub fn ally_damage_prevention(g: &mut Game, player: u8, i: usize, dmg: i16) -> i
         }
     }
     d
+}
+
+/// IsCombatEffectActive（今の攻撃に当たるか）を CleanUpCombatEffects のために。層に当たる効果（Leyline）は数えない。
+pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
+    if g.n_chain == 0 {
+        return false;
+    }
+    let a = g.chain[0];
+    match e.id {
+        // SEACards.php gold_baited_hook::CombatEffectActive（効果の持ち主から見た Pirate）
+        E_HOOK => ci(a.card).pirate,
+        // SEAShared.php:184
+        E_AVAST => ci(a.card).pirate && a.from == F_PLAY && is_ally_card(a.card),
+        // SEAShared.php:168,196、MPGShared.php:44
+        E_GOLDKISS | E_JITTERY | E_FEARLESS => true,
+        _ => false,
+    }
 }
 
 /// 効果 ID → Talishar の効果の名前（currentTurnEffects の ID）。
@@ -1198,6 +1231,11 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if c != 0 && ci(c).watery_grave {
                 if f.p as u8 == JITTERY_BONES_BLUE {
                     g.add_effect(E_JITTERY, p, 0);
+                    // 今の攻撃に当たる（SEAShared.php:168）。リンクの終わりで消える
+                    let n = g.n_eff as usize;
+                    if n > 0 && g.eff[n - 1].id == E_JITTERY {
+                        g.eff[n - 1].active = true;
+                    }
                     g.cc_ga = true;
                 } else if f.p as u8 == BLOOD_IN_THE_WATER_RED {
                     for k in 0..g.n_chain as usize {
@@ -1279,7 +1317,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if let Lr::Mz(Z_MYITEMS, i) = last {
                 if (i as usize) < g.p[pl].items.len() {
                     let c = g.p[pl].items.remove(i as usize);
-                    g.p[o as usize].items.push(c);
+                    g.steal_item(c, o);
                 }
             }
             Ret::Static(Lr::Num(1))
@@ -1397,7 +1435,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 let ol = o as usize;
                 if (i as usize) < g.p[ol].items.len() {
                     let c = g.p[ol].items.remove(i as usize);
-                    g.p[pl].items.push(c);
+                    g.steal_item(c, p);
                 }
             }
             Ret::Static(Lr::Num(1))
