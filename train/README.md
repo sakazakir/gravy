@@ -1,7 +1,7 @@
 # train — PyTorch の学習（2 席の自己対戦 PPO）
 
 方策は MLP（観測だけを見る）、価値は full-information の MLP（観測＋相手の手札などの隠れ情報）。
-環境は `pyenv/` の VecEnv（今はおもちゃのゲーム。本物のエンジンは繋ぐ手順を下に書いた）。
+環境は `pyenv/` の VecEnv（`--env gravy` が本物のエンジン、`toy`・`toy_big` はおもちゃ）。
 
 ## 使い方
 
@@ -13,16 +13,25 @@ python3 -m train.run --out runs/toy1 --iters 60 --resume                 # 最�
 python3 -m train.evaluate runs/toy1/ckpt_000030.pt random                # 無作為との対戦（席を入れ替えて同数、95% 区間）
 python3 -m train.evaluate runs/toy1/ckpt_000030.pt runs/toy1/ckpt_000010.pt
 python3 -m train.bench env | mlp | train                                 # 速さ（下の表）
+# 本物のエンジン
+python3 -m train.run --env gravy --out runs/g1 --iters 30 --envs 4096 --steps 32 --width 256 --depth 2 --amp --minibatch 16384 --eval-every 5 --eval-envs 512 --ckpt-every 5
+python3 -m train.run --out runs/g1 --iters 80 --resume                   # 続き（デッキ・上限はチェックポイントの設定）
+python3 -m train.evaluate runs/g1/ckpt_000080.pt random --envs 1024 --games-per-env 1
+python3 -m train.show_game runs/g1/ckpt_000080.pt --seed 3 --out /tmp/game.txt   # 1 局を人が読める形で（下）
+python3 -m train.bench env --env gravy --ns 4096 16384 --threads 1 2
+python3 -m train.bench train --env gravy --envs 4096 --steps 32 --width 256 --depth 2 --amp --minibatch 16384
 ```
 
-主な引数（`python3 -m train.run -h`）: `--envs`（N）、`--steps`（T）、`--threads`（VecEnv のスレッド）、`--torch-threads`、
+主な引数（`python3 -m train.run -h`）: `--env`（toy / toy_big / gravy）、`--decks`（gravy: デッキ JSON のパス。1 つなら両席、2 つなら席 0・席 1）、
+`--max-decisions`（gravy: 1 局の判断の数の上限。超えたら引き分けで打ち切り。既定 2000）、`--envs`（N）、`--steps`（T）、`--threads`（VecEnv のスレッド）、`--torch-threads`、
 `--width/--depth`（方策）、`--v-width/--v-depth`（価値。既定は方策と同じ）、`--amp`（bf16 の autocast）、`--compile`、
 `--epochs --minibatch --clip --ent-coef --vf-coef --lr --gamma --lam`、`--league-frac --league-size --snapshot-every`、
 `--eval-every --ckpt-every --keep`、`--device`（既定は cuda があれば cuda）。
 
 ログは `<out>/log.jsonl` に 1 反復 1 行: `wall`（実時間）、`t_env`（VecEnv の step）、`t_infer`（方策の推論）、`t_value`（ロールアウト後の価値）、
 `t_gae`、`t_update`、`t_eval`、`t_ckpt`、`t_league`、`t_unaccounted`（実時間 − 内訳の合計。実時間の 10% を超えると警告）、
-`steps_per_s`、`update_samples_per_s`、`loss_pg/loss_v/entropy/kl/clipfrac`、`league_score`（過去の自分に対する得点率）、
+`steps_per_s`、`update_samples_per_s`、`avg_ep_len`（その反復に終わった局の判断の数の平均）、`avg_turns`（同、ラウンド数）、
+`draws`、`truncated`（打ち切りの数）、`loss_pg/loss_v/entropy/kl/clipfrac`、`league_score`（過去の自分に対する得点率）、
 `eval_random_score` と `eval_random_ci95`。反復ごとの実時間の合計と全体の実時間も最後に突き合わせる。
 チェックポイント `<out>/ckpt_XXXXXX.pt` は `--ckpt-every` ごと（と最後）に残し、新しい `--keep` 個だけ保持。
 中身はネット・Adam・VecEnv の全局の状態・リーグ・乱数の状態で、再開すると通しで回したのと同じ結果になる（テストあり）。
@@ -38,8 +47,9 @@ python3 -m train.bench env | mlp | train                                 # 速�
 | `league.py` | 過去の自分のプール |
 | `evaluate.py` | 2 つの方策の対戦、無作為との対戦、Wilson の 95% 区間 |
 | `run.py` | 学習の本体（ログ、時間の内訳、保存と再開） |
+| `show_game.py` | 学習した方策の対局を 1 局、判断ごとに 1 行で書き出す |
 | `bench.py` | 速さの計測 |
-| `tests/` | GAE（参照実装との一致、MC、繋ぎ、零和の打ち切り）、マスク、保存→再開、リーグ、評価、学習して無作為に勝つ |
+| `tests/` | GAE（参照実装との一致、MC、繋ぎ、零和の打ち切り）、マスク、保存→再開、リーグ、評価、学習して無作為に勝つ、gravy の配管（test_gravy.py） |
 
 ## 設計
 
@@ -132,9 +142,54 @@ GPU では更新が上の表のとおり桁で速くなる見込みなので（�
 （約 50 秒）: 無作為との得点率 反復 5 で 0.788、反復 10 で 0.995、反復 30 で 0.998。
 評価（2048 局 × 2）: 反復 30 vs 無作為 0.9993 [0.9978, 0.9998]、反復 30 vs 反復 10 0.740 [0.726, 0.753]、無作為 vs 無作為 0.5015 [0.486, 0.517]。
 
-## 本物のエンジンを繋ぐ手順
-1. `pyenv/src/gravy_adapter.rs` の冒頭の手順で `GravyVecEnv` を作る（観測の符号化は engine の `obs.rs`、行動は `Action::index()`）。
-2. `train/envs.py` の `ENV_KINDS` に `"gravy": "GravyVecEnv"` を足す。Python 側の次元はクラスの定数から読むので他は変えない。
-3. `pyenv/tests/test_vecenv.py` の決定性・保存のテストを GravyVecEnv でも回す。
-4. `python3 -m train.bench train --env gravy` で内訳を測り、観測の正規化（`--obs-scale`。今は全次元に 1/8）を観測の中身に合わせて見直す。
-5. 学習の前に DESIGN.md 4 章の fuzz（96 局）。
+## 本物のエンジン（--env gravy）
+
+### 観測の正規化
+観測は engine/src/obs.rs（版 `OBS_VERSION`、方策 1454・critic 追加 338。中身は pyenv/README.md）。各区間の最大値の目安を
+`gravy_py.gravy_obs_layout()` から読み、次元ごとに 1/最大値を掛ける（`net_config["scale"]`。全次元 1/8 の固定はおもちゃだけ）。
+チェックポイントに観測の版（`net_config["obs_version"]`）を入れ、版が違えば再開しない。各次元の名前は `train.envs.obs_names("gravy")`。
+
+### 速さ（CPU、参考値。4 コアを他の作業と共有、load average 2 前後、torch 2 スレッド）
+VecEnv（`python3 -m train.bench env --env gravy`。無作為の手、1 手 = 合法手 2 つ以上の判断 1 つ＋観測・critic・マスクの書き込み）。M 判断/秒:
+
+| n | 1 スレッド（Python から step） | 2 スレッド | 1 スレッド（Rust 内ループ） | 2 スレッド |
+|---|---|---|---|---|
+| 4,096 | 0.70 | 1.22 | 0.56 | 1.05 |
+| 16,384 | 0.74 | 1.15 | 0.85 | 1.36 |
+
+1 スレッドで約 1.4 µs/判断（エンジンの step_auto と観測の符号化 約 0.55 µs・critic 約 0.13 µs を含む）。
+
+学習全体（`bench train --env gravy`、N=4096、T=32、256×2、`--amp`、ミニバッチ 16384、2 エポック）: **16,018 判断/秒**。
+内訳: 更新 78.7%、価値 12.1%、推論 7.0%、env 2.1%。CPU では更新が律速で、エンジンは 2% しか使っていない。
+
+### CPU だけの短い学習（動作確認）
+`python3 -m train.run --env gravy --out /tmp/agentD2/runs/g1 --iters 30 --envs 4096 --steps 32 --width 256 --depth 2 --amp --threads 2 --torch-threads 2 --eval-every 5 --eval-envs 512 --ckpt-every 5 --keep 0 --minibatch 16384`
+を 5 分で切り、`--resume` で反復 55・80 まで繋いだ（反復の実時間の合計 12.5 分、1,049 万判断、反復あたり 13.1 万判断、評価込みの平均 約 1.4 万判断/秒）。
+
+| 反復 | 5 | 10 | 15 | 20 | 25 | 30 | 35 | 40 | 45 | 50 | 55 | 60〜80 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 無作為への得点率（512 局） | 0.537 | 0.640 | 0.819 | 0.885 | 0.854 | 0.978 | 0.976 | 0.992 | 0.990 | 0.996 | 1.000 | 1.000 |
+
+- 評価（1024 局、席を半々）: 反復 80 vs 無作為 **1.000 [0.996, 1.000]**、反復 80 vs 反復 25 0.988 [0.980, 0.993]、反復 80 vs 反復 55 0.818 [0.794, 0.841]、
+  無作為 vs 無作為 0.503 [0.472, 0.534]。エントロピーは 1.21 → 0.39。
+- 1 局の長さ（1024 局、平均 / 中央値。ラウンド = 両者のターン 1 回ずつ）:
+
+| 対局 | 判断 | ラウンド | 引き分け（打ち切り） |
+|---|---|---|---|
+| 無作為 vs 無作為 | 691 / 604 | 58.6 / 39 | 6.1% |
+| 反復 30 同士 | 424 / 425 | 22.6 / 23 | 0% |
+| 反復 55 同士 | 571 / 572 | 29.3 / 29 | 0% |
+| 反復 80 同士 | 671〜706 / 592 | 46〜52 / 28 | 6〜8% |
+| 反復 80 vs 無作為 | 398 | 23.8 | 0% |
+
+  人間の対局（10〜12 ラウンド）よりずっと長い。学習が進むと守り（ブロック）を覚えて長くなり、反復 80 同士では両者のデッキが尽きて
+  ブロック専用のカード（Sunken Treasure）だけが手札に残る膠着が 6〜8% 出た（Talishar は山札切れで終局しないので、上限 2000 判断で打ち切り）。
+- ログの `avg_ep_len`・`avg_turns` は「その反復に終わった局」の平均なので、局の長さが伸びている間は短い局に偏る（反復 80 で 564 判断・27.4 ラウンド、
+  打ち切り 0 と出ていたが、新しく始めた 1024 局では上の表のとおり）。反復 63 の打ち切り 53 は、反復 1 に始めた無作為の局が 2000 判断に達したもの。
+- 対局の書き出し（`show_game`）で見つけた、おかしく見える手（学習の初期、反復 25）: 2 パワーの攻撃に手札 4 枚と装備 2 つで全部ブロックする。
+  反復 80 でも、山札切れの後は Compass の能力とパスを繰り返すだけになる（他に出せる手がない）。
+
+### 未対応
+- デッキの上の既知情報（Compass で見た・Saltwater Swell / Murderous Rabble で公開された上のカード）は観測に無い（pyenv/README.md の案）。
+- 学習の前の fuzz（DESIGN.md 4 章、96 局）はまだ。
+- 対局（CPU）と更新（GPU）を重ねる構成、VecEnv からロールアウトのバッファへの直接の書き込みはまだ。

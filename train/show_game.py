@@ -50,6 +50,7 @@ def show_game(pols, kind="gravy", seed=0, greedy=False, decks=None, max_decision
     env = make_env(kind, 1, 1, seed, decks, max_decisions)
     v = EnvViews(env)
     rng = np.random.default_rng(seed)
+    gen = torch.Generator().manual_seed(seed)  # 確率どおりに選ぶときの乱数（同じ seed なら同じ局）
     acts = np.zeros(1, np.int64)
     last_round = -1
     n = 0
@@ -69,7 +70,7 @@ def show_game(pols, kind="gravy", seed=0, greedy=False, decks=None, max_decision
         else:
             lg = pol.logits(v.obs.to(pol.device), v.mask.to(pol.device)).float()
             p = torch.softmax(lg, -1)[0].cpu()
-            idx = int(p.argmax()) if greedy else int(torch.multinomial(p, 1))
+            idx = int(p.argmax()) if greedy else int(torch.multinomial(p, 1, generator=gen))
             prob = float(p[idx])
         mine = "*" if d["main"] == seat else " "
         print(f"{n:4d} R{d['turn']:<2d} 席{seat}{mine} {d['phase']:<16s} life {d['life'][0]:>2}/{d['life'][1]:<2} "

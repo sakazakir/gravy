@@ -86,7 +86,8 @@ def play_match(env, pol_a, pol_b, games_per_env: int = 1, greedy: bool = False, 
     lens_t = torch.cat(lens) if lens else torch.zeros(1)
     turns_t = torch.cat(turns) if turns else torch.zeros(1)
     return dict(games=total, score=sc / max(total, 1), ci95=(lo, hi), wins=int(wins.sum()), draws=int(draws.sum()),
-                avg_len=float(lens_t.mean()), avg_turns=float(turns_t.mean()), steps=step)
+                avg_len=float(lens_t.mean()), avg_turns=float(turns_t.mean()), med_len=float(lens_t.median()),
+                med_turns=float(turns_t.median()), steps=step)
 
 
 def load_agent(path: str, device="cpu") -> Agent:
@@ -128,7 +129,7 @@ def main(argv=None):
     env = make_env(kind or "toy", args.envs, args.threads, args.seed, decks, maxd)
     r = play_match(env, pols[0], pols[1], args.games_per_env, args.greedy, args.seed)
     print(f"A の得点率 {r['score']:.4f}  95%区間 [{r['ci95'][0]:.4f}, {r['ci95'][1]:.4f}]  "
-          f"{r['games']} 局（勝 {r['wins']}、分 {r['draws']}）平均 {r['avg_len']:.1f} 判断・{r['avg_turns']:.1f} ターン")
+          f"{r['games']} 局（勝 {r['wins']}、分 {r['draws']}）平均 {r['avg_len']:.1f} 判断・{r['avg_turns']:.1f} ラウンド（中央値 {r['med_len']:.0f} 判断・{r['med_turns']:.0f} ラウンド）")
 
 
 if __name__ == "__main__":
