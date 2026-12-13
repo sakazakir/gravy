@@ -25,7 +25,10 @@ iar-simu の scripts/cpubox.py を、このリポジトリ用に 1 ファイル�
 job の中: cwd はコードを展開した場所、out/ に書いたものが返る。環境変数 VCPUS（借りた出品のスレッド数）、TALISHAR_DIR
 （tools/talishar/TALISHAR_COMMIT の版。job の src の版と違えばその版を取り出す）。up --full で rust と CPU 版 torch も入る（policy fuzz 用）。
 止まり方: --max-hours（--max-usd を料金で割った時間と短い方）を過ぎるか、job が無いまま --idle-min 分で自分を消す。起動台本の見張りも期限＋10 分で消す。
-job には HF・Vast の鍵を渡さない。
+job の環境変数からは HF・Vast の鍵を除く（job は root なので /proc から読めはする。HF_TOKEN はこのデータセットに書けるだけの
+fine-grained token にする）。Vast の機械を借りるのはユーザーの承認の範囲で（2026-12-13「vast.aiに入金したのでできるだけ待ち時間を無くして」）。
+TODO(PR #2 review 軽微): 同名の箱 2 台での job の取り合い（claim）、rc が 0/1 以外の record の結果を別の場所へ、最後の upload の
+失敗時に out を残して再送、kill された局の Games/ の掃除、up の前の見積もり表示（--yes）、REPO が非公開かの確認。
 """
 from __future__ import annotations
 
@@ -159,6 +162,7 @@ selfdel() {
     sleep 30
   done
 }
+rm -f /root/boot.sh   # 鍵の入った台本を job から読めないように（bash は開いたまま読み続ける）
 trap 'selfdel "boot failed or worker exited"' EXIT
 echo "$BOX_DEADLINE" > $W/deadline
 ( while :; do D=$(cat $W/deadline 2>/dev/null); [ -n "$D" ] || D=$BOX_DEADLINE; [ "$(date +%s)" -lt $((D + 600)) ] || break; sleep 60; done; selfdel deadline-watchdog ) &
@@ -226,7 +230,7 @@ def cmd_up(a):
         env = {"HF_TOKEN": _tok(), "TBOX_REPO": REPO, "BOX": a.box, "BOX_DEADLINE": str(int(time.time() + hours * 3600)),
                "BOX_IDLE_MIN": str(a.idle_min), "BOX_SINCE": str(int(time.time())), "PRICE_PER_HR": str(price),
                "VCPUS": str(int(o["cpu_cores_effective"])), "TALISHAR_URL": TALISHAR_URL, "TALISHAR_COMMIT": tc,
-               "BOX_FULL": "1" if a.full else "0", "TBOX_PY": base64.b64encode(me).decode()}
+               "BOX_FULL": "1" if a.full else "0", "BOX_MAX_JOBS": str(a.max_jobs), "TBOX_PY": base64.b64encode(me).decode()}
         body = dict(client_id="me", image=IMAGE, disk=a.disk, label=(LABEL + a.box)[:60], runtype="args", args=boot_args(env))
         try:
             r = vast("PUT", f"/asks/{int(o['id'])}/", body) or {}
@@ -240,8 +244,9 @@ def cmd_up(a):
             print(f"起動: vast-{cid} box={a.box} ${price:.3f}/h {int(o['cpu_cores_effective'])} スレッド {o.get('cpu_name')} "
                   f"RAM {int(o.get('cpu_ram', 0) / 1000)}GB 最長 {hours:.2f}h（上限 ${price * hours:.2f}） machine={o.get('machine_id')}",
                   flush=True)
-            if a.wait_ready and not wait_ready(a.box, a.wait_ready):
-                delete_until_gone(cid)
+            if a.wait_ready and not wait_ready(a.box, a.wait_ready, cid):
+                if not delete_until_gone(cid):
+                    sys.exit(f"vast-{cid} を消せない（課金が続く）。down --box {a.box} と ls で確かめる")
                 print(f"{a.wait_ready:.0f} 分で ready にならない → 削除し、machine {o.get('machine_id')} を避けて借り直す", flush=True)
                 a.avoid = list(a.avoid or []) + [str(o.get("machine_id"))]
                 a.tries -= 1
@@ -253,7 +258,7 @@ def cmd_up(a):
     sys.exit("起動できなかった")
 
 
-def wait_ready(box: str, minutes: float) -> bool:
+def wait_ready(box: str, minutes: float, cid) -> bool:
     end = time.time() + minutes * 60
     while time.time() < end:
         time.sleep(20)
@@ -261,7 +266,7 @@ def wait_ready(box: str, minutes: float) -> bool:
             b = hf_get(f"{base(box)}/status.json")
         except Exception:  # noqa: BLE001
             continue
-        if b and json.loads(b).get("t", 0) > 0:
+        if b and json.loads(b).get("t", 0) > 0 and str(json.loads(b).get("id")) == str(cid):
             s = json.loads(b)
             print(f"ready（vcpus {s.get('vcpus')}、準備 {s.get('boot_s')} 秒）", flush=True)
             return True
@@ -315,9 +320,13 @@ def cmd_extend(a):
     total = float(s.get("usd_so_far") or 0) + float(s.get("price") or 0) * a.hours
     if total > a.max_usd:
         sys.exit(f"延ばすと合計 ${total:.2f} で --max-usd ${a.max_usd} を超える")
-    c = {"deadline": time.time() + a.hours * 3600, "idle_min": a.idle_min}
+    c = {"deadline": time.time() + a.hours * 3600}
+    if a.idle_min:
+        c["idle_min"] = a.idle_min
+    if c["deadline"] < time.time() + float(s.get("deadline_in_min") or 0) * 60:
+        print("注意: 今の期限より短いので期限は変わらない（延ばすだけ）")
     hf_put({f"{base(a.box)}/control.json": json.dumps(c).encode()}, "extend")
-    print(f"延長: {time.strftime('%m-%d %H:%M', time.gmtime(c['deadline'] + 9 * 3600))} JST まで、無仕事 {a.idle_min:.0f} 分で削除、"
+    print(f"延長: {time.strftime('%m-%d %H:%M', time.gmtime(c['deadline'] + 9 * 3600))} JST まで、無仕事 {a.idle_min or '（変えない）'} 分で削除、"
           f"この箱の合計見込み ${total:.2f}")
 
 
@@ -350,14 +359,20 @@ def pack_src(repo: str, ref: str, dirty: bool) -> tuple[str, bytes]:
     """手元の git の ref を tar.gz に（--dirty なら作業中の変更も。追跡していないファイルは入らない）。"""
     git = ["git", "-C", repo]
     if dirty:
-        ref = subprocess.run(git + ["stash", "create"], capture_output=True, text=True).stdout.strip() or ref
+        head = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+        if subprocess.run(git + ["rev-parse", ref], capture_output=True, text=True, check=True).stdout.strip() != head:
+            sys.exit("--dirty は HEAD の作業中の変更だけ送れる（--ref に HEAD 以外を指定しない）")
+        r = subprocess.run(git + ["stash", "create"], capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(f"git stash create が失敗: {r.stderr[:200]}")
+        ref = r.stdout.strip() or ref   # 変更が無ければ空 → HEAD のまま
     sha = subprocess.run(git + ["rev-parse", ref + "^{tree}"], capture_output=True, text=True, check=True).stdout.strip()
     tar = subprocess.run(git + ["archive", "--format=tar.gz", ref], capture_output=True, check=True).stdout
     return sha, tar
 
 
 def submit(a, cmd: str) -> str:
-    jid = a.id or time.strftime("%m%d-%H%M%S", time.gmtime()) + f"-{os.getpid() % 1000:03d}"
+    jid = a.id or time.strftime("%m%d-%H%M%S", time.gmtime()) + f"-{os.urandom(3).hex()}"
     if hf_get(f"{base(a.box)}/jobs/{jid}.json") is not None:
         sys.exit(f"id {jid} は使用済み")
     sha, tar = pack_src(a.repo, a.ref, a.dirty)
@@ -422,10 +437,8 @@ def cmd_get(a):
 def cmd_record(a):
     """record.py を箱の全スレッドで回し、終わったら --out に g*.jsonl を取ってくる。"""
     extra = " ".join(shlex.quote(x) for x in a.rest)
-    cmd = (f'python3 tools/talishar/record.py --games {a.games} --seed0 {a.seed0} --jobs "${{JOBS:-$VCPUS}}" '
+    cmd = (f'python3 tools/talishar/record.py --games {a.games} --seed0 {a.seed0} --jobs {a.jobs or '"$VCPUS"'} '
            f'--out out/traces --talishar "$TALISHAR_DIR" {extra}')
-    if a.jobs:
-        cmd = f"JOBS={a.jobs} " + cmd
     t0 = time.time()
     jid = submit(a, cmd)
     rc = wait_job(a.box, jid, a.timeout + 600, 15, 1500)
@@ -437,7 +450,7 @@ def cmd_record(a):
 
 
 FUZZ_SETUP = ("(command -v cargo >/dev/null || [ -x $HOME/.cargo/bin/cargo ] || (curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal)) && "
-              "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/root/cargo-target && "
+              "export PATH=$HOME/.cargo/bin:$PATH CARGO_TARGET_DIR=/root/cargo-target/$SRC_SHA && "
               "(python3 -c 'import torch, numpy' 2>/dev/null || python3 -m pip install -q --break-system-packages --root-user-action=ignore numpy "
               "torch --index-url https://download.pytorch.org/whl/cpu) && "
               "(cd engine && cargo build --release -q -j \"$VCPUS\" --bin policy_serve) && ")
@@ -448,7 +461,7 @@ def cmd_fuzz(a):
     rust・CPU 版 torch が無ければ job の中で入れる（初回だけ約 1〜2 分。ビルドは /root/cargo-target を job 間で使い回す）。"""
     a.put = list(a.put or []) + [f"{a.ckpt}:ckpt.pt"]
     extra = " ".join(shlex.quote(x) for x in a.rest)
-    cmd = (FUZZ_SETUP + f'python3 tools/talishar/policy_fuzz.py --ckpt ckpt.pt --engine /root/cargo-target/release/policy_serve '
+    cmd = (FUZZ_SETUP + f'python3 tools/talishar/policy_fuzz.py --ckpt ckpt.pt --engine "$CARGO_TARGET_DIR/release/policy_serve" '
            f'--games {a.games} --seed0 {a.seed0} --jobs "${{JOBS:-$VCPUS}}" --out out/fuzz --talishar "$TALISHAR_DIR" {extra}')
     if a.jobs:
         cmd = f"JOBS={a.jobs}; " + cmd
@@ -478,6 +491,9 @@ class Worker:
         self.done: dict = {}
         self.lock = threading.Lock()
         self.tal_lock = threading.Lock()
+        self.dying = False
+        self.max_jobs = int(os.environ.get("BOX_MAX_JOBS", "1"))
+        self.procs: dict = {}
 
     def status(self, state: str):
         s = {"t": time.time(), "state": state, "box": self.box, "id": os.environ.get("CONTAINER_ID"),
@@ -498,10 +514,7 @@ class Worker:
         with self.tal_lock:
             src = "/root/Talishar"
             if want != os.environ["TALISHAR_COMMIT"]:
-                src = f"/root/talishar/{want}"
-                if not os.path.isdir(src):
-                    subprocess.run(["git", "fetch", "-q", "origin", want], cwd="/root/Talishar")
-                    subprocess.run(["git", "worktree", "add", "-f", "--detach", src, want], cwd="/root/Talishar", check=True)
+                subprocess.run(["git", "fetch", "-q", "origin", want], cwd="/root/Talishar")
             shm = f"/dev/shm/tal/{want}"
             if os.path.isdir(shm):
                 return shm
@@ -509,18 +522,23 @@ class Worker:
                 st = os.statvfs("/dev/shm")
                 if st.f_bavail * st.f_frsize < 1 << 30:
                     raise OSError("/dev/shm が 1GB 未満")
-                os.makedirs(shm + ".tmp", exist_ok=True)
-                subprocess.run(f"tar -C {shlex.quote(src)} --exclude=.git -cf - . | tar -C {shlex.quote(shm + '.tmp')} -xf -",
-                               shell=True, check=True)
-                os.rename(shm + ".tmp", shm)
+                # git worktree で作る（.git が残り、record.py の talishar_commit が版を記録できる）
+                subprocess.run(["git", "worktree", "add", "-f", "--detach", shm, want], cwd="/root/Talishar", check=True,
+                               capture_output=True)
                 return shm
             except (OSError, subprocess.CalledProcessError) as e:
                 print(f"[talishar] /dev/shm に置けない（ディスクのまま）: {e}", flush=True)
-                return src
+                if want == os.environ["TALISHAR_COMMIT"]:
+                    return src
+                d = f"/root/talishar/{want}"
+                if not os.path.isdir(d):
+                    subprocess.run(["git", "worktree", "add", "-f", "--detach", d + ".tmp", want], cwd="/root/Talishar", check=True)
+                    os.rename(d + ".tmp", d)
+                return d
 
-    def job_env(self, tal: str) -> dict:
+    def job_env(self, tal: str, src: str) -> dict:
         env = {k: v for k, v in os.environ.items() if k not in ("HF_TOKEN", "CONTAINER_API_KEY", "TBOX_PY")}
-        env.update(TALISHAR_DIR=tal, PYTHONUNBUFFERED="1")
+        env.update(TALISHAR_DIR=tal, PYTHONUNBUFFERED="1", SRC_SHA=src)
         return env
 
     def upload(self, jid: str, log: str, rc=None, wt: str | None = None):
@@ -562,7 +580,8 @@ class Worker:
                     lf.flush()
                     t1 = time.time()
                     p = subprocess.Popen(["bash", "-c", job["cmd"]], cwd=wt, stdout=lf, stderr=subprocess.STDOUT,
-                                         start_new_session=True, env=self.job_env(tal))
+                                         start_new_session=True, env=self.job_env(tal, job["src"]))
+                    self.procs[jid] = p
                     end = time.time() + float(job.get("timeout") or 3600)
                     last = time.time()
                     while p.poll() is None:
@@ -577,7 +596,7 @@ class Worker:
                                 self.upload(jid, log)
                             except Exception as e:  # noqa: BLE001
                                 print(f"[upload] {e}", flush=True)
-                    rc = p.returncode
+                    rc = "deadline" if self.dying else p.returncode
                     lf.write(f"\n[tbox] end rc={rc} 実行 {time.time() - t1:.0f}s {time.strftime('%FT%TZ', time.gmtime())}\n".encode())
                 except Exception as e:  # noqa: BLE001
                     lf.write(f"\n[tbox] error: {e}\n".encode())
@@ -592,6 +611,7 @@ class Worker:
             subprocess.run(["rm", "-rf", wt, f"/root/w/{jid}.out.tar.gz"])
         finally:
             with self.lock:
+                self.procs.pop(jid, None)
                 self.running.pop(jid, None)
                 self.done[jid] = rc
                 self.last_busy = time.time()
@@ -601,6 +621,8 @@ class Worker:
             name = path.rsplit("/", 1)[-1]
             if not name.endswith(".json") or name in self.seen:
                 continue
+            if len(self.running) >= self.max_jobs:   # record・fuzz は全スレッドを使うので、既定は 1 本ずつ（残りは待つ）
+                return
             raw = hf_get(path)
             if raw is None:
                 continue
@@ -614,6 +636,15 @@ class Worker:
             print(f"[job] {job['id']} {job['cmd'][:120]}", flush=True)
 
     def self_delete(self, why: str):
+        self.dying = True
+        for p in list(self.procs.values()):   # 走っている job を止め、run_job が rc=deadline とログを上げるのを待つ
+            try:
+                os.killpg(p.pid, 9)
+            except OSError:
+                pass
+        t = time.time() + 120
+        while self.running and time.time() < t:
+            time.sleep(5)
         self.status(f"deleting: {why}")
         cid = os.environ.get("CONTAINER_ID") or os.environ.get("VAST_CONTAINERLABEL", "").removeprefix("C.")
         try:
@@ -673,6 +704,7 @@ def main(argv=None):
     u.add_argument("--cpu", default="", help="CPU 名の正規表現（例: '9950X|7950X'。1 局の速さはクロックで決まる）")
     u.add_argument("--disk", type=int, default=30)
     u.add_argument("--idle-min", type=float, default=30)
+    u.add_argument("--max-jobs", type=int, default=1, help="同時に走らせる job の数（record・fuzz は全スレッドを使うので既定 1）")
     u.add_argument("--full", action="store_true", help="rust と CPU 版 torch も入れる（policy fuzz 用。準備が数分延びる）")
     u.add_argument("--talishar", default="", help="既定は手元の tools/talishar/TALISHAR_COMMIT")
     u.add_argument("--wait-ready", type=float, default=12, help="この分数で ready にならなければ消して借り直す（0 で待たない）")
@@ -686,7 +718,7 @@ def main(argv=None):
     e.add_argument("--box", required=True)
     e.add_argument("--hours", type=float, required=True, help="今からの寿命")
     e.add_argument("--max-usd", type=float, required=True, help="この箱の合計の上限（超えるなら延ばさない）")
-    e.add_argument("--idle-min", type=float, default=120)
+    e.add_argument("--idle-min", type=float, default=None, help="無仕事で消えるまでの分（指定したときだけ変える）")
     s = sp.add_parser("status")
     s.add_argument("--box", required=True)
     lg = sp.add_parser("logs")
