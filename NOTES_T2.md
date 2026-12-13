@@ -17,3 +17,9 @@
   Ally の最大数 2〜6（中央 4）/ 2〜9（中央 5）、平均ターン 32.8 / 40.9。
   方策で薄い所: `no`（0 / 1.4）、choose:mygrave（0.1 / 2.8）、choose:theirgrave（1.3 / 2.8）、order（0 / 0.1）、choose:effect（≈0 / 0.3）。
 - 保存: /mnt/project-files/gravy/fuzz_v1/（policy_fuzz96_ckpt80.tar.gz、summary、無作為の集計）。
+
+## 追加の 48 局（同じチェックポイント）
+- --epsilon 0.1（seed 8000..8023）: 24/24 一致（終局 24）、判断点 17,948（方策 14,770、うち無作為 1,474）。
+- --greedy（seed 9000..9023）: 24/24 一致（終局 23、打ち切り 1 = g9012）、判断点 24,265。平均 63.5 ターンと長く、
+  Gold 6 枚・Ally 8 体に達した局がある。保存: /mnt/project-files/gravy/fuzz_v1/policy_fuzz_eps_greedy_ckpt80.tar.gz。
+- 合計 144 局・111,178 判断点でずれ 0。
