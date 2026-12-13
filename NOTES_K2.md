@@ -51,13 +51,15 @@
 ## 計測（4 コア共有、負荷 12〜17 で大きくぶれる）
 
 - `bench` legal+step: 出発点 932〜1150 ns/手、K2 931〜1123 ns/手（交互に 3 回。差は負荷のぶれの範囲）。負荷の低いとき出発点 410 ns/手。手数は同じ（2,011,076 手）。`Game` 2456 バイト（変わらず）。
-- `cargo test --release`: 全部通過（v11_k2 17 件を含む）。
+- `cargo test --release`: 79 件通過・失敗 0（v11_k2 17 件を含む）。
 - `replay traces/` 66/66、`traces2/` 96/96。
 - `selfplay 2000 7 /tmp/agentK2/deck_k2.json`（K2 のカード 12 枚入り）: 不変量の違反なし。`selfplay 1000`（v1）: 違反なし。
 
 ## 記録の一致
 
-- 自分の記録（`--swap 12 --swap-from <K2 の 10 枚>`、`gravy_best_1207.json` が基本）: seed 42000〜42015（16 局）、42100〜42131（32 局）すべて最後まで一致。42200〜（56 局）は下に追記。
+- 自分の記録（`--swap 12 --swap-from <K2 の 10 枚>`、`gravy_best_1207.json` が基本）: seed 42000〜42015（16 局）、42100〜42131（32 局）、42200〜42255（56 局）の **104 局すべて最後まで一致（69,083 手）**。
+  この中で OPT 109 回、Fiddler's Green の回復 83 回、Back Alley の AP 53 回。記録は `/mnt/project-files/gravy/traces_k/K2.tar.gz`（tr1〜tr3 と mod）。
+- エンジン主導の照合 `engine/tools/lockstep.py --deck /tmp/agentK2/deck_k2.json`（K2 のカード 12 枚入り）seed 42300〜42305 の 6 局: すべて終局か上限まで一致（3,862 手）。
 - 並走（lock2.py、エンジン主導）: mod `eye.py` 24 局、`grave.py` 20 局、`eye0.py` 1 局、`eyedeck.py` 2 局、すべて食い違いなし（最大手数か終局まで）。
 - `traces_v11b`（200 局）: 最後まで一致 0 局（他の担当のカードが未実装）。一致した手の合計 3,325（出発点 2,709）。
   止まった所: 84 局が #0（Crown of Dominion の開始時の Gold、K4）、115 局が他の担当のカード（trace の前後の入力・ログ・層に名前が出る）が関わる所、1 局（g5060）が Swiftwater Sloop の High Tide（K4）。**K2 のカードが原因のずれは 0**。
