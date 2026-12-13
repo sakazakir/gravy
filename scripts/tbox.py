@@ -162,6 +162,7 @@ selfdel() {
 trap 'selfdel "boot failed or worker exited"' EXIT
 echo "$BOX_DEADLINE" > $W/deadline
 ( while :; do D=$(cat $W/deadline 2>/dev/null); [ -n "$D" ] || D=$BOX_DEADLINE; [ "$(date +%s)" -lt $((D + 600)) ] || break; sleep 60; done; selfdel deadline-watchdog ) &
+WATCH=$!
 export DEBIAN_FRONTEND=noninteractive
 # IPv6 が通じないホストで pip（PyPI）・HF が止まるので IPv4 を優先する（apt・GitHub は通っても pip だけ止まった、12-13）
 echo "precedence ::ffff:0:0/96 100" >> /etc/gai.conf
@@ -179,6 +180,7 @@ if [ "${BOX_FULL:-0}" = 1 ]; then
   ( $PIP torch --index-url https://download.pytorch.org/whl/cpu && echo "[boot] torch ok" ) &
   ( curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal && echo "[boot] rust ok" ) &
 fi
+FULLPIDS=$(jobs -p | grep -v "^$WATCH$" | grep -v "^$TAL$" | tr '\n' ' ')
 wait $TAL || exit 1
 echo "$TBOX_PY" | base64 -d | gunzip > /root/tbox.py
 python3 -c "
@@ -190,7 +192,7 @@ except e.HTTPError:
 except Exception as x:
     sys.exit('[boot] HF unreachable: ' + type(x).__name__)
 " || exit 1
-wait
+for p in $FULLPIDS; do wait $p; done   # 見張り（WATCH）は待たない
 echo "[boot] ready $(( $(date +%s) - T0 ))s"
 unset TBOX_PY
 export PATH=/root/.cargo/bin:$PATH
