@@ -61,7 +61,13 @@ class App:
         if ckpt:
             self.pol[False] = load_policy(ckpt, greedy=False)
             self.pol[True] = lambda o, m, _p=self.pol[False]: _p(o, m, True)
-        self.probs = getattr(self.pol.get(False), "probs", None)   # 「AI の手」（人の局面で AI ならどう打つか）
+        self.probs = None   # 「AI の手」（人の局面で AI ならどう打つか）。AI の手と同じロックで方策を呼ぶ
+        _pr = getattr(self.pol.get(False), "probs", None)
+        if _pr is not None:
+            def _probs(o, m, _pr=_pr):
+                with self.ai_lock:
+                    return _pr(o, m)
+            self.probs = _probs
         self.games: dict[str, Game] = {}
         self.ai_lock = threading.Lock()
         self.lock = threading.Lock()
@@ -255,7 +261,7 @@ def make_handler(app: App):
                     return self._send(200, f.read(), "text/html; charset=utf-8", sc + sc2)
             if u.path == "/api/decks":
                 return self._send(200, {"decks": [{k: d[k] for k in ("id", "name", "desc", "group")} for d in app.decks],
-                                        "ckpt": app.ckpt_label, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
+                                        "ckpt": app.ckpt_label, "hint": app.probs is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
             if u.path == "/api/state":
                 g = app.games.get(gid)
                 return self._send(200, {"game": g.view() if g else None}, set_cookie=sc + sc2)

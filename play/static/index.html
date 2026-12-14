@@ -173,8 +173,8 @@ $('resbtn').onclick = async () => {
     <table><tr><th></th><th>局</th><th>勝</th><th>負</th><th>分</th><th>勝率</th></tr>
     ${row('全部', r.all)}${row('先攻', r.first)}${row('後攻', r.second)}${row('戻さなかった局', r.no_undo)}${row('戻さず AI の手も見なかった局', r.clean)}</table>
     <p class="waiting">途中でやめた対局 ${r.abandoned} 局（勝敗に入れない）</p>
-    <table><tr><th>結果</th><th>先攻</th><th>あなた</th><th>AI</th><th>ラウンド</th><th>戻した</th></tr>
-    ${r.recent.map(x => `<tr><td>${x.abandoned ? 'やめた' : x.result === 1 ? '勝ち' : x.result === -1 ? '負け' : '分け'}</td><td>${x.human_first ? 'あなた' : 'AI'}</td><td>${esc(x.human_deck)}</td><td>${esc(x.ai_deck)}</td><td>${x.rounds ?? '-'}</td><td>${x.undos}</td></tr>`).join('')}</table>`;
+    <table><tr><th>結果</th><th>先攻</th><th>あなた</th><th>AI</th><th>ラウンド</th><th>戻した</th><th>AI の手</th></tr>
+    ${r.recent.map(x => `<tr><td>${x.abandoned ? 'やめた' : x.result === 1 ? '勝ち' : x.result === -1 ? '負け' : '分け'}</td><td>${x.human_first ? 'あなた' : 'AI'}</td><td>${esc(x.human_deck)}</td><td>${esc(x.ai_deck)}</td><td>${x.rounds ?? '-'}</td><td>${x.undos}</td><td>${x.hints || 0}</td></tr>`).join('')}</table>`;
   box.style.display = 'block';
 };
 
@@ -199,6 +199,7 @@ tip.onerror = () => { tip.style.display = 'none'; };
     const d = await api('/api/decks');
     $('ckpt').textContent = 'AI: ' + d.ckpt;
     FE = d.fe;
+    if (!d.hint) $('hintbtn').style.display = 'none';
     if (FE && !simple) {
       $('undobtn').style.display = 'none';
       $('hintbtn').style.display = 'none';

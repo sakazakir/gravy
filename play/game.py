@@ -236,6 +236,7 @@ class Game:
                 return "その手は今は選べない"
             self.undo_stack.append((bytes(self.env.get_state()), len(self.log), self._last_turn))
             del self.undo_stack[:-200]
+            self.last_hint = None
             self._step(a, d, HUMAN)
             self._run_ai()
             self._refresh_known()
@@ -250,6 +251,7 @@ class Game:
                 return "戻せる手がない"
             state, n, lt = self.undo_stack.pop()
             self.env.set_state(state)
+            self.last_hint = None   # 判断点の番号が同じでも中身の違う局面になりうる
             del self.log[n:]
             self._last_turn = lt
             self.over, self.final = None, None
@@ -284,10 +286,11 @@ class Game:
 
     def current_hint(self) -> list | None:
         """いまの局面で見た「AI の手」（局面が進んだら None）。"""
-        h = self.last_hint
-        if h is None or self.over is not None or int(self.env.seat[0]) != HUMAN:
-            return None
-        return h[1] if h[0] == self._desc()["decisions"] else None
+        with self.lock:
+            h = self.last_hint
+            if h is None or self.over is not None or int(self.env.seat[0]) != HUMAN:
+                return None
+            return h[1] if h[0] == self._desc()["decisions"] else None
 
     def concede(self) -> str | None:
         """投了（AI の勝ち）。"""

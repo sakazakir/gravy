@@ -338,7 +338,7 @@ class Bridge:
         if mine and not over and self.app.probs is not None:
             hint = g.current_hint()
             if hint:
-                help_text = "AI なら: " + " / ".join(f"{h['label']} {h['p'] * 100:.0f}%" for h in hint)
+                help_text = help_text + "　｜　AI なら: " + " / ".join(f"{h['label']} {h['p'] * 100:.0f}%" for h in hint)
             else:
                 btns = btns + [_button("AI の手", HINT_MODE)]
         out["playerPrompt"] = {"helpText": help_text, "buttons": btns}

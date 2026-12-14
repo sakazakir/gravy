@@ -347,14 +347,19 @@ def test_ai_hint(tmp_path):
     assert any(x["caption"] == "AI の手" and x["mode"] == HINT_MODE for x in st["playerPrompt"]["buttons"])
     assert b.input(HINT_MODE, "", "") == "OK"
     st = b.state()
-    assert st["playerPrompt"]["helpText"].startswith("AI なら: ")
+    assert "AI なら: " in st["playerPrompt"]["helpText"]
     assert all(x["caption"] != "AI の手" for x in st["playerPrompt"]["buttons"])
     v = g.view()
     legal = sorted(x["index"] for x in v["legal"])
     assert [h["index"] for h in v["hint"]] == legal[::-1][:3]
     assert v["hints"] == 1 and any(line.startswith("（AI なら: ") for line in g.log)
     assert g.hint(probs)[1] is None and g.hints == 1 and len(seen) == 1   # 同じ局面は数えない
-    play_out(g, seed=5)
+    a0 = v["legal"][0]["index"]
+    assert g.act(a0) is None and g.current_hint() is None   # 打ったら消える
+    if g.over is None:
+        assert g.hint(probs)[1] is None and g.hints == 2
+        assert g.undo() is None and g.current_hint() is None and g.view()["hint"] is None   # 戻したら消える
+    play_out(g, seed=5, max_moves=20000)
     app.after_move(g)
     s = app.summary()
-    assert s["all"]["games"] == 1 and s["clean"]["games"] == 0 and s["no_undo"]["games"] == 1
+    assert s["all"]["games"] == 1 and s["clean"]["games"] == 0 and s["no_undo"]["games"] == (0 if g.undos else 1)
