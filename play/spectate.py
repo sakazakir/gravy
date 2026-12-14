@@ -153,7 +153,10 @@ class SpectateGame(Game):
         if mode == STEP_MODE:
             if not self.paused:
                 return "一時停止中だけ"
-            return None if self.auto_step() is not None else "対局は終わっている"
+            try:
+                return None if self.auto_step() is not None else "対局は終わっている"
+            except Exception as e:   # noqa: BLE001  AI の失敗で画面の接続を切らない
+                return f"1 手進められなかった: {type(e).__name__}: {e}"
         return "観戦中（打てない）"
 
     def delay(self, kind: str | None) -> float:
@@ -174,32 +177,40 @@ def ensure_runner(app):
 
 def _run(app):
     while True:
-        moved = False
-        now = time.time()
-        for gid, g in list(app.games.items()):
-            if not isinstance(g, SpectateGame) or g.paused or g.over is not None:
-                continue
-            if now - g.seen > IDLE_SEC:
-                g.paused = True
-                b = app.bridges.get(gid)
-                if b is not None:
-                    b.bump()
-                continue
-            if now < g.next_at:
-                continue
-            try:
-                kind = g.auto_step()
-            except Exception as e:   # noqa: BLE001  1 局の失敗でほかの局を止めない
-                g.paused = True
-                g.log.append(f"（観戦を止めた: {type(e).__name__}: {e}）")
-                kind = None
-            g.next_at = time.time() + g.delay(kind)
-            moved = True
+        try:
+            _run_once(app)
+        except Exception as e:   # noqa: BLE001  予期しない失敗でもスレッドは止めない（止まるとそれ以降の観戦がすべて止まる）
+            print(f"観戦のスレッド: {type(e).__name__}: {e}", flush=True)
+            time.sleep(1.0)
+
+
+def _run_once(app):
+    moved = False
+    now = time.time()
+    for gid, g in list(app.games.items()):
+        if not isinstance(g, SpectateGame) or g.paused or g.over is not None:
+            continue
+        if now - g.seen > IDLE_SEC:
+            g.paused = True
             b = app.bridges.get(gid)
             if b is not None:
                 b.bump()
-        if not moved:
-            time.sleep(0.05)
+            continue
+        if now < g.next_at:
+            continue
+        try:
+            kind = g.auto_step()
+        except Exception as e:   # noqa: BLE001  1 局の失敗でほかの局を止めない
+            g.paused = True
+            g.log.append(f"（観戦を止めた: {type(e).__name__}: {e}）")
+            kind = None
+        g.next_at = time.time() + g.delay(kind)
+        moved = True
+        b = app.bridges.get(gid)
+        if b is not None:
+            b.bump()
+    if not moved:
+        time.sleep(0.05)
 
 
 # ---- Talishar の画面（play/talishar.py の Bridge から呼ぶ） --------------------------------------------

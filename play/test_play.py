@@ -603,3 +603,4 @@ def test_spectate_bridge_controls_and_runner(tmp_path):
     assert g.over is not None
     assert b.input(100000, "", "") == "OK" and isinstance(app.games[gid], SpectateGame)   # もう 1 局も観戦
     assert app.summary()["all"]["games"] == 0 and app.summary()["abandoned"] == 0   # 集計に入れない
+    app.games[gid].paused = True   # テストの後に進め続けない

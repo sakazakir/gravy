@@ -118,7 +118,8 @@ function render() {
   if (g.chain && g.chain.length) c += `<div class="row"><span class="lbl">チェーン</span>${g.chain.map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</div>`;
   if (g.options && g.options.length) c += `<div class="row"><span class="lbl">候補</span>${g.options.map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</div>`;
   if (g.over) {
-    c += `<div class="over">${g.over.result === 1 ? 'あなたの勝ち' : g.over.result === -1 ? 'AI の勝ち' : '引き分け'}（${g.over.rounds} ラウンド）</div>`;
+    const W = g.spectate ? ['下の AI の勝ち', '上の AI の勝ち'] : ['あなたの勝ち', 'AI の勝ち'];
+    c += `<div class="over">${g.over.result === 1 ? W[0] : g.over.result === -1 ? W[1] : '引き分け'}（${g.over.rounds} ラウンド）</div>`;
   } else if (g.spectate) {
     c += `<div class="waiting">観戦中${g.spectate.paused ? '（一時停止。Talishar の画面で再開）' : ''}${g.spectate.p0 != null ? `・下の AI の見込み ${Math.round(g.spectate.p0 * 100)}%` : ''}</div>`;
   } else if (g.my_turn) {
@@ -163,6 +164,7 @@ $('newbtn').onclick = async () => {
   busy = false;
 };
 $('specbtn').onclick = async () => {
+  if (busy) return;
   if (state && !state.over && !state.spectate && !confirm('今の対局をやめて観戦を始めますか（途中でやめた対局として数えます）')) return;
   busy = true;
   try {
