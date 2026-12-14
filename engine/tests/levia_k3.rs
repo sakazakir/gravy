@@ -122,14 +122,18 @@ fn hooves_destroy_for_action_point() {
         let mut g = game(gravy(&GRAVY_EQ, &[], &fill(MURDEROUS_RABBLE_BLUE)), l, 1);
         assert_eq!((g.phase, g.current, g.ap), (PH_M, 1, 1));
         play(&mut g, ENDLESS_MAW_RED);
+        // 誘発の層の前に Gravy（Compass を起動できる）にも優先権が回る
+        pass_until(&mut g, PH_YESNO, 1);
         assert_eq!((g.phase, g.current), (PH_YESNO, 1), "{}", where_(&g));
         assert_eq!(g.p[1].banish.len(), 3);
         act(&mut g, Action::new(if yes { A_YES } else { A_NO }, 0));
-        let s = slot(&g, 1, HOOVES_OF_THE_SHADOWBEAST) as usize;
         if yes {
-            assert_eq!(g.p[1].chr[s].status, 0, "破壊される");
+            // 破壊した装備は chr から取り除かれて墓地へ（flow.rs destroy_character）
+            assert!(g.p[1].chr_slot(HOOVES_OF_THE_SHADOWBEAST).is_none(), "破壊される");
+            assert!(g.p[1].grave.as_slice().contains(&HOOVES_OF_THE_SHADOWBEAST));
             assert_eq!(g.ap, 1, "攻撃で 1 使い、Hooves で 1 得る");
         } else {
+            let s = slot(&g, 1, HOOVES_OF_THE_SHADOWBEAST) as usize;
             assert_eq!(g.p[1].chr[s].status, 2);
             assert_eq!(g.ap, 0);
         }
@@ -243,6 +247,7 @@ fn vigorous_smashup_clash_and_vigor() {
     pass_until(&mut g, PH_B, 1);
     act(&mut g, hand(VIGOROUS_SMASHUP_YELLOW));
     act(&mut g, PASS);
+    pass_until(&mut g, PH_YESNO, 1); // 誘発の層の前に Gravy（Compass）にも優先権が回る
     // 6（Dread Screamer）対 0（Murderous Rabble）: Levia の勝ち
     assert_eq!((g.phase, g.current), (PH_YESNO, 1), "{}", where_(&g));
     assert_eq!(g.p[1].auras.as_slice(), &[VIGOR]);
@@ -276,6 +281,7 @@ fn vigorous_smashup_clash_tie() {
     pass_until(&mut g, PH_B, 1);
     act(&mut g, hand(VIGOROUS_SMASHUP_YELLOW));
     act(&mut g, PASS);
+    pass_until(&mut g, PH_YESNO, 1); // 誘発の層の前に Gravy（Compass）にも優先権が回る
     assert_eq!((g.phase, g.current), (PH_YESNO, 1), "{}", where_(&g));
     assert!(g.p[0].auras.is_empty() && g.p[1].auras.is_empty());
     act(&mut g, Action::new(A_NO, 0));
@@ -287,15 +293,15 @@ fn vigorous_smashup_clash_tie() {
 /// 次の「元のパワーが 6 以上」の攻撃に +6（IARCards.php:2272-2291）。6 未満の攻撃には付かず、効果は残る。
 #[test]
 fn battle_clearing_bellow_plus_six() {
-    let mut g = game(
-        gravy(&GRAVY_EQ, &[], &fill(MURDEROUS_RABBLE_BLUE)),
-        levia(
-            &[BONESEER_SKULLCAP],
-            &[BATTLE_CLEARING_BELLOW_BLUE, DREAD_SCREAMER_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE],
-            &fill(WRECKER_ROMP_BLUE),
-        ),
-        1,
+    let mut l = levia(
+        &[BONESEER_SKULLCAP],
+        // play は先頭の合法手でピッチするので、Dread Screamer を最後に置く
+        &[BATTLE_CLEARING_BELLOW_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, DREAD_SCREAMER_BLUE],
+        &fill(WRECKER_ROMP_BLUE),
     );
+    // Dread Screamer は墓地の表向きが 3 枚以上で出せる（追加コストで 3 枚追放。パワー 0 のカードなら 6 以上の追放にならない）
+    l.grave = vec![ROCKYARD_RODEO_BLUE; 3];
+    let mut g = game(gravy(&GRAVY_EQ, &[], &fill(MURDEROUS_RABBLE_BLUE)), l, 1);
     play(&mut g, BATTLE_CLEARING_BELLOW_BLUE);
     pass_until(&mut g, PH_M, 1);
     assert!(g.has_effect(E_BCB, 1));
@@ -313,7 +319,7 @@ fn battle_clearing_bellow_on_six_power_attack() {
         gravy(&GRAVY_EQ, &[], &fill(MURDEROUS_RABBLE_BLUE)),
         levia(
             &[BONESEER_SKULLCAP],
-            &[BATTLE_CLEARING_BELLOW_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE],
+            &[BATTLE_CLEARING_BELLOW_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE],
             &fill(WRECKER_ROMP_BLUE),
         ),
         1,
@@ -341,7 +347,7 @@ fn battle_clearing_bellow_on_six_power_attack() {
 /// ブロックしたら相手の追放のカードを 1 枚裏向きにしてよい（IARCards.php:1518-1540）。
 #[test]
 fn circlet_turns_banished_card_face_down() {
-    let mut l = levia(&[BONESEER_SKULLCAP], &[WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE], &fill(WRECKER_ROMP_BLUE));
+    let mut l = levia(&[BONESEER_SKULLCAP], &[WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE], &fill(WRECKER_ROMP_BLUE));
     l.banish = vec![(DREAD_SCREAMER_RED, false)];
     let mut eq = vec![CIRCLET_OF_ETERNAL_END];
     eq.extend(GRAVY_EQ);
@@ -365,7 +371,7 @@ fn quickdodge_flexors_defends_for_two() {
     eq[2] = QUICKDODGE_FLEXORS;
     let mut g = game(
         gravy(&eq, &[MURDEROUS_RABBLE_BLUE], &fill(MURDEROUS_RABBLE_BLUE)),
-        levia(&[BONESEER_SKULLCAP], &[WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE], &fill(WRECKER_ROMP_BLUE)),
+        levia(&[BONESEER_SKULLCAP], &[WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE], &fill(WRECKER_ROMP_BLUE)),
         1,
     );
     let s = slot(&g, 0, QUICKDODGE_FLEXORS);
@@ -392,7 +398,9 @@ fn quickdodge_flexors_defends_for_two() {
         g.step(if l.contains(&PASS) { PASS } else { l[0] });
     }
     assert_eq!(g.p[0].life, life - 4, "6 - 2");
-    assert_eq!(g.p[0].chr[s as usize].status, 0, "ターンの終わりに破壊");
+    // 破壊した装備は chr から取り除かれて墓地へ（flow.rs destroy_character）
+    assert!(g.p[0].chr_slot(QUICKDODGE_FLEXORS).is_none(), "ターンの終わりに破壊");
+    assert!(g.p[0].grave.as_slice().contains(&QUICKDODGE_FLEXORS));
     assert!(!g.has_effect(E_FLEX, 0));
 }
 
@@ -403,7 +411,8 @@ fn quickdodge_flexors_defends_for_two() {
 fn exorcism_buff_and_hit() {
     let mut l = levia(&[BONESEER_SKULLCAP], &[], &fill(WRECKER_ROMP_BLUE));
     l.banish = vec![(DREAD_SCREAMER_RED, false), (ENDLESS_MAW_RED, false)];
-    let mut g = game(gravy(&GRAVY_EQ, &[EXORCISM_RED, JITTERY_BONES_RED, MURDEROUS_RABBLE_BLUE], &fill(MURDEROUS_RABBLE_BLUE)), l, 0);
+    // play は先頭の合法手でピッチするので、Rabble（青）を Jittery Bones より前に置く
+    let mut g = game(gravy(&GRAVY_EQ, &[EXORCISM_RED, MURDEROUS_RABBLE_BLUE, JITTERY_BONES_RED], &fill(MURDEROUS_RABBLE_BLUE)), l, 0);
     play(&mut g, EXORCISM_RED);
     pass_until(&mut g, PH_M, 0);
     assert!(g.has_effect(E_EXOR, 0));
@@ -434,7 +443,7 @@ fn base_of_the_mountain_adds_defenders() {
     eq[2] = BASE_OF_THE_MOUNTAIN;
     let mut g = game(
         gravy(&eq, &[MURDEROUS_RABBLE_BLUE, AVAST_YE_BLUE, SUNKEN_TREASURE_BLUE], &fill(MURDEROUS_RABBLE_BLUE)),
-        levia(&[BONESEER_SKULLCAP], &[ENDLESS_MAW_RED, WRECKER_ROMP_BLUE], &fill(WRECKER_ROMP_BLUE)),
+        levia(&[BONESEER_SKULLCAP], &[ENDLESS_MAW_RED, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE], &fill(WRECKER_ROMP_BLUE)),
         1,
     );
     play(&mut g, WRECKER_ROMP_BLUE);
