@@ -70,19 +70,58 @@ def test_illegal_stale_and_undo():
 def test_ai_log_hides_face_down_cards():
     assert "sawbones" not in ai_action_text({"t": "arsenal", "card": "sawbones_dock_hand_yellow"}, "ARS", 0).lower()
     assert "Sawbones" not in ai_action_text({"t": "bottom", "card": "sawbones_dock_hand_yellow"}, "PDECK", 0)
-    assert "Sawbones" not in ai_action_text({"t": "choose", "zone": "myhand", "card": "sawbones_dock_hand_yellow"}, "CHOOSEHAND", 0)
+    for z in ("myhand", "mydeck", "myarsenal"):   # エンジンの zone_name の綴り（snapshot.rs）
+        assert "Sawbones" not in ai_action_text({"t": "choose", "zone": z, "card": "sawbones_dock_hand_yellow"}, "X", 0)
     assert "Sawbones" in ai_action_text({"t": "pitch", "card": "sawbones_dock_hand_yellow"}, "P", 0)
     assert "あなたの" in ai_action_text({"t": "choose", "zone": "theirally", "card": "sawbones_dock_hand_yellow", "slot": 0}, "X", 0)
     assert "相手の" in action_label({"t": "choose", "zone": "theirally", "card": "sawbones_dock_hand_yellow", "slot": 0}, "X", 0)
+
+
+def test_zone_names_match_engine():
+    """ゾーンの名前の表がエンジンの正規化入力の綴りと合っているか（合法手の全部の名前から）。"""
+    import gravy_py
+
+    from play.game import _HIDDEN_ZONES, ZONE_JA
+    kinds = {gravy_py.gravy_action_name(i).split(":")[1] for i in range(gravy_py.GravyVecEnv.N_ACTIONS)
+             if gravy_py.gravy_action_name(i).startswith("choose:")}
+    zones = {"my" + k[2:] if k.startswith("my") else k for k in kinds}
+    assert _HIDDEN_ZONES - set(ZONE_JA) == set()
+    assert {"myhand", "mydeck"} <= zones
+
+
+def test_hidden_deck_top_never_shown():
+    """裏向きの山札の一番上を選ぶ局面で、画面の JSON に本当の札の名前が出ない（無作為の手で多くの局を回す）。"""
+    from play.game import card_name as card_name_of
+    from play.game import hidden_top
+    hits = 0
+    for seed in range(12):
+        if hits >= 5:
+            break
+        g = Game(os.path.join(DECKS, "m05.json"), os.path.join(DECKS, "m06.json"), seed % 2 == 0, seed=seed)
+        rng = np.random.default_rng(seed)
+        while g.over is None:
+            v = g.view()
+            for x in v["legal"]:
+                if hidden_top(x["index"]):
+                    hits += 1
+                    raw = next(r["action"] for r in json.loads(g.env.describe(0))["legal"] if r["index"] == x["index"])
+                    top = raw.get("card") or "-"   # エンジンの正規化入力は照合用に本当の札の名前を入れる
+                    assert x["card"] == "" and "options" not in v
+                    assert top == "-" or (top not in json.dumps(x) and card_name_of(top) not in x["label"])
+            g.act(int(rng.choice([x["index"] for x in v["legal"]])), v["decisions"])
+    assert hits > 0, "伏せる局面が一度も出なかった（テストの局を増やす）"
 
 
 def test_ai_gets_only_obs_and_mask():
     seen = []
 
     def agent(obs, mask):
+        assert int(g_ref[0].env.seat[0]) == AI if g_ref else True
         seen.append((obs.shape, mask.shape))
         return int(np.flatnonzero(mask[0])[0])
-    g = Game(D1, D2, False, agent=agent, seed=11)
+    g_ref = []
+    g = Game(D1, D2, True, agent=agent, seed=11)
+    g_ref.append(g)
     play_out(g, seed=3)
     assert seen and all(o[0] == 1 and m[0] == 1 for o, m in seen)
 

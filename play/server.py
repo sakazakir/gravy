@@ -55,6 +55,7 @@ class App:
         self.games: dict[str, Game] = {}
         self.ai_lock = threading.Lock()
         self.lock = threading.Lock()
+        self.rec_lock = threading.Lock()
 
     def agent(self, greedy: bool):
         p = self.pol.get(greedy)
@@ -74,7 +75,10 @@ class App:
         human_first = random.random() < 0.5 if first == "random" else first == "human"
         greedy = bool(body.get("greedy"))
         meta = {"human_deck": h["id"], "ai_deck": a["id"], "first_choice": first, "greedy": greedy, "ckpt": self.ckpt_label}
-        g = Game(h["path"], a["path"], human_first, agent=self.agent(greedy), seed=secrets.randbelow(1 << 30), meta=meta)
+        try:
+            g = Game(h["path"], a["path"], human_first, agent=self.agent(greedy), seed=secrets.randbelow(1 << 30), meta=meta)
+        except Exception as e:   # noqa: BLE001  画面にエラーを返す（接続を黙って切らない）
+            return f"対局を始められなかった: {type(e).__name__}: {e}"
         with self.lock:
             old = self.games.get(gid)
             if old is not None and old.over is None and len(old.log) > 5:
@@ -86,9 +90,13 @@ class App:
         return None
 
     def _record(self, g: Game, abandoned: bool = False):
-        if g.meta.get("recorded"):
-            return
-        g.meta["recorded"] = True
+        with self.rec_lock:
+            if g.meta.get("recorded"):
+                return
+            g.meta["recorded"] = True
+            self._write_row(g, abandoned)
+
+    def _write_row(self, g: Game, abandoned: bool):
         row = dict(g.meta, ended=time.time(), result=None if abandoned else g.over["result"],
                    rounds=None if abandoned else g.over["rounds"], undos=g.undos, abandoned=abandoned)
         row.pop("recorded", None)
@@ -148,12 +156,17 @@ def make_handler(app: App):
             self.end_headers()
             self.wfile.write(data)
 
+        def _cookie_attr(self):
+            # https の後ろ（HF Space）では iframe の中でも送られるよう SameSite=None; Secure、手元の http では Lax
+            https = self.headers.get("X-Forwarded-Proto", "") == "https"
+            return "Path=/; Max-Age=31536000; HttpOnly; " + ("SameSite=None; Secure" if https else "SameSite=Lax")
+
         def _auth(self, q):
             if not app.key:
                 return True, []
             k = (q.get("k") or [""])[0] or self._cookies().get("k", "")
             ok = hmac.compare_digest(k.encode(), app.key.encode())
-            sc = [f"k={k}; Path=/; Max-Age=31536000; SameSite=Lax; Secure"] if ok and (q.get("k") or [""])[0] else []
+            sc = [f"k={k}; {self._cookie_attr()}"] if ok and (q.get("k") or [""])[0] else []
             return ok, sc
 
         def _gid(self):
@@ -161,11 +174,14 @@ def make_handler(app: App):
             if len(g) >= 16 and g.isalnum():
                 return g, []
             g = secrets.token_hex(16)
-            return g, [f"g={g}; Path=/; Max-Age=31536000; SameSite=Lax; Secure"]
+            return g, [f"g={g}; {self._cookie_attr()}"]
 
         def _body(self):
-            n = int(self.headers.get("Content-Length") or 0)
-            if n > 1 << 16:
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return {}
+            if n <= 0 or n > 1 << 16:
                 return {}
             try:
                 return json.loads(self.rfile.read(n) or b"{}")
@@ -175,6 +191,8 @@ def make_handler(app: App):
         def do_GET(self):
             u = urlparse(self.path)
             q = parse_qs(u.query)
+            if u.path == "/healthz":
+                return self._send(200, {"ok": True})
             ok, sc = self._auth(q)
             if not ok:
                 return self._send(403, "鍵が違う（URL の ?k= を確かめる）".encode(), "text/plain; charset=utf-8")
@@ -190,8 +208,6 @@ def make_handler(app: App):
                 return self._send(200, {"game": g.view() if g else None}, set_cookie=sc + sc2)
             if u.path == "/api/results":
                 return self._send(200, app.summary(), set_cookie=sc + sc2)
-            if u.path == "/healthz":
-                return self._send(200, {"ok": True})
             return self._send(404, {"error": "not found"})
 
         def do_POST(self):

@@ -158,7 +158,7 @@ $('resbtn').onclick = async () => {
   if (box.style.display === 'block') { box.style.display = 'none'; return; }
   const r = await api('/api/results');
   const row = (n, t) => `<tr><td>${n}</td><td>${t.games}</td><td>${t.win}</td><td>${t.loss}</td><td>${t.draw}</td><td>${t.games ? (100 * (t.win + 0.5 * t.draw) / t.games).toFixed(1) + '%' : '-'}</td></tr>`;
-  box.innerHTML = `<b>あなたの戦績（このサーバーが動いている間の分）</b> <button onclick="this.parentNode.style.display='none'">閉じる</button>
+  box.innerHTML = `<b>このサーバーでの戦績（人の側から。Space を作り直すと消える）</b> <button onclick="this.parentNode.style.display='none'">閉じる</button>
     <table><tr><th></th><th>局</th><th>勝</th><th>負</th><th>分</th><th>勝率</th></tr>
     ${row('全部', r.all)}${row('先攻', r.first)}${row('後攻', r.second)}${row('戻さなかった局', r.no_undo)}</table>
     <p class="waiting">途中でやめた対局 ${r.abandoned} 局（勝敗に入れない）</p>

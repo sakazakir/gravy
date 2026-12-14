@@ -36,12 +36,17 @@ OP_ARSENAL_UP = _LAYOUT_OFF["op.arsenal_up"]
 ZONE_JA = {"hand": "手札", "arsenal": "アーセナル", "grave": "墓地", "char": "装備", "myhand": "自分の手札",
            "mydeck": "自分の山札", "mygrave": "自分の墓地", "theirgrave": "相手の墓地", "myitems": "自分のアイテム",
            "theiritems": "相手のアイテム", "myally": "自分の Ally", "theirally": "相手の Ally", "theirchar": "相手のヒーロー",
-           "effect": "効果", "myars": "自分のアーセナル", "theirars": "相手のアーセナル"}
+           "effect": "効果", "myarsenal": "自分のアーセナル", "theirarsenal": "相手のアーセナル"}
 PASS_JA = {"M": "パス（ターンを終える方へ進む）", "B": "ブロックを終える", "INSTANT": "パス（優先権を渡す）",
            "ARS": "アーセナルに置かない", "A": "パス", "D": "パス", "OK": "OK"}
 # AI の手で名前を伏せる種類（裏向きの札）
 _HIDDEN_KINDS = {"arsenal", "bottom", "opt"}
-_HIDDEN_ZONES = {"myhand", "mydeck", "myars"}
+_HIDDEN_ZONES = {"myhand", "mydeck", "myarsenal"}   # エンジンの zone_name（snapshot.rs）の綴り
+
+
+def hidden_top(idx: int) -> bool:
+    """裏向きの「山札の一番上」を選ぶ手か（エンジンの正規化入力は照合用に本当の札の名前を入れるので、名前を伏せる）。"""
+    return gravy_py.gravy_action_name(idx).endswith("(top)")
 
 
 def card_name(cid) -> str:
@@ -91,7 +96,7 @@ def action_label(a: dict, phase: str, idx: int, ai: bool = False) -> str:
         return "いいえ"
     if t == "choose":
         z = a.get("zone", "")
-        if z == "mydeck" and "(top)" in gravy_py.gravy_action_name(idx):
+        if hidden_top(idx):
             return f"選ぶ: {zone_ja('mydeck', ai)}の一番上（裏向き）"
         slot = f"・{int(a['slot']) + 1} 番目" if "slot" in a else ""
         return f"選ぶ: {c}（{zone_ja(z, ai)}{slot}）"
@@ -129,7 +134,7 @@ class Game:
         assert env is not None and int(env.first[0]) == want, "先攻を決められなかった"
         self.env = env
         self.log: list[str] = []
-        self.undo_stack: list[tuple[bytes, int]] = []
+        self.undo_stack: list[tuple[bytes, int, tuple | None]] = []
         self.undos = 0
         self.over = None          # 終局後: {"result": +1 人の勝ち / -1 AI の勝ち / 0, "rounds": ...}
         self.final = None         # 終局の直前の局面（VecEnv は終局で次の局を始めるため）
@@ -231,9 +236,8 @@ class Game:
             }
             if my_turn:
                 v["legal"] = [{"index": x["index"], "label": action_label(x["action"], d["phase"], x["index"]),
-                               "card": x["action"].get("card", "")} for x in d["legal"]]
-                if d["phase"] not in ("M", "INSTANT", "B", "P") and s.get("option_cards"):
-                    v["options"] = [card_name(x) for x in s["option_cards"]]
+                               "card": "" if hidden_top(x["index"]) else x["action"].get("card", "")} for x in d["legal"]]
+                # 候補の札の一覧は出さない（裏向きの山札の一番上が本当の名前で入るため）。ボタンの説明で足りる
             return v
 
     @staticmethod
@@ -269,6 +273,10 @@ def load_policy(path: str, greedy: bool = False, threads: int = 2):
 
     torch.set_num_threads(threads)
     agent = load_agent(path, "cpu")
+    od = agent.net.obs_dim
+    if od != gravy_py.GravyVecEnv.OBS_DIM:   # 観測の版が違うチェックポイント（最初の AI の手で落ちる前に止める）
+        raise SystemExit(f"チェックポイントの観測の次元 {od} がエンジン（{gravy_py.GravyVecEnv.OBS_DIM}、版 "
+                         f"{gravy_py.GRAVY_OBS_VERSION}）と違う: {path}")
 
     @torch.inference_mode()
     def pick(obs: np.ndarray, mask: np.ndarray, greedy_: bool | None = None) -> int:
