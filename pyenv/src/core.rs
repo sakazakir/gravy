@@ -58,6 +58,16 @@ pub trait EnvCore: Clone + Send + Sync + 'static {
     fn describe(&self) -> String {
         String::new()
     }
+    /// 今の局面を複製し、`viewer` から見えない札を既知情報を保ったまま並べ直した（決定化）局面で、`viewer` から見た観測と
+    /// critic 用の追加を書く。元の局面は変えない（人の対局の表示・解析用。対局の経路の外）。対応しないゲームは false。
+    fn determinized_obs(&self, _viewer: u8, _seed: u64, _obs: &mut [u8], _cobs: &mut [u8]) -> bool {
+        false
+    }
+    /// 今の局面の隠れ札を、`viewer` から見て決定化する（その場で書き換える。打ち直しの道具用。人の対局には呼ばない）。
+    /// 対応しないゲームは false。
+    fn determinize(&mut self, _viewer: u8, _seed: u64) -> bool {
+        false
+    }
 }
 
 /// 局ごとのデッキの設定（Python の `set_deck_pool` などの中身）。デッキを持たないゲーム（おもちゃ）は既定のエラーのまま。

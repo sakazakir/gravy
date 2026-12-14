@@ -47,6 +47,7 @@
   <button class="primary" id="newbtn">新しい対局</button>
   <button id="undobtn" title="あなたの直前の手の前へ戻す（戻した対局は集計で分けて数える）">1 手戻す</button>
   <button id="hintbtn" title="この局面で AI があなたの席ならどう打つか（使った対局は集計で分けて数える）">AI の手</button>
+  <button id="evalbtn" title="この局面の AI の評価（相手の隠れ札を 32 通りに並べ直した平均。AI どうしで打ったときの見込み。使った対局は集計で分けて数える）">局面の評価</button>
   <button id="resbtn">戦績</button>
   <span id="ckpt" class="waiting"></span>
 </header>
@@ -108,7 +109,7 @@ function render() {
   $('me').innerHTML = side(g.me, 'me');
   let c = `<div class="row"><b>ラウンド ${g.round}・${esc(g.turn_player)}のターン</b><span class="lbl">${esc(PHASE[g.phase] || g.phase)}</span>`;
   if (g.context && g.context !== '-') c += `<span class="lbl">（${esc(g.context)}）</span>`;
-  c += `<span class="lbl" style="margin-left:auto">${g.meta.human_first ? 'あなたが先攻' : 'AI が先攻'}${g.undos ? `・戻した ${g.undos} 回` : ''}${g.hints ? `・AI の手を見た ${g.hints} 回` : ''}</span></div>`;
+  c += `<span class="lbl" style="margin-left:auto">${g.meta.human_first ? 'あなたが先攻' : 'AI が先攻'}${g.undos ? `・戻した ${g.undos} 回` : ''}${g.hints ? `・AI の手を見た ${g.hints} 回` : ''}${g.evals ? `・評価を見た ${g.evals} 回` : ''}</span></div>`;
   if (g.layers && g.layers.length) c += `<div class="row"><span class="lbl">スタック</span>${g.layers.map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</div>`;
   if (g.chain && g.chain.length) c += `<div class="row"><span class="lbl">チェーン</span>${g.chain.map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</div>`;
   if (g.options && g.options.length) c += `<div class="row"><span class="lbl">候補</span>${g.options.map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</div>`;
@@ -116,6 +117,7 @@ function render() {
     c += `<div class="over">${g.over.result === 1 ? 'あなたの勝ち' : g.over.result === -1 ? 'AI の勝ち' : '引き分け'}（${g.over.rounds} ラウンド）</div>`;
   } else if (g.my_turn) {
     const hp = {}; (g.hint || []).forEach(h => { hp[h.index] = h.p; });
+    if (g.eval) c += `<div class="row"><span class="lbl">AI の評価</span><span class="chip">あなたの見込み ${Math.round(g.eval.p * 100)}%（${Math.round(g.eval.lo * 100)}〜${Math.round(g.eval.hi * 100)}%）</span></div>`;
     if (g.hint) c += `<div class="row"><span class="lbl">AI なら</span>${g.hint.map(h => `<span class="chip">${esc(h.label)} ${Math.round(h.p * 100)}%</span>`).join(' ')}</div>`;
     c += `<div class="actions">` + g.legal.map(a => `<button data-i="${a.index}" ${a.card ? `data-card="${esc(a.card)}"` : ''} class="${a.card ? '' : 'pass'}">${esc(a.label)}${a.index in hp ? ` <small>（AI ${Math.round(hp[a.index] * 100)}%）</small>` : ''}</button>`).join('') + `</div>`;
   } else {
@@ -164,6 +166,11 @@ $('hintbtn').onclick = async () => {
   try { const r = await api('/api/hint', {}); if (r.game) state = r.game; render(); if (r.error) flash(r.error); } catch (e) { flash(e.message); }
   busy = false;
 };
+$('evalbtn').onclick = async () => {
+  if (busy || !state) return; busy = true;
+  try { const r = await api('/api/eval', {}); if (r.game) state = r.game; render(); if (r.error) flash(r.error); } catch (e) { flash(e.message); }
+  busy = false;
+};
 $('resbtn').onclick = async () => {
   const box = $('results');
   if (box.style.display === 'block') { box.style.display = 'none'; return; }
@@ -171,10 +178,10 @@ $('resbtn').onclick = async () => {
   const row = (n, t) => `<tr><td>${n}</td><td>${t.games}</td><td>${t.win}</td><td>${t.loss}</td><td>${t.draw}</td><td>${t.games ? (100 * (t.win + 0.5 * t.draw) / t.games).toFixed(1) + '%' : '-'}</td></tr>`;
   box.innerHTML = `<b>このサーバーでの戦績（人の側から。Space を作り直すと消える）</b> <button onclick="this.parentNode.style.display='none'">閉じる</button>
     <table><tr><th></th><th>局</th><th>勝</th><th>負</th><th>分</th><th>勝率</th></tr>
-    ${row('全部', r.all)}${row('先攻', r.first)}${row('後攻', r.second)}${row('戻さなかった局', r.no_undo)}${row('戻さず AI の手も見なかった局', r.clean)}</table>
+    ${row('全部', r.all)}${row('先攻', r.first)}${row('後攻', r.second)}${row('戻さなかった局', r.no_undo)}${row('戻さず AI の手も評価も見なかった局', r.clean)}</table>
     <p class="waiting">途中でやめた対局 ${r.abandoned} 局（勝敗に入れない）</p>
-    <table><tr><th>結果</th><th>先攻</th><th>あなた</th><th>AI</th><th>ラウンド</th><th>戻した</th><th>AI の手</th></tr>
-    ${r.recent.map(x => `<tr><td>${x.abandoned ? 'やめた' : x.result === 1 ? '勝ち' : x.result === -1 ? '負け' : '分け'}</td><td>${x.human_first ? 'あなた' : 'AI'}</td><td>${esc(x.human_deck)}</td><td>${esc(x.ai_deck)}</td><td>${x.rounds ?? '-'}</td><td>${x.undos}</td><td>${x.hints || 0}</td></tr>`).join('')}</table>`;
+    <table><tr><th>結果</th><th>先攻</th><th>あなた</th><th>AI</th><th>ラウンド</th><th>戻した</th><th>AI の手</th><th>評価</th></tr>
+    ${r.recent.map(x => `<tr><td>${x.abandoned ? 'やめた' : x.result === 1 ? '勝ち' : x.result === -1 ? '負け' : '分け'}</td><td>${x.human_first ? 'あなた' : 'AI'}</td><td>${esc(x.human_deck)}</td><td>${esc(x.ai_deck)}</td><td>${x.rounds ?? '-'}</td><td>${x.undos}</td><td>${x.hints || 0}</td><td>${x.evals || 0}</td></tr>`).join('')}</table>`;
   box.style.display = 'block';
 };
 
@@ -200,9 +207,11 @@ tip.onerror = () => { tip.style.display = 'none'; };
     $('ckpt').textContent = 'AI: ' + d.ckpt;
     FE = d.fe;
     if (!d.hint) $('hintbtn').style.display = 'none';
+    if (!d.eval) $('evalbtn').style.display = 'none';
     if (FE && !simple) {
       $('undobtn').style.display = 'none';
       $('hintbtn').style.display = 'none';
+      $('evalbtn').style.display = 'none';
       const back = document.createElement('button');
       back.textContent = '対局の画面へ'; back.onclick = () => { location.href = FE; };
       $('newbtn').after(back);

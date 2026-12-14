@@ -380,3 +380,53 @@ def test_ai_hint(tmp_path):
     app.after_move(g)
     s = app.summary()
     assert s["all"]["games"] == 1 and s["clean"]["games"] == 0 and s["no_undo"]["games"] == (0 if g.undos else 1)
+
+
+def test_ai_eval(tmp_path):
+    """「局面の評価」: 価値ネットに渡すのは人の席から見て決定化した局面（観測は人の観測そのもの、cobs は本物の隠れ札ではない）。
+    人の対局の状態は変えない。同じ局面は 1 回と数え、使った局は集計の clean から外す。"""
+    from play.talishar import EVAL_MODE
+    app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key=None)
+    ids = [d["id"] for d in app.decks]
+    assert app.new_game("e" * 32, {"human_deck": ids[0], "ai_deck": ids[1], "first": "human"}) is None
+    g, b = app.games["e" * 32], app.bridge("e" * 32)
+    assert all(x["caption"] != "局面の評価" for x in b.state()["playerPrompt"]["buttons"])
+    assert g.evaluate(None)[1] is not None
+    calls = []
+
+    def value(o, c):
+        assert o.shape[0] == 32 and (o == g.env.obs[0]).all()   # 人の観測そのもの
+        real = g.env.cobs[0]
+        calls.append(sum(int((c[k] != real).any()) for k in range(len(c))))
+        return np.linspace(-0.5, 0.5, len(o))
+    app.value = value
+    st0 = bytes(g.env.get_state())
+    assert any(x["caption"] == "局面の評価" and x["mode"] == EVAL_MODE for x in b.state()["playerPrompt"]["buttons"])
+    assert b.input(EVAL_MODE, "", "") == "OK"
+    assert bytes(g.env.get_state()) == st0   # 人の対局は変えない
+    assert calls[0] > 0   # 隠れ札を並べ直した局面（本物の cobs と違うものがある）
+    st = b.state()
+    assert "評価: あなたの見込み 50%" in st["playerPrompt"]["helpText"]
+    v = g.view()
+    assert v["eval"]["p"] == 0.5 and v["eval"]["lo"] < 0.5 < v["eval"]["hi"] and v["evals"] == 1
+    assert g.evaluate(value)[1] is None and g.evals == 1 and len(calls) == 1   # 同じ局面は数えない
+    a0 = v["legal"][0]["index"]
+    assert g.act(a0) is None and g.current_eval() is None and g.view()["eval"] is None
+    assert g.concede() is None
+    app.after_move(g)
+    s = app.summary()
+    assert s["all"]["games"] == 1 and s["clean"]["games"] == 0
+
+
+def test_real_policy_hint_and_eval():
+    """本物のチェックポイントがあれば、方策の確率と価値ネットを本物で通す（無ければ飛ばす）。"""
+    ck = os.environ.get("GRAVY_TEST_CKPT", "")
+    if not ck or not os.path.exists(ck):
+        pytest.skip("GRAVY_TEST_CKPT が無い")
+    from play.game import load_policy
+    pol = load_policy(ck)
+    g = Game(D1, D2, True, agent=pol, seed=1)
+    h, err = g.hint(pol.probs)
+    assert err is None and len(h) >= 1 and abs(sum(x["p"] for x in h) - 1) < 1.01
+    e, err = g.evaluate(pol.value)
+    assert err is None and 0 <= e["lo"] <= e["p"] <= e["hi"] <= 1

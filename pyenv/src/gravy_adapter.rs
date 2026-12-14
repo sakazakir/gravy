@@ -518,6 +518,23 @@ impl EnvCore for GravyEnv {
         self.truncated && !self.g.is_over()
     }
 
+    fn determinized_obs(&self, viewer: u8, seed: u64, o: &mut [u8], c: &mut [u8]) -> bool {
+        let mut h = self.g; // Copy の POD。元の局は変えない
+        h.determinize(viewer, seed);
+        obs::write_policy_obs(&h, viewer, o);
+        obs::write_critic_extra(&h, viewer, c);
+        true
+    }
+
+    fn determinize(&mut self, viewer: u8, seed: u64) -> bool {
+        self.g.determinize(viewer, seed);
+        if !self.g.is_over() {
+            // 相手の待ちのアクションが取り消されうるので合法手を数え直す（判断点は進めない）
+            self.g.legal(&mut self.legal);
+        }
+        true
+    }
+
     fn turns(&self) -> u32 {
         self.g.turn_no as u32
     }

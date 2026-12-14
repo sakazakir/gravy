@@ -69,6 +69,13 @@ class App:
                 with self.ai_lock:
                     return _pr(o, m)
             self.probs = _probs
+        self.value = None   # 「局面の評価」（決定化した局面の価値の平均）
+        _vf = getattr(self.pol.get(False), "value", None)
+        if _vf is not None:
+            def _value(o, c, _vf=_vf):
+                with self.ai_lock:
+                    return _vf(o, c)
+            self.value = _value
         self.games: dict[str, Game] = {}
         self.lock = threading.Lock()
         self.rec_lock = threading.Lock()
@@ -134,7 +141,7 @@ class App:
 
     def _write_row(self, g: Game, abandoned: bool):
         row = dict(g.meta, ended=time.time(), result=None if abandoned else g.over["result"],
-                   rounds=None if abandoned else g.over["rounds"], undos=g.undos, hints=g.hints, abandoned=abandoned)
+                   rounds=None if abandoned else g.over["rounds"], undos=g.undos, hints=g.hints, evals=g.evals, abandoned=abandoned)
         row.pop("recorded", None)
         try:
             os.makedirs(os.path.dirname(self.results) or ".", exist_ok=True)
@@ -163,7 +170,7 @@ class App:
         return {"all": tally(done), "first": tally([r for r in done if r.get("human_first")]),
                 "second": tally([r for r in done if not r.get("human_first")]),
                 "no_undo": tally([r for r in done if not r.get("undos")]),
-                "clean": tally([r for r in done if not r.get("undos") and not r.get("hints")]),
+                "clean": tally([r for r in done if not r.get("undos") and not r.get("hints") and not r.get("evals")]),
                 "abandoned": sum(1 for r in rows if r.get("abandoned")), "recent": rows[-20:][::-1]}
 
 
@@ -261,7 +268,7 @@ def make_handler(app: App):
                     return self._send(200, f.read(), "text/html; charset=utf-8", sc + sc2)
             if u.path == "/api/decks":
                 return self._send(200, {"decks": [{k: d[k] for k in ("id", "name", "desc", "group")} for d in app.decks],
-                                        "ckpt": app.ckpt_label, "hint": app.probs is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
+                                        "ckpt": app.ckpt_label, "hint": app.probs is not None, "eval": app.value is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
             if u.path == "/api/state":
                 g = app.games.get(gid)
                 return self._send(200, {"game": g.view() if g else None}, set_cookie=sc + sc2)
@@ -298,6 +305,9 @@ def make_handler(app: App):
                     app.bridge(gid).bump()
                 elif u.path == "/api/hint":
                     _, err = g.hint(app.probs)
+                    app.bridge(gid).bump()
+                elif u.path == "/api/eval":
+                    _, err = g.evaluate(app.value)
                     app.bridge(gid).bump()
                 else:
                     return self._send(404, {"error": "not found"})
