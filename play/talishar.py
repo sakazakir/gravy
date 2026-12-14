@@ -103,6 +103,9 @@ class Bridge:
         g = self.game
         if g is None:
             return "Invalid: no game"
+        if getattr(g, "spectate", False) and mode not in REMATCH_MODES and mode != CONCEDE_MODE:   # 観戦（play/spectate.py）
+            from .spectate import bridge_input
+            return bridge_input(self, g, mode)
         if mode in UNDO_MODES:
             self.multi = None
             return "OK" if g.undo() is None else "Invalid: nothing to undo"
@@ -394,6 +397,9 @@ class Bridge:
         if initial:
             out["initialLoad"] = {"playerName": "Player 1", "opponentName": "AI " + str(g.meta.get("ckpt", "")),
                                   "isOpponentAI": True, "gameFormat": "cc"}
+        if getattr(g, "spectate", False):   # 観戦: 両者の札を表向き、案内と操作を観戦用に（play/spectate.py）
+            from .spectate import decorate
+            decorate(self, g, d, out)
         return out
 
     def _events(self, g: Game) -> list[dict]:

@@ -533,3 +533,74 @@ def test_auto_hint(tmp_path):
     st = b.state()
     assert "AI: " not in st["playerPrompt"]["helpText"]
     assert "AI の手を毎回" in [x["caption"] for x in st["playerPrompt"]["buttons"]]
+
+
+# ---- 観戦（play/spectate.py） ---------------------------------------------------------------------------
+def test_spectate_agents_get_own_obs_only(tmp_path):
+    """観戦の AI も手番の席の観測とマスクだけを受け取り、席ごとに別の AI が打つ。記録・集計には入れない。"""
+    from play.spectate import SpectateGame
+    calls = {0: 0, 1: 0}
+    holder = {}
+
+    def mk(seat):
+        rng = np.random.default_rng(seat)
+
+        def agent(o, m):
+            g = holder["g"]
+            assert int(g.env.seat[0]) == seat
+            assert o.shape == g.env.obs.shape and (o == g.env.obs).all() and (m == g.env.mask).all()
+            calls[seat] += 1
+            return int(rng.choice(np.flatnonzero(m[0])))
+        return agent
+    holder["g"] = g = SpectateGame.__new__(SpectateGame)
+    SpectateGame.__init__(g, D1, D2, True, agents=(mk(0), mk(1)), seed=3)
+    assert g.over is None and len(g.log) == 0   # 作っただけでは進まない
+    for _ in range(400):
+        if g.auto_step() is None:
+            break
+    assert calls[0] > 0 and calls[1] > 0
+    assert any(x.startswith("下の AI: ") for x in g.log) and any(x.startswith("上の AI: ") for x in g.log)
+    v = g.view()
+    assert not v["my_turn"] and v["legal"] == [] and v["spectate"]["speed"] == "ふつう"
+    d = g._desc()
+    assert [c["id"] for c in v["op"]["hand"]] == list(d["snapshot"]["p2"]["hand"])   # 上の席の手札も表向き
+    assert g.act(0) is not None and g.undo() is not None and g.hint(None)[1] is not None
+
+
+def test_spectate_bridge_controls_and_runner(tmp_path):
+    import time as _t
+
+    from play.spectate import PAUSE_MODE, SPEED_MODE, STEP_MODE, SpectateGame
+    app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key=None)
+    ids = [d["id"] for d in app.decks]
+    gid = "s" * 32
+    assert app.new_game(gid, {"spectate": True, "human_deck": ids[0], "ai_deck": ids[1], "first": "human"}) is None
+    g, b = app.games[gid], app.bridge(gid)
+    assert isinstance(g, SpectateGame)
+    assert b.input(PAUSE_MODE, "", "") == "OK" and g.paused
+    st = b.state(initial=True)
+    assert not st["havePriority"] and not st["playerInputPopUp"]["active"]
+    assert all(c["cardNumber"] != "CardBack" for c in st["opponentHand"])   # 上の席の手札も見える
+    caps = [x["caption"] for x in st["playerPrompt"]["buttons"]]
+    assert "再開" in caps and "1 手進める" in caps and "速さ: ふつう" in caps
+    assert "観戦中" in st["playerPrompt"]["helpText"] and st["initialLoad"]["playerName"].startswith("下の AI")
+    n0 = len(g.log)
+    assert b.input(STEP_MODE, "", "") == "OK" and len(g.log) > n0
+    assert b.input(99, "", "").startswith("Invalid")   # 打つ手は受けない
+    assert b.input(SPEED_MODE, "", "") == "OK" and b.input(SPEED_MODE, "", "") == "OK" and g.speed == 3   # 最速
+    dec = g.decisions()
+    assert b.input(PAUSE_MODE, "", "") == "OK" and not g.paused
+    t0 = _t.time()
+    while g.decisions() < dec + 5 and g.over is None and _t.time() - t0 < 20:
+        _t.sleep(0.05)
+    assert g.over is not None or g.decisions() >= dec + 5   # 進めるスレッドが進める
+    g.seen = 0.0   # 画面が読まれていなければ止まる
+    t0 = _t.time()
+    while not g.paused and g.over is None and _t.time() - t0 < 5:
+        _t.sleep(0.05)
+    assert g.paused or g.over is not None
+    assert b.input(100002, "", "") == "OK" or g.over is not None   # 観戦をやめる
+    assert g.over is not None
+    assert b.input(100000, "", "") == "OK" and isinstance(app.games[gid], SpectateGame)   # もう 1 局も観戦
+    assert app.summary()["all"]["games"] == 0 and app.summary()["abandoned"] == 0   # 集計に入れない
+    app.games[gid].paused = True   # テストの後に進め続けない

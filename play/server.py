@@ -147,8 +147,17 @@ class App:
         la = self.picker is not None and not greedy and not old
         meta = {"human_deck": h["id"], "ai_deck": a["id"], "first_choice": first, "greedy": greedy, "old": old,
                 "ckpt": self.old_label if old else self.ckpt_label + (self.lookahead_label if la else ""), "lookahead": la}
+        spect = bool(body.get("spectate"))
+        if spect:   # 観戦（play/spectate.py）: 下 = 最新の AI（human_deck）、上 = 「相手」で選んだ AI（ai_deck）
+            meta.update(ckpt="観戦", labels={"0": self.ckpt_label + (self.lookahead_label if self.picker is not None and not greedy else ""),
+                                            "1": meta["ckpt"]})
         try:
-            g = Game(h["path"], a["path"], human_first, agent=self.agent(greedy, old), seed=secrets.randbelow(1 << 30), meta=meta)
+            if spect:
+                from .spectate import SpectateGame
+                g = SpectateGame(h["path"], a["path"], human_first, agents=(self.agent(greedy), self.agent(greedy, old)),
+                                 seed=secrets.randbelow(1 << 30), meta=meta, value=self.value)
+            else:
+                g = Game(h["path"], a["path"], human_first, agent=self.agent(greedy, old), seed=secrets.randbelow(1 << 30), meta=meta)
         except Exception as e:   # noqa: BLE001  画面にエラーを返す（接続を黙って切らない）
             return f"対局を始められなかった: {type(e).__name__}: {e}"
         with self.lock:
@@ -163,6 +172,9 @@ class App:
                 self.bridges.pop(k, None)
                 self.last_new.pop(k, None)
                 self.auto_hint.discard(k)
+        if spect:
+            from .spectate import ensure_runner
+            ensure_runner(self)
         b = self.bridges.get(gid)
         if b is not None:
             b.multi = None
@@ -192,7 +204,7 @@ class App:
 
     def _record(self, g: Game, abandoned: bool = False):
         with self.rec_lock:
-            if g.meta.get("recorded"):
+            if g.meta.get("recorded") or g.meta.get("spectate"):   # 観戦は数えない
                 return
             g.meta["recorded"] = True
             self._write_row(g, abandoned)
