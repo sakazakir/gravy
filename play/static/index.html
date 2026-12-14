@@ -198,6 +198,9 @@ tip.onerror = () => { tip.style.display = 'none'; };
       const link = document.createElement('a');
       link.href = '/?simple=1'; link.textContent = '簡易画面'; link.style.color = 'var(--dim)';
       $('resbtn').after(link);
+      const src = document.createElement('a');
+      src.href = '/fe-source/'; src.textContent = '対局の画面のライセンス（GPL-3.0）とソース'; src.style.cssText = 'color:var(--dim);font-size:12px;margin-left:8px';
+      link.after(src);
     }
     const opts = d.decks.map(x => `<option value="${esc(x.id)}" title="${esc(x.desc)}">${esc(x.group === 'mirror_1207' ? '人間 ' : x.group === 'decks' ? '推奨 ' : '')}${esc(x.name)}</option>`).join('');
     $('hd').innerHTML = opts; $('ad').innerHTML = opts;

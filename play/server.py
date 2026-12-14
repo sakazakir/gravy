@@ -222,6 +222,8 @@ def make_handler(app: App):
             q = parse_qs(u.query)
             if u.path == "/healthz":
                 return self._send(200, {"ok": True})
+            if u.path.startswith("/fe-source/") and self._fe_source(u.path[len("/fe-source/"):]):
+                return None   # Talishar の画面（GPL-3.0）の LICENSE・上流のコミット・パッチ・作り方（対応するソースの入手方法）
             if not u.path.startswith(("/api/", "/tal/", "/game/")) and u.path not in ("/", "/index.html") and self._fe_file(u.path):
                 return None   # Talishar の画面のファイル（ビルド済みの公開のファイル。鍵は API で確かめる）
             ok, sc = self._auth(q)
@@ -310,6 +312,30 @@ def make_handler(app: App):
             self.send_header("Cache-Control", "public, max-age=604800, immutable" if "/assets/" in path else "no-cache")
             self.end_headers()
             self.wfile.write(body)
+            return True
+
+        def _fe_source(self, name: str) -> bool:
+            """--fe-dist の親ディレクトリの LICENSE・UPSTREAM・README.md・build.sh・patches/*（GPL-3.0 の告知とソースの入手方法）。"""
+            if not app.fe_dist:
+                return False
+            base = os.path.realpath(os.path.dirname(app.fe_dist.rstrip("/")))
+            if name in ("", "index.html"):
+                items = [n for n in ("LICENSE", "UPSTREAM", "README.md", "build.sh") if os.path.isfile(os.path.join(base, n))]
+                pd = os.path.join(base, "patches")
+                items += [f"patches/{n}" for n in sorted(os.listdir(pd))] if os.path.isdir(pd) else []
+                body = ("<!DOCTYPE html><meta charset=utf-8><title>Talishar-FE source</title><p>対局の画面は Talishar-FE"
+                        "（GPL-3.0）に下のパッチを当ててビルドしたものです。上流のリポジトリとコミットは UPSTREAM、作り方は build.sh。</p><ul>"
+                        + "".join(f'<li><a href="/fe-source/{n}">{n}</a></li>' for n in items) + "</ul>").encode()
+                self._send(200, body, "text/html; charset=utf-8")
+                return True
+            if not (name in ("LICENSE", "UPSTREAM", "README.md", "build.sh") or (name.startswith("patches/") and "/" not in name[8:]
+                                                                                   and ".." not in name)):
+                return False
+            f = os.path.join(base, name)
+            if not os.path.isfile(f):
+                return False
+            with open(f, "rb") as fh:
+                self._send(200, fh.read(), "text/plain; charset=utf-8")
             return True
 
         def _sse(self, gid: str):

@@ -141,7 +141,6 @@ class Game:
         self.final = None         # 終局の直前の局面（VecEnv は終局で次の局を始めるため）
         self._last_turn = None
         self.last_played = None   # (カード, 席, ラウンド, ターンの持ち主)
-        self.gen = 0              # 1 手戻すたびに増える（画面の古い入力を断るため）
         self._run_ai()
 
     # ---- 内部 ----
@@ -210,6 +209,8 @@ class Game:
     def undo(self) -> str | None:
         """人の直前の手の前へ戻す（間の AI の手も消える。AI はやり直しで別の手を選ぶことがある）。"""
         with self.lock:
+            if self.over is not None and self.over.get("conceded"):
+                return "投了した対局は戻せない"
             if not self.undo_stack:
                 return "戻せる手がない"
             state, n, lt = self.undo_stack.pop()
@@ -218,7 +219,7 @@ class Game:
             self._last_turn = lt
             self.over, self.final = None, None
             self.undos += 1
-            self.gen += 1
+            self.last_played = None
             self.log.append("（1 手戻した）")
             return None
 

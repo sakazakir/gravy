@@ -87,6 +87,8 @@ class Bridge:
     def input(self, mode: int, card_id: str, button: str) -> str:
         with self.lock:
             r = self._input(mode, card_id, button)
+            if r == "OK":
+                self.tokens = {}
         self.bump()
         return r
 
@@ -116,7 +118,18 @@ class Bridge:
             p = next((i for i, a in legal.items() if a.get("t") in ("pass", "ok")), None)
             if p is None:
                 return "Invalid: cannot pass now"
-            return self._act(g, p, d)
+            r = self._act(g, p, d)
+            if mode == 101 and r == "OK":   # Pass Block and Reactions: 同じチェーンリンクの防御側のリアクションの段も飛ばす
+                link = (d["turn"], d["main"], len(d["snapshot"].get("past_links") or []))
+                for _ in range(20):
+                    d2, mine2, _ = g.raw()
+                    if not mine2 or d2["phase"] != "D" or \
+                            (d2["turn"], d2["main"], len(d2["snapshot"].get("past_links") or [])) != link:
+                        break
+                    p2 = next((x["index"] for x in d2["legal"] if x["action"].get("t") == "pass"), None)
+                    if p2 is None or self._act(g, p2, d2) != "OK":
+                        break
+            return r
         tok = card_id if mode != MODE_BUTTON else (button or card_id)
         acts = self.tokens.get(tok)
         if acts is None:
@@ -131,6 +144,7 @@ class Bridge:
         return self._act(g, acts[0], d)
 
     def _act(self, g: Game, a: int, d: dict) -> str:
+        self.tokens = {}   # 打ったら前の札は使えない（二度押しで同じ手がもう 1 回通らないように）
         r = g.act(a, d["decisions"])
         self.app.after_move(g)
         return "OK" if r is None else f"Invalid: {r}"
@@ -217,7 +231,8 @@ class Bridge:
             out[f"{pre}Banish"] = [card(c, ctrl) for c in pl["banish"]]
             if pl["arsenal"]:
                 up = mine_side or (obs is not None and _obs_val(obs, "op.arsenal_up"))
-                out[f"{pre}Arse"] = [card(pl["arsenal"][0], ctrl, ("ars",), facing="UP") if mine_side
+                me_up = obs is not None and _obs_val(obs, "me.arsenal_up")
+                out[f"{pre}Arse"] = [card(pl["arsenal"][0], ctrl, ("ars",), facing="UP" if me_up else "DOWN") if mine_side
                                      else ({"cardNumber": pl["arsenal"][0], "controller": ctrl, "facing": "UP"} if up
                                            else {"cardNumber": BACK, "controller": ctrl, "facing": "DOWN"})]
             else:
@@ -246,7 +261,9 @@ class Bridge:
         if ch:
             att = int(s.get("main", 1))
             owners = s.get("chain_owner") or []
-            reacts = [{"cardNumber": c, "controller": int(owners[k]) if k < len(owners) else 3 - att} for k, c in enumerate(ch[1:])]
+            # chain_owner[k] は chain[k] の持ち主（engine/src/snapshot.rs）。無ければ守る側
+            reacts = [{"cardNumber": c, "controller": int(owners[k + 1]) if k + 1 < len(owners) else 3 - att}
+                      for k, c in enumerate(ch[1:])]
             tgt = _obs_onehot(obs, "chain.target", 25)
             dside = op if att == 1 else me
             if tgt > 0 and tgt - 1 < len(dside.get("allies", [])):
@@ -260,7 +277,8 @@ class Bridge:
         else:
             out["activeChainLink"] = {"attackingCard": {"cardNumber": "blank"}, "reactions": [], "totalPower": 0,
                                       "totalDefense": 0, "damagePrevention": "0"}
-        out["combatChainLinks"] = [{"result": "no-hit", "isDraconic": False} for _ in (s.get("past_links") and s.get("past_link_cards") or [])]
+        # 解決したリンク（命中したかはエンジンの describe に無いので no-hit と出す。TODO: 命中を出す）
+        out["combatChainLinks"] = [{"result": "no-hit", "isDraconic": False} for _ in (s.get("past_link_cards") or [])]
         # スタック（エンジンの layers は Talishar と同じ名前。一番上が先）
         names = s.get("layers") or []
         lc = s.get("layer_cards") or []
@@ -336,8 +354,6 @@ class Bridge:
                 o["isOpponent"] = True
             pc.append(o)
         bt = [_button(cap, MODE_BUTTON, self._tok([a])) for cap, a in buttons]
-        if pass_idx is not None and code in ("MAYCHOOSEMULTIZONE", "MAYCHOOSEHAND", "MAYCHOOSEDECK", "YESNO", "BUTTONINPUT"):
-            pass
         pid = code if code in ("YESNO", "BUTTONINPUT") else "CHOOSEMULTIZONE"
         return {"active": True, "popup": {"id": pid, "title": title, "canClose": 0, "cards": pc}, "buttons": bt}
 

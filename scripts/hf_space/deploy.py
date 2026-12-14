@@ -87,7 +87,7 @@ def main(argv=None):
     src = subprocess.check_output(["git", "-C", root, "archive", "--format=tar.gz", commit])   # 非公開のコード（.git なし）
     api.upload_file(path_or_fileobj=src, path_in_repo=src_file, repo_id=ckpt_repo, repo_type="model")
     print(f"コードを上げた: {ckpt_repo}/{src_file}（{len(src) // 1024} KB）")
-    if a.fe:   # GPL-3.0: ビルドと一緒に LICENSE・UPSTREAM・patches・build.sh（対応するソースの入手方法）も置く
+    if a.fe:   # GPL-3.0: ビルドと一緒に LICENSE・UPSTREAM・patches・build.sh も置く（サーバーが /fe-source/ で配る）
         import io
         import tarfile
         buf = io.BytesIO()
