@@ -5,7 +5,7 @@
       python3 -m scripts.hf_space.deploy --user sakazaki-r --ckpt /path/ckpt_037000.pt --label "lrlow1 it37000" [--space gravy-play]
 
 - 重みは非公開のモデルのリポジトリ <user>/iar-ckpt の <space>/ に上げる。Space は公開の Docker Space（中身は Dockerfile と
-  README.md だけ。コードは非公開の GitHub からビルドのときに取る）。
+  README.md だけ。非公開のコードと重みは起動のたびに実行時の secret で取り、エンジンをその場でビルドする）。
 - secret: GITHUB_TOKEN（非公開の GitHub を読むだけのトークン）、HF_TOKEN（iar-ckpt を読む）、PLAY_KEY（遊ぶ人の鍵、16 文字以上）。
   PLAY_KEY を渡さなければ、初回だけ作って 1 回表示する（HF の secret は後から読めない）。トークンの値は表示しない。
 - もう一度打つと作り直す（進行中の対局と戦績は消える）。
@@ -35,7 +35,7 @@ def space_files(commit: str, ckpt_repo: str, ckpt_file: str, label: str, title: 
     for k, v in {"__COMMIT__": commit, "__CKPT_REPO__": ckpt_repo, "__CKPT_FILE__": ckpt_file, "__CKPT_LABEL__": label}.items():
         docker = docker.replace(k, v)
     assert "__COMMIT__" not in docker and "__CKPT" not in docker
-    readme = (f"---\ntitle: {json.dumps(title)}\nemoji: 🏴‍☠️\ncolorFrom: yellow\ncolorTo: gray\nsdk: docker\napp_port: 7860\n"
+    readme = (f"---\ntitle: {json.dumps(title)}\nemoji: 🏴‍☠️\ncolorFrom: yellow\ncolorTo: gray\nsdk: docker\napp_port: 7860\nstartup_duration_timeout: 1h\n"
               f"pinned: false\n---\n\n{title} の AI と対戦するサーバー。\n")
     return {"Dockerfile": docker, "README.md": readme}
 

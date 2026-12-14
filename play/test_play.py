@@ -78,15 +78,13 @@ def test_ai_log_hides_face_down_cards():
 
 
 def test_zone_names_match_engine():
-    """ゾーンの名前の表がエンジンの正規化入力の綴りと合っているか（合法手の全部の名前から）。"""
-    import gravy_py
-
+    """伏せるゾーンの名前がエンジンの正規化入力（engine/src/snapshot.rs の zone_name）の綴りと同じか（"myars" の誤りを拾う）。"""
     from play.game import _HIDDEN_ZONES, ZONE_JA
-    kinds = {gravy_py.gravy_action_name(i).split(":")[1] for i in range(gravy_py.GravyVecEnv.N_ACTIONS)
-             if gravy_py.gravy_action_name(i).startswith("choose:")}
-    zones = {"my" + k[2:] if k.startswith("my") else k for k in kinds}
-    assert _HIDDEN_ZONES - set(ZONE_JA) == set()
-    assert {"myhand", "mydeck"} <= zones
+    with open(os.path.join(ROOT, "engine", "src", "snapshot.rs")) as f:
+        src = f.read()
+    for z in _HIDDEN_ZONES | {"theirarsenal", "theirally", "myally", "mygrave", "theirgrave"}:
+        assert f'"{z}"' in src, z
+        assert z in ZONE_JA, z
 
 
 def test_hidden_deck_top_never_shown():
