@@ -1,6 +1,7 @@
 """学習の端から端まで: 保存→再開で同じ結果、リーグ、評価、おもちゃのゲームを学習して無作為に勝つ。"""
 import json
 import os
+import shutil
 
 import numpy as np
 import pytest
@@ -192,3 +193,73 @@ def test_ckpt_no_league_is_small_and_resumes(tmp_path):
     lb = [json.loads(x) for x in open(os.path.join(b, "log.jsonl"))]
     assert [r["iter"] for r in lb] == [1, 2, 3, 4, 5]
     assert lb[3]["opponent_iter"] is None and lb[4]["opponent_iter"] == 4
+
+
+def _lr(path):
+    ck = torch.load(path, map_location="cpu", weights_only=False)
+    return ck["args"], [g["lr"] for g in ck["opt"]["param_groups"]]
+
+
+def _log(out):
+    return [json.loads(x) for x in open(os.path.join(out, "log.jsonl"))]
+
+
+def test_resume_keeps_lr_unless_given(tmp_path):
+    """再開のとき: --lr を明示しなければチェックポイントの値、明示すればその値（最適化の状態の値も）。"""
+    a, b, c = str(tmp_path / "a"), str(tmp_path / "b"), str(tmp_path / "c")
+    common = ["--ckpt-every", "2", "--eval-every", "0"]
+    run.main(SMALL + ["--out", a, "--iters", "2", "--lr", "1e-3"] + common)
+    args, lrs = _lr(os.path.join(a, "ckpt_000002.pt"))
+    assert args["lr"] == 1e-3 and lrs == [1e-3] and args["lr_end"] is None
+    for d in (b, c):
+        os.makedirs(d)
+        shutil.copy(os.path.join(a, "ckpt_000002.pt"), d)
+        shutil.copy(os.path.join(a, "log.jsonl"), d)
+    # 明示なし: チェックポイントの学習率のまま
+    run.main(["--out", b, "--iters", "4", "--resume", "--quiet"])
+    args, lrs = _lr(os.path.join(b, "ckpt_000004.pt"))
+    assert args["lr"] == 1e-3 and lrs == [1e-3]
+    assert [r["lr"] for r in _log(b)] == [1e-3] * 4
+    # 明示: その値で続ける（1/10 にすると、同じ出発点からの 1 反復の重みの動きが小さくなる）
+    run.main(["--out", c, "--iters", "4", "--resume", "--lr", "1e-4", "--quiet"])
+    args, lrs = _lr(os.path.join(c, "ckpt_000004.pt"))
+    assert args["lr"] == 1e-4 and lrs == [1e-4]
+    assert [r["lr"] for r in _log(c)] == [1e-3, 1e-3, 1e-4, 1e-4]
+    m0, _ = params(os.path.join(a, "ckpt_000002.pt"))
+    mb, _ = params(os.path.join(b, "ckpt_000004.pt"))
+    mc, _ = params(os.path.join(c, "ckpt_000004.pt"))
+    move = lambda m: sum(float(((m[k].double() - m0[k].double()) ** 2).sum()) for k in m0 if torch.is_floating_point(m0[k])) ** 0.5
+    assert 0 < move(mc) < 0.5 * move(mb)
+
+
+def test_lr_decay_schedule_and_resume(tmp_path):
+    """--lr-end と --lr-decay-iters: 等比で下げて、その後は --lr-end。途中で止めて --resume だけで続けても同じ列・同じ重み。"""
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    sched = ["--lr", "1e-3", "--lr-end", "1e-4", "--lr-decay-iters", "4", "--eval-every", "0"]
+    run.main(SMALL + ["--out", a, "--iters", "6", "--ckpt-every", "6"] + sched)
+    want = [1e-3 * (0.1 ** (min(i, 4) / 4)) for i in range(1, 7)]
+    got = [r["lr"] for r in _log(a)]
+    assert got == pytest.approx(want, rel=1e-12) and got[3] == pytest.approx(1e-4) and got[5] == pytest.approx(1e-4)
+    run.main(SMALL + ["--out", b, "--iters", "3", "--ckpt-every", "3"] + sched)
+    run.main(["--out", b, "--iters", "6", "--ckpt-every", "6", "--resume", "--quiet"])
+    assert [r["lr"] for r in _log(b)] == got
+    ma, _ = params(os.path.join(a, "ckpt_000006.pt"))
+    mb, _ = params(os.path.join(b, "ckpt_000006.pt"))
+    for k in ma:
+        assert torch.equal(ma[k], mb[k]), k
+    args, lrs = _lr(os.path.join(b, "ckpt_000006.pt"))
+    assert args["lr_decay_from"] == 0 and lrs == pytest.approx([1e-4])
+
+
+def test_lr_decay_given_on_resume_starts_there(tmp_path):
+    """再開のときに下げ方を指定すると、その時点から下げ始める。--lr が無ければチェックポイントの時点の値から。"""
+    a = str(tmp_path / "a")
+    run.main(SMALL + ["--out", a, "--iters", "2", "--ckpt-every", "2", "--lr", "1e-3", "--eval-every", "0"])
+    run.main(["--out", a, "--iters", "6", "--ckpt-every", "6", "--resume", "--lr-end", "1e-5", "--lr-decay-iters", "2", "--quiet"])
+    got = [r["lr"] for r in _log(a)]
+    assert got == pytest.approx([1e-3, 1e-3, 1e-4, 1e-5, 1e-5, 1e-5], rel=1e-9)
+    args, _ = _lr(os.path.join(a, "ckpt_000006.pt"))
+    assert args["lr"] == 1e-3 and args["lr_end"] == 1e-5 and args["lr_decay_iters"] == 2 and args["lr_decay_from"] == 2
+    # 組で指定しないとエラー
+    with pytest.raises(ValueError):
+        run.main(SMALL + ["--out", str(tmp_path / "x"), "--iters", "1", "--lr-end", "1e-5"])

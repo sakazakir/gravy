@@ -85,7 +85,15 @@ def build_parser():
     ap.add_argument("--clip", type=float, default=d.clip)
     ap.add_argument("--ent-coef", type=float, default=d.ent_coef)
     ap.add_argument("--vf-coef", type=float, default=d.vf_coef)
-    ap.add_argument("--lr", type=float, default=d.lr)
+    ap.add_argument("--lr", type=float, default=None,
+                    help=f"学習率（既定 {d.lr}）。再開のときは、--lr・--lr-end・--lr-decay-iters のどれかを明示すればそれを使い"
+                         "（--lr が無ければチェックポイントの時点の値から）、どれも無ければチェックポイントの設定をそのまま続ける")
+    ap.add_argument("--lr-end", type=float, default=None,
+                    help="学習率を下げていく先の値。--lr-decay-iters と組で指定する: この実行の最初の反復から --lr-decay-iters 反復かけて、"
+                         "--lr から --lr-end へ毎反復同じ割合で下げ、その後は --lr-end のまま")
+    ap.add_argument("--lr-decay-iters", type=int, default=None, help="--lr-end まで下げるのにかける反復の数")
+    # 下げ始めの反復。中で決めてチェックポイントに残す（途中で止まった実行を --resume だけで続けても同じ下げ方になる）
+    ap.add_argument("--lr-decay-from", type=int, default=None, help=argparse.SUPPRESS)
     ap.add_argument("--max-grad-norm", type=float, default=d.max_grad_norm)
     ap.add_argument("--draw-value", type=float, default=None,
                     help="引き分け（打ち切りを含む）の局で両席が受ける報酬。無し・0 = 零和（勝ち +1・負け −1・引き分け 0）。"
@@ -127,6 +135,19 @@ def ppo_config(a) -> PPOConfig:
     return PPOConfig(n_steps=a.steps, gamma=a.gamma, lam=a.lam, epochs=a.epochs, minibatch=a.minibatch, clip=a.clip,
                      ent_coef=a.ent_coef, vf_coef=a.vf_coef, lr=a.lr, max_grad_norm=a.max_grad_norm,
                      draw_value=float(getattr(a, "draw_value", None) or 0.0))
+
+
+LR_ARGS = ("lr", "lr_end", "lr_decay_iters")
+
+
+def lr_at(args, it: int) -> float:
+    """反復 it の更新で使う学習率（反復の番号だけで決まるので、再開しても同じ列になる）。
+    --lr-end と --lr-decay-iters があれば、lr_decay_from の次の反復から lr_decay_iters 反復かけて lr → lr_end へ等比で下げ、
+    その後は lr_end。無ければ lr のまま。"""
+    if args.lr_end is None or not args.lr_decay_iters:
+        return float(args.lr)
+    f = min(max((it - int(args.lr_decay_from or 0)) / args.lr_decay_iters, 0.0), 1.0)
+    return float(args.lr * (args.lr_end / args.lr) ** f)
 
 
 def latest_ckpt(out: str):
@@ -223,12 +244,29 @@ def train(args) -> dict:
                     "torch_threads", "threads", "eval_envs", "max_hours", "fresh_env"}
         # 打ち切りの取り決めは、続きを回すときに引数で明示すればそれを使い、無ければチェックポイントのもの
         explicit = {"max_decisions", "max_rounds", "cap_win", "draw_value"}
+        # 学習率の 3 つ（--lr・--lr-end・--lr-decay-iters）は組で扱う: どれかを明示したら 3 つとも今の引数を使い、ここから下げ始める。
+        # どれも無ければチェックポイントの設定（下げている途中ならその続き）
+        lr_given = any(getattr(args, k) is not None for k in LR_ARGS)
         for k, v in ck["args"].items():
             if k in keep_now or not hasattr(args, k) or (k in explicit and getattr(args, k) is not None):
                 continue
             if k == "ckpt_no_league" and getattr(args, k):
                 continue  # 保存のしかたの設定: 再開時に付けたらそれを使う（付けなければチェックポイントの値を引き継ぐ）
+            if lr_given and (k in LR_ARGS or k == "lr_decay_from"):
+                continue
             setattr(args, k, v)
+        if lr_given:
+            if args.lr is None:  # 下げ方だけ指定したとき: チェックポイントの時点の値から
+                args.lr = float(ck["opt"]["param_groups"][0]["lr"])
+            args.lr_decay_from = int(ck["iter"])
+    if args.lr is None:
+        args.lr = PPOConfig().lr
+    if args.lr_decay_from is None:
+        args.lr_decay_from = 0
+    if (args.lr_end is None) != (args.lr_decay_iters is None):
+        raise ValueError("--lr-end と --lr-decay-iters は組で指定する")
+    if args.lr <= 0 or (args.lr_end is not None and (args.lr_end <= 0 or args.lr_decay_iters <= 0)):
+        raise ValueError("学習率と --lr-decay-iters は正の数")
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
@@ -337,6 +375,9 @@ def train(args) -> dict:
         with tm("gae"):
             adv, ret = compute_advantages(buf, cfg)
         agent.net.train()
+        lr_now = lr_at(args, it)
+        for g in opt.param_groups:  # チェックポイントから読んだ最適化の状態の値より、引数（とその下げ方）を優先する
+            g["lr"] = lr_now
         with tm("update"):
             ust = ppo_update(agent, opt, buf, adv, ret, cfg)
         with tm("league"):
@@ -378,6 +419,7 @@ def train(args) -> dict:
             "opponent_iter": opp,
             "league_games": cst["league_games"],
             "league_score": (cst["league_score"] / cst["league_games"]) if cst["league_games"] else None,
+            "lr": lr_now,
             **ust,
         }
         if dist is not None:
@@ -409,8 +451,9 @@ def train(args) -> dict:
             evs = f" vsRandom={ev['score']:.3f}" if ev else ""
             ls = f" league={rec['league_score']:.3f}" if rec["league_score"] is not None else ""
             el = f" len={cst['avg_ep_len']:.0f} turns={cst['avg_turns']:.1f} trunc={cst['truncated']}" if cst["avg_ep_len"] else ""
+            lrs = f" lr={lr_now:.2e}" if args.lr_end is not None else ""  # 下げている間だけ出す
             print(f"it {it} {rec['steps_per_s']:,.0f} 手/s (env {rec['t_env']:.2f}s 推論 {rec['t_infer']:.2f}s "
-                  f"更新 {rec['t_update']:.2f}s) ent={ust['entropy']:.3f} kl={ust['kl']:.4f} games={cst['games']}{el}{ls}{evs}",
+                  f"更新 {rec['t_update']:.2f}s) ent={ust['entropy']:.3f} kl={ust['kl']:.4f}{lrs} games={cst['games']}{el}{ls}{evs}",
                   file=sys.stderr)
         if stop_now:
             if not args.quiet:
