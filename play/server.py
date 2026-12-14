@@ -40,6 +40,7 @@ class App:
         self.fe_dist = fe_dist if fe_dist and os.path.isfile(os.path.join(fe_dist, "index.html")) else None
         self.bridges: dict = {}      # 対局の id -> Talishar の画面の橋渡し（play/talishar.py）
         self.last_new: dict = {}     # 対局の id -> 最後に始めた設定（再戦用）
+        self.auto_hint: set = set()  # 「AI の手」を自分の番のたびに自動で出す対局の id（ブラウザごと。次の対局にも引き継ぐ）
         self.results = results
         self.ckpt_label = ckpt_label or (os.path.basename(ckpt) if ckpt else "無作為")
         self.decks = []      # [{"id","name","path","group"}]
@@ -113,11 +114,20 @@ class App:
                 del self.games[k]
                 self.bridges.pop(k, None)
                 self.last_new.pop(k, None)
+                self.auto_hint.discard(k)
         b = self.bridges.get(gid)
         if b is not None:
             b.multi = None
             b.bump()
         return None
+
+    def view(self, gid: str, g: Game) -> dict:
+        """簡易画面の局面。「AI の手」を自動で出す設定なら、人の番で先に出しておく。"""
+        if gid in self.auto_hint and self.probs is not None:
+            g.hint(self.probs, log=False)
+        v = g.view()
+        v["auto_hint"] = gid in self.auto_hint
+        return v
 
     def rematch(self, gid: str) -> str | None:
         """同じデッキ・同じ先攻の決め方でもう 1 局（Talishar の画面の再戦）。"""
@@ -271,7 +281,7 @@ def make_handler(app: App):
                                         "ckpt": app.ckpt_label, "hint": app.probs is not None, "eval": app.value is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
             if u.path == "/api/state":
                 g = app.games.get(gid)
-                return self._send(200, {"game": g.view() if g else None}, set_cookie=sc + sc2)
+                return self._send(200, {"game": app.view(gid, g) if g else None}, set_cookie=sc + sc2)
             if u.path == "/api/results":
                 return self._send(200, app.summary(), set_cookie=sc + sc2)
             return self._send(404, {"error": "not found"})
@@ -304,7 +314,10 @@ def make_handler(app: App):
                     err = g.undo()
                     app.bridge(gid).bump()
                 elif u.path == "/api/hint":
-                    _, err = g.hint(app.probs)
+                    if "auto" in b:   # 自動で出す設定の切り替え
+                        (app.auto_hint.add if b.get("auto") else app.auto_hint.discard)(gid)
+                    else:
+                        _, err = g.hint(app.probs)
                     app.bridge(gid).bump()
                 elif u.path == "/api/eval":
                     _, err = g.evaluate(app.value)
@@ -312,7 +325,7 @@ def make_handler(app: App):
                 else:
                     return self._send(404, {"error": "not found"})
             g = app.games.get(gid)
-            return self._send(400 if err else 200, {"error": err, "game": g.view() if g else None}, set_cookie=sc + sc2)
+            return self._send(400 if err else 200, {"error": err, "game": app.view(gid, g) if g else None}, set_cookie=sc + sc2)
 
         def _fe_file(self, path: str) -> bool:
             """Talishar-FE のビルドのファイルを返す（ディレクトリの外は断る）。"""

@@ -267,7 +267,7 @@ class Game:
             self._refresh_known(event=False)
             return None
 
-    def hint(self, probs, k: int = 3) -> tuple[list | None, str | None]:
+    def hint(self, probs, k: int = 3, log: bool = True) -> tuple[list | None, str | None]:
         """人の局面で、AI が人の席に座ったらどう打つか（方策の確率の上位 k 手）。probs(obs, mask) -> (1, A) の確率。
         AI に渡すのは人の席から見た観測とマスクだけ（AI 自身の手番と同じ入力。相手の隠れ情報は入らない）。"""
         with self.lock:
@@ -286,7 +286,8 @@ class Game:
             out = [{"index": int(i), "label": action_label(acts[i], d["phase"], i), "p": round(float(pr[i]), 3)} for i in top]
             self.hints += 1
             self.last_hint = (d["decisions"], out)
-            self.log.append("（AI なら: " + "、".join(f"{h['label']} {h['p'] * 100:.0f}%" for h in out) + "）")
+            if log:   # 毎回自動で出すときは記録に書かない（記録が埋まるため）
+                self.log.append("（AI なら: " + "、".join(f"{h['label']} {h['p'] * 100:.0f}%" for h in out) + "）")
             return out, None
 
     def evaluate(self, value, k: int = 32) -> tuple[dict | None, str | None]:

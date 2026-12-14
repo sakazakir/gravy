@@ -26,6 +26,7 @@ UNDO_MODES = {10000, 10001, 100016, 100018, 100019, 100022}
 CONCEDE_MODE = 100002
 HINT_MODE = 99900   # こちらだけの番号（Talishar に無い）: 「AI の手」のボタン
 EVAL_MODE = 99901   # こちらだけの番号: 「局面の評価」のボタン
+AUTO_HINT_MODE = 99902   # こちらだけの番号: 「AI の手」を自分の番のたびに自動で出す・止める
 REMATCH_MODES = {100000, 100004, 100021}
 # TypeToPlay（Talishar GameTerms.php）: キャプション "Choose " + これ
 TYPE_TO_PLAY = {"M": "an action", "B": "a card to block", "A": "a reaction", "D": "a reaction", "P": "a card to pitch",
@@ -113,6 +114,10 @@ class Bridge:
         if mode == HINT_MODE:
             _, err = g.hint(self.app.probs)
             return "OK" if err is None else f"Invalid: {err}"
+        if mode == AUTO_HINT_MODE:
+            auto = self.app.auto_hint
+            (auto.discard if self.gid in auto else auto.add)(self.gid)
+            return "OK"
         if mode == EVAL_MODE:
             _, err = g.evaluate(self.app.value)
             return "OK" if err is None else f"Invalid: {err}"
@@ -343,11 +348,15 @@ class Bridge:
             r = g.over["result"]
             help_text = {1: "あなたの勝ち", -1: "AI の勝ち", 0: "引き分け"}[r]
         if mine and not over and self.app.probs is not None:
+            auto = self.gid in self.app.auto_hint
             hint = g.current_hint()
+            if hint is None and auto:
+                hint, _ = g.hint(self.app.probs, log=False)
             if hint:
                 help_text = help_text + "　｜　AI なら: " + " / ".join(f"{h['label']} {h['p'] * 100:.0f}%" for h in hint)
-            else:
+            elif not auto:
                 btns = btns + [_button("AI の手", HINT_MODE)]
+            btns = btns + [_button("毎回を止める" if auto else "AI の手を毎回", AUTO_HINT_MODE)]
         if mine and not over and getattr(self.app, "value", None) is not None:
             ev = g.current_eval()
             if ev:
