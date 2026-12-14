@@ -22,7 +22,7 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from .game import ROOT, Game, gravy_py, load_policy
+from .game import MAX_DECISIONS, ROOT, Game, gravy_py, load_policy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME_TTL = 12 * 3600
@@ -64,6 +64,9 @@ class App:
             self.pol[True] = lambda o, m, _p=self.pol[False]: _p(o, m, True)
         self.ai_lock = threading.Lock()
         self.picker = None   # 先読みする AI（--lookahead）。「最大確率」を選んだ対局では使わない
+        if ckpt and lookahead and getattr(self.pol[False], "value", None) is None:
+            raise SystemExit("--lookahead には価値ネット（cobs の次元がエンジンと同じチェックポイント）が要る")
+        self.lookahead_label = ""
         if ckpt and lookahead:
             from lookahead.picker import EnvPicker
             from train.evaluate import load_agent
@@ -78,8 +81,9 @@ class App:
                     continue
                 pool = [txt]
                 break
-            self.picker = EnvPicker(load_agent(ckpt, "cpu"), pool)
-            self.ckpt_label += " + 先読み"
+            # 打ち切りは本物の対局と同じ（作業用の局が判断の数の既定の上限で先に引き分けにならないように）
+            self.picker = EnvPicker(load_agent(ckpt, "cpu"), pool, cap=dict(max_decisions=MAX_DECISIONS))
+            self.lookahead_label = " + 先読み"
         self.probs = None   # 「AI の手」（人の局面で AI ならどう打つか）。AI の手と同じロックで方策を呼ぶ
         _pr = getattr(self.pol.get(False), "probs", None)
         if _pr is not None:
@@ -128,7 +132,9 @@ class App:
         first = body.get("first", "random")
         human_first = random.random() < 0.5 if first == "random" else first == "human"
         greedy = bool(body.get("greedy"))
-        meta = {"human_deck": h["id"], "ai_deck": a["id"], "first_choice": first, "greedy": greedy, "ckpt": self.ckpt_label}
+        la = self.picker is not None and not greedy
+        meta = {"human_deck": h["id"], "ai_deck": a["id"], "first_choice": first, "greedy": greedy,
+                "ckpt": self.ckpt_label + (self.lookahead_label if la else ""), "lookahead": la}
         try:
             g = Game(h["path"], a["path"], human_first, agent=self.agent(greedy), seed=secrets.randbelow(1 << 30), meta=meta)
         except Exception as e:   # noqa: BLE001  画面にエラーを返す（接続を黙って切らない）
@@ -308,7 +314,7 @@ def make_handler(app: App):
                     return self._send(200, f.read(), "text/html; charset=utf-8", sc + sc2)
             if u.path == "/api/decks":
                 return self._send(200, {"decks": [{k: d[k] for k in ("id", "name", "desc", "group")} for d in app.decks],
-                                        "ckpt": app.ckpt_label, "hint": app.probs is not None, "eval": app.value is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
+                                        "ckpt": app.ckpt_label + app.lookahead_label, "hint": app.probs is not None, "eval": app.value is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
             if u.path == "/api/state":
                 g = app.games.get(gid)
                 return self._send(200, {"game": app.view(gid, g) if g else None}, set_cookie=sc + sc2)
@@ -445,7 +451,7 @@ def main(argv=None):
     dirs = [os.path.join(HERE, "decks")] + a.decks_extra + [os.path.join(ROOT, "data", "decks", "mirror_1207")]
     app = App(a.ckpt, dirs, a.results, os.environ.get("PLAY_KEY") or None, a.ckpt_label, a.fe_dist,
               lookahead=a.lookahead)
-    print(f"デッキ {len(app.decks)} 個、AI {app.ckpt_label}、http://{a.host}:{a.port}/", flush=True)
+    print(f"デッキ {len(app.decks)} 個、AI {app.ckpt_label}{app.lookahead_label}、http://{a.host}:{a.port}/", flush=True)
     ThreadingHTTPServer((a.host, a.port), make_handler(app)).serve_forever()
 
 

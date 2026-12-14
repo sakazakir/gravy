@@ -128,3 +128,23 @@ def test_play_game_uses_env_picker():
     deck = os.path.join(d, sorted(x for x in os.listdir(d) if x.endswith(".json"))[0])
     g = Game(deck, deck, human_first=False, agent=agent, seed=1)
     assert calls and (g.over is not None or int(g.env.seat[0]) != AI)
+
+
+def test_play_app_wiring(tmp_path):
+    from play.game import MAX_DECISIONS
+    from play.server import App
+
+    E = g.GravyVecEnv
+    net = build_net(E.OBS_DIM, E.COBS_DIM, E.N_ACTIONS, width=32, depth=1)
+    ck = tmp_path / "tiny.pt"
+    torch.save({"net_config": net.config, "model": net.state_dict(), "args": {}}, ck)
+    app = App(str(ck), [os.path.join(ROOT, "play", "decks")], str(tmp_path / "r.jsonl"), None, "tiny", None, lookahead=True)
+    assert app.picker is not None and app.lookahead_label
+    assert app.picker.searcher.cap_kw["max_decisions"] == MAX_DECISIONS   # 本物の対局と同じ打ち切り
+    assert getattr(app.agent(False), "uses_env", False)        # 確率どおりの対局は先読み
+    assert not getattr(app.agent(True), "uses_env", False)     # 最大確率の対局は先読みなし
+    d = app.decks[0]["id"]
+    assert app.new_game("g", {"human_deck": d, "ai_deck": d, "first": "ai", "greedy": True}) is None
+    assert app.games["g"].meta["lookahead"] is False and "先読み" not in app.games["g"].meta["ckpt"]
+    assert app.new_game("h", {"human_deck": d, "ai_deck": d, "first": "ai"}) is None
+    assert app.games["h"].meta["lookahead"] is True

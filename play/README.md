@@ -12,7 +12,7 @@ python3 -m scripts.hf_space.deploy --user sakazaki-r --ckpt <.pt> --label "<名�
 ```
 
 - 判断点はエンジンと同じ（= Talishar と 1:1）。合法手が 1 つの判断点は VecEnv が自動で進める。画面は合法手をボタンで並べる。
-- **AI に渡すのはエンジンの観測とマスクだけ**（`play/game.py` の `Game._ai_pick`）。`--lookahead`（Space では deploy の `--lookahead`）なら迷った局面で今のターンの終わりまで先読みする（`lookahead/picker.py`、隠れ札は引き直す）。既定は確率どおりに選ぶ
+- **AI に渡すのはエンジンの観測とマスクだけ**（`play/game.py` の `Game._ai_pick`）。`--lookahead`（Space では deploy の `--lookahead`）なら迷った局面で今のターンの終わりまで先読みする（`lookahead/picker.py`）。先読みは本当の局面を受け取るが、人の手札・デッキの順・裏向きの札は `determinize` で引き直した世界でしか打たない（引き直しの元は人が選んだ公開のリストの残り）。既定は確率どおりに選ぶ
   （学習・強さの測定と同じ）。新しい対局ごとに「最大確率」も選べる。
 - 打ち切りなし（Talishar と同じ。学習の 30 ラウンドの上限は使わない）。
 - 人に見せるのは公開情報と自分の札だけ。相手の手札・山札は枚数だけ、裏向きのアーセナルは「裏向き 1 枚」。AI の手の記録も、
