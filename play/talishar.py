@@ -373,7 +373,7 @@ class Bridge:
         if mine and not over and self.app.probs is not None:
             if hint:
                 top = hint[0]
-                help_text = help_text + ("　｜　AI: 青く光る札" if self._hint_on_board else f"　｜　AI: ★ {top['label']}")
+                help_text = help_text + ("　｜　AI: 青く光る札・札の数字 = 選ぶ確率" if self._hint_on_board else f"　｜　AI: ★ {top['label']}")
             elif not auto:
                 btns = btns + [_button("AI の手", HINT_MODE)]
             btns = btns + [_button("毎回を止める" if auto else "AI の手を毎回", AUTO_HINT_MODE)]
@@ -421,7 +421,7 @@ class Bridge:
         if self._hint_top in acts:
             o["borderColor"] = "1"
         if max(ps) >= 0.05:   # ほとんど選ばない手（5% 未満）には出さない（0% の札が並ぶと見づらい）
-            o["label"] = f"AI {max(ps) * 100:.0f}%"
+            o["label"] = f"{max(ps) * 100:.0f}%"   # スマホの幅でも切れないよう数字だけ（「AI 62%」は「AI…」に切れた）
 
     def _star(self, cap: str, acts: list[int]) -> str:
         ps = [self._hint_p[a] for a in acts if a in self._hint_p]

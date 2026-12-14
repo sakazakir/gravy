@@ -378,7 +378,7 @@ def test_ai_hint(tmp_path):
     cards += (pop.get("popup") or {}).get("cards", []) if pop.get("active") else []
     blue = [c for c in cards if c.get("borderColor") == "1"]
     if "青く光る札" in st["playerPrompt"]["helpText"]:
-        assert len(blue) >= 1 and all(c.get("label", "").startswith("AI ") for c in blue)
+        assert len(blue) >= 1 and all(c.get("label", "").endswith("%") for c in blue)
         assert any(top in b.tokens.get(c["actionDataOverride"], []) for c in blue)   # 青い札は一番の手
     else:
         assert not blue and "AI: ★" in st["playerPrompt"]["helpText"]
