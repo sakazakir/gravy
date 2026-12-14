@@ -1,12 +1,13 @@
 """Hugging Face Spaces に Gravy の対戦サーバー（play/）を立てる・入れ替える。
 
     pip install 'huggingface_hub>=0.25'
-    HF_TOKEN=... RUNPOD_GITHUB_TOKEN=... PLAY_KEY=... \\
+    HF_TOKEN=... PLAY_KEY=... \\
       python3 -m scripts.hf_space.deploy --user sakazaki-r --ckpt /path/ckpt_037000.pt --label "lrlow1 it37000" [--space gravy-play]
 
 - 重みは非公開のモデルのリポジトリ <user>/iar-ckpt の <space>/ に上げる。Space は公開の Docker Space（中身は Dockerfile と
-  README.md だけ。非公開のコードと重みは起動のたびに実行時の secret で取り、エンジンをその場でビルドする）。
-- secret: GITHUB_TOKEN（非公開の GitHub を読むだけのトークン）、HF_TOKEN（iar-ckpt を読む）、PLAY_KEY（遊ぶ人の鍵、16 文字以上）。
+  README.md だけ）。コードは `git archive <commit>` を同じ非公開のモデルのリポジトリの <space>/src_<sha>.tar.gz に上げ、
+  Space は起動のたびに実行時の secret HF_TOKEN でコードと重みを取り、エンジンをその場でビルドする。
+- secret: HF_TOKEN（iar-ckpt を読む。HF_SPACE_TOKEN があればそれ）、PLAY_KEY（遊ぶ人の鍵、16 文字以上）。
   PLAY_KEY を渡さなければ、初回だけ作って 1 回表示する（HF の secret は後から読めない）。トークンの値は表示しない。
 - もう一度打つと作り直す（進行中の対局と戦績は消える）。
 """
@@ -22,19 +23,19 @@ import subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def space_files(commit: str, ckpt_repo: str, ckpt_file: str, label: str, title: str) -> dict[str, str]:
+def space_files(commit: str, src_file: str, ckpt_repo: str, ckpt_file: str, label: str, title: str) -> dict[str, str]:
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError(f"コミットは 40 桁の sha: {commit!r}")
     if not re.fullmatch(r"[A-Za-z0-9 ._()+/-]{0,60}", label):
         raise ValueError(f"ラベルに使えない文字: {label!r}")
-    for v in (ckpt_repo, ckpt_file):
+    for v in (src_file, ckpt_repo, ckpt_file):
         if not re.fullmatch(r"[A-Za-z0-9._/-]+", v):
             raise ValueError(f"使えない文字: {v!r}")
     with open(os.path.join(HERE, "Dockerfile")) as f:
         docker = f.read()
-    for k, v in {"__COMMIT__": commit, "__CKPT_REPO__": ckpt_repo, "__CKPT_FILE__": ckpt_file, "__CKPT_LABEL__": label}.items():
+    for k, v in {"__COMMIT__": commit, "__SRC_FILE__": src_file, "__CKPT_REPO__": ckpt_repo, "__CKPT_FILE__": ckpt_file, "__CKPT_LABEL__": label}.items():
         docker = docker.replace(k, v)
-    assert "__COMMIT__" not in docker and "__CKPT" not in docker
+    assert "__COMMIT__" not in docker and "__CKPT" not in docker and "__SRC" not in docker
     readme = (f"---\ntitle: {json.dumps(title)}\nemoji: 🏴‍☠️\ncolorFrom: yellow\ncolorTo: gray\nsdk: docker\napp_port: 7860\nstartup_duration_timeout: 1h\n"
               f"pinned: false\n---\n\n{title} の AI と対戦するサーバー。\n")
     return {"Dockerfile": docker, "README.md": readme}
@@ -55,15 +56,16 @@ def main(argv=None):
         raise SystemExit(f"重みが見つからない: {a.ckpt}")
     ckpt_repo = f"{a.user}/iar-ckpt"
     ckpt_file = f"{a.space}/{os.path.basename(a.ckpt)}"
-    files = space_files(commit, ckpt_repo, ckpt_file, a.label or os.path.basename(a.ckpt), a.title)
+    src_file = f"{a.space}/src_{commit[:12]}.tar.gz"
+    files = space_files(commit, src_file, ckpt_repo, ckpt_file, a.label or os.path.basename(a.ckpt), a.title)
     if a.dry_run:
         for n, b in files.items():
             print(f"==== {n}\n{b}")
         return
     from huggingface_hub import CommitOperationAdd, HfApi
-    hf, gh = os.environ.get("HF_TOKEN"), os.environ.get("RUNPOD_GITHUB_TOKEN")
-    if not hf or not gh:
-        raise SystemExit("環境変数 HF_TOKEN と RUNPOD_GITHUB_TOKEN が要る")
+    hf = os.environ.get("HF_TOKEN")
+    if not hf:
+        raise SystemExit("環境変数 HF_TOKEN が要る")
     api = HfApi(token=hf)
     space = f"{a.user}/{a.space}"
     exists = api.repo_exists(space, repo_type="space")
@@ -75,10 +77,17 @@ def main(argv=None):
     api.create_repo(ckpt_repo, repo_type="model", private=True, exist_ok=True)
     api.upload_file(path_or_fileobj=a.ckpt, path_in_repo=ckpt_file, repo_id=ckpt_repo, repo_type="model")
     print(f"重みを上げた: {ckpt_repo}/{ckpt_file}")
+    src = subprocess.check_output(["git", "archive", "--format=tar.gz", commit])   # 非公開のコード（.git なし）
+    api.upload_file(path_or_fileobj=src, path_in_repo=src_file, repo_id=ckpt_repo, repo_type="model")
+    print(f"コードを上げた: {ckpt_repo}/{src_file}（{len(src) // 1024} KB）")
     api.create_repo(space, repo_type="space", space_sdk="docker", private=False, exist_ok=True)
-    for k, v in {"GITHUB_TOKEN": gh, "HF_TOKEN": os.environ.get("HF_SPACE_TOKEN") or hf, "PLAY_KEY": key}.items():
+    for k, v in {"HF_TOKEN": os.environ.get("HF_SPACE_TOKEN") or hf, "PLAY_KEY": key}.items():
         if v:
             api.add_space_secret(space, k, v)
+    try:   # 前の版で入れた GitHub のトークンは要らない
+        api.delete_space_secret(space, "GITHUB_TOKEN")
+    except Exception:   # noqa: BLE001  無ければそのまま
+        pass
     before = api.space_info(space).sha if exists else None
     ops = [CommitOperationAdd(path_in_repo=n, path_or_fileobj=b.encode()) for n, b in files.items()]
     info = api.create_commit(space, repo_type="space", operations=ops, commit_message=f"play {commit[:7]}")
