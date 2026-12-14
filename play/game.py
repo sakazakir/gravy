@@ -210,6 +210,8 @@ class Game:
         if self.agent is None:
             idx = np.flatnonzero(mask[0])
             return int(self.rng.choice(idx))
+        if getattr(self.agent, "uses_env", False):   # 先読みする AI（lookahead/picker.py）: 局面そのものを渡す（env は変えない）
+            return int(self.agent.pick_env(self.env))
         return int(self.agent(self.env.obs.copy(), mask.copy()))
 
     def _run_ai(self, limit: int = 5000):

@@ -94,7 +94,8 @@ class TurnSearcher:
         if n not in self._envs:
             from train.envs import cap_env_kwargs
 
-            e = self.Cls(n, self.threads, 0, **cap_env_kwargs(self.cap_kw))
+            kw = {k: v for k, v in cap_env_kwargs(self.cap_kw).items() if v is not None}
+            e = self.Cls(n, self.threads, 0, **kw)
             e.set_deck_pool(-1, self.pool)  # 試し打ちの中で終局して reset されたときのため（その後の手は数えない）
             e.reset()
             self._envs[n] = e

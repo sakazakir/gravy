@@ -94,3 +94,37 @@ def test_compare_counts_both_seats():
     assert len(rows["result"]) == 4
     assert sorted(rows["a_seat"].tolist()) == [0, 0, 1, 1]
     assert rows["search"]["search"]["searches"] > 0
+
+
+def test_env_picker_for_play_screen():
+    from lookahead.picker import EnvPicker
+
+    env, pool, _ = _env_at_midgame(steps=40)
+    pk = EnvPicker(_agent(), pool, SearchConfig(k=3, n=2, p_min=0.0), cap=None)   # 対戦画面と同じく打ち切りなし
+    for _ in range(20):
+        before = env.get_state()
+        a = pk(env)
+        assert env.get_state() == before and env.mask[0, a] == 1
+        env.step(np.array([a], np.int64))
+        if env.done[0]:
+            break
+    assert pk.searcher.stats.searches > 0
+
+
+def test_play_game_uses_env_picker():
+    from play.game import AI, Game
+
+    calls = []
+
+    def agent(o, m):
+        raise AssertionError("先読みの AI は局面で呼ぶ")
+
+    def pick_env(env):
+        calls.append(1)
+        return int(np.flatnonzero(env.mask[0])[0])
+    agent.uses_env = True
+    agent.pick_env = pick_env
+    d = os.path.join(ROOT, "play", "decks")
+    deck = os.path.join(d, sorted(x for x in os.listdir(d) if x.endswith(".json"))[0])
+    g = Game(deck, deck, human_first=False, agent=agent, seed=1)
+    assert calls and (g.over is not None or int(g.env.seat[0]) != AI)

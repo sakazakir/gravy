@@ -12,7 +12,7 @@ ENV HOME=/home/user PATH=/home/user/.cargo/bin:/home/user/.local/bin:$PATH PYTHO
 WORKDIR /home/user
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 RUN pip install --no-cache-dir --user 'numpy>=2.0' torch --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
-ENV COMMIT=__COMMIT__ SRC_FILE=__SRC_FILE__ FE_FILE=__FE_FILE__ CKPT_REPO=__CKPT_REPO__ CKPT_FILE=__CKPT_FILE__ CKPT_LABEL="__CKPT_LABEL__"
+ENV COMMIT=__COMMIT__ SRC_FILE=__SRC_FILE__ FE_FILE=__FE_FILE__ CKPT_REPO=__CKPT_REPO__ CKPT_FILE=__CKPT_FILE__ CKPT_LABEL="__CKPT_LABEL__" GRAVY_LOOKAHEAD=__LOOKAHEAD__
 EXPOSE 7860
 # 起動: コードを取り、エンジンを作り、重みを取ってから、トークンを外して対戦サーバーを動かす。
 # PLAY_KEY（遊ぶ人の鍵）も実行時の secret
