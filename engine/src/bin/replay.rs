@@ -104,7 +104,9 @@ fn rig_from(g: &Game, log: &Value, next: &Value) -> gravy_engine::game::Rig {
         let new_ban: Vec<(u8, bool)> = if ban_next.len() > ban_now { ban_next[ban_now..].to_vec() } else { vec![] };
         // 捨てるカードの候補
         let push_hand = |c: u8, r: &mut gravy_engine::game::Rig| {
-            if pl.hand.find(c).is_some() && (r.n_hand as usize) < r.hand.len() {
+            // v2 K2: 「1 枚引いてから無作為に捨てる」（Deadwood Rumbler）は引いたカード（今のデッキの一番上）も候補
+            let drawn = !pl.deck.is_empty() && pl.deck.c[0] == c;
+            if (pl.hand.find(c).is_some() || drawn) && (r.n_hand as usize) < r.hand.len() {
                 r.hand[r.n_hand as usize] = c;
                 r.n_hand += 1;
             }

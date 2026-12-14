@@ -525,6 +525,7 @@ impl Game {
         }
         // v1.1 K2: 「墓地に置かれたとき」の誘発（Fiddler's Green・Sea Legs。CardSetters.php:851-859）
         crate::cards::v11_k2::grave_trigger(self, card, player, from);
+        crate::cards::levia_k2::grave_trigger(self, card, player, from, from_deck_by_effect); // v2 K2: Beast Within
         self.p[pl].grave.push(card);
     }
 

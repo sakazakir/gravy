@@ -1370,6 +1370,10 @@ impl Game {
                 for i in 0..self.p[pl].n_allies as usize {
                     let c = self.p[pl].allies[i].card;
                     self.p[pl].allies[i].life = ci(c).ally_health;
+                    // v2 K2: UpdateAllyHealth は status も 2 に戻す（AllyAbilities.php:542-543。タップしない Blasmophet の「使用済み」）
+                    if self.p[pl].allies[i].status != 0 {
+                        self.p[pl].allies[i].status = 2;
+                    }
                 }
             }
             if !self.p[m].hand.is_empty() && self.p[m].arsenal == 0 {

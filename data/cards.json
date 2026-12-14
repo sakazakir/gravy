@@ -1584,7 +1584,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "blood_harvest",
@@ -1791,7 +1791,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "beast_within_yellow",
@@ -1814,7 +1814,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "pull_from_beyond_blue",
@@ -2343,7 +2343,7 @@
         "ally_health": 6,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "circlet_of_eternal_end",

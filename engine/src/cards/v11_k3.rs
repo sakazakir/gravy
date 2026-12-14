@@ -34,7 +34,7 @@ pub fn is_mine(c: u8) -> bool {
 /// IsPlayRestricted の同じ case（CardDictionary.php:3186-3197）、能力の種類 AA（SEAShared.php:24,26,27、AGBShared.php:8）。
 #[inline]
 pub fn attack_only(c: u8) -> bool {
-    matches!(c, OYSTEN_HEART_OF_GOLD_YELLOW | WAILER_HUMPERDINCK_YELLOW | SWABBIE_YELLOW | LIMPIT_HOP_A_LONG_YELLOW)
+    matches!(c, OYSTEN_HEART_OF_GOLD_YELLOW | WAILER_HUMPERDINCK_YELLOW | SWABBIE_YELLOW | LIMPIT_HOP_A_LONG_YELLOW) || super::levia_k2::ally_attack_only(c) // v2 K2: Blasmophet（トークン）
 }
 
 /// Instant と Attack を選ぶ Ally（Sawbones と同じ組。GetAbilityTypes "I,AA" CardDictionary.php:1259,1262、
