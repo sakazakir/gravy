@@ -233,33 +233,77 @@ def test_resume_keeps_lr_unless_given(tmp_path):
 
 
 def test_lr_decay_schedule_and_resume(tmp_path):
-    """--lr-end と --lr-decay-iters: 等比で下げて、その後は --lr-end。途中で止めて --resume だけで続けても同じ列・同じ重み。"""
-    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    """--lr-end と --lr-decay-iters: 等比で下げて、その後は --lr-end。途中で止めて続けても同じ列・同じ重み
+    （--resume だけでも、同じ引数を付けて起動し直しても）。"""
+    a, b, c = str(tmp_path / "a"), str(tmp_path / "b"), str(tmp_path / "c")
     sched = ["--lr", "1e-3", "--lr-end", "1e-4", "--lr-decay-iters", "4", "--eval-every", "0"]
     run.main(SMALL + ["--out", a, "--iters", "6", "--ckpt-every", "6"] + sched)
     want = [1e-3 * (0.1 ** (min(i, 4) / 4)) for i in range(1, 7)]
     got = [r["lr"] for r in _log(a)]
     assert got == pytest.approx(want, rel=1e-12) and got[3] == pytest.approx(1e-4) and got[5] == pytest.approx(1e-4)
-    run.main(SMALL + ["--out", b, "--iters", "3", "--ckpt-every", "3"] + sched)
-    run.main(["--out", b, "--iters", "6", "--ckpt-every", "6", "--resume", "--quiet"])
-    assert [r["lr"] for r in _log(b)] == got
     ma, _ = params(os.path.join(a, "ckpt_000006.pt"))
-    mb, _ = params(os.path.join(b, "ckpt_000006.pt"))
-    for k in ma:
-        assert torch.equal(ma[k], mb[k]), k
-    args, lrs = _lr(os.path.join(b, "ckpt_000006.pt"))
-    assert args["lr_decay_from"] == 0 and lrs == pytest.approx([1e-4])
+    # b: --resume だけで続ける。c: 同じ引数を付けたまま起動し直す（台本を同じコマンドで再起動する形）。どちらも下げ方は続き
+    for d, extra in ((b, []), (c, sched)):
+        run.main(SMALL + ["--out", d, "--iters", "3", "--ckpt-every", "3"] + sched)
+        run.main(["--out", d, "--iters", "6", "--ckpt-every", "6", "--resume", "--quiet"] + extra)
+        assert [r["lr"] for r in _log(d)] == got, d
+        md, _ = params(os.path.join(d, "ckpt_000006.pt"))
+        for k in ma:
+            assert torch.equal(ma[k], md[k]), (d, k)
+        args, lrs = _lr(os.path.join(d, "ckpt_000006.pt"))
+        assert args["lr"] == 1e-3 and args["lr_decay_from"] == 0 and lrs == pytest.approx([1e-4])
 
 
 def test_lr_decay_given_on_resume_starts_there(tmp_path):
-    """再開のときに下げ方を指定すると、その時点から下げ始める。--lr が無ければチェックポイントの時点の値から。"""
-    a = str(tmp_path / "a")
-    run.main(SMALL + ["--out", a, "--iters", "2", "--ckpt-every", "2", "--lr", "1e-3", "--eval-every", "0"])
-    run.main(["--out", a, "--iters", "6", "--ckpt-every", "6", "--resume", "--lr-end", "1e-5", "--lr-decay-iters", "2", "--quiet"])
+    """再開のときに下げ方を指定すると、その時点から下げ始める。--lr が無ければチェックポイントの時点の値から。
+    そこからさらに止めて続けても（下げ始めが 0 でないチェックポイント）同じ列・同じ重み。"""
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    base = ["--iters", "2", "--ckpt-every", "2", "--lr", "1e-3", "--eval-every", "0"]
+    dec = ["--lr-end", "1e-5", "--lr-decay-iters", "4"]
+    run.main(SMALL + ["--out", a] + base)
+    run.main(["--out", a, "--iters", "7", "--ckpt-every", "7", "--resume", "--quiet"] + dec)
     got = [r["lr"] for r in _log(a)]
-    assert got == pytest.approx([1e-3, 1e-3, 1e-4, 1e-5, 1e-5, 1e-5], rel=1e-9)
-    args, _ = _lr(os.path.join(a, "ckpt_000006.pt"))
-    assert args["lr"] == 1e-3 and args["lr_end"] == 1e-5 and args["lr_decay_iters"] == 2 and args["lr_decay_from"] == 2
-    # 組で指定しないとエラー
+    want = [1e-3, 1e-3] + [1e-3 * (1e-2 ** (min(k, 4) / 4)) for k in range(1, 6)]
+    assert got == pytest.approx(want, rel=1e-9) and got[5] == pytest.approx(1e-5)
+    args, _ = _lr(os.path.join(a, "ckpt_000007.pt"))
+    assert args["lr"] == 1e-3 and args["lr_end"] == 1e-5 and args["lr_decay_iters"] == 4 and args["lr_decay_from"] == 2
+    # 下げている途中（反復 4）で止めて、引数なしと同じ引数つきで続ける
+    run.main(SMALL + ["--out", b] + base)
+    run.main(["--out", b, "--iters", "4", "--ckpt-every", "4", "--resume", "--quiet"] + dec)
+    run.main(["--out", b, "--iters", "5", "--ckpt-every", "5", "--resume", "--quiet"])
+    run.main(["--out", b, "--iters", "7", "--ckpt-every", "7", "--resume", "--quiet"] + dec)
+    assert [r["lr"] for r in _log(b)] == got
+    ma, _ = params(os.path.join(a, "ckpt_000007.pt"))
+    mb, _ = params(os.path.join(b, "ckpt_000007.pt"))
+    for k in ma:
+        assert torch.equal(ma[k], mb[k]), k
+    assert _lr(os.path.join(b, "ckpt_000007.pt"))[0]["lr_decay_from"] == 2
+
+
+def test_lr_change_while_decaying(tmp_path):
+    """下げている途中のチェックポイントからの再開で指定を変える: --lr だけ → その値からもう一度 N 反復かけて下げる。
+    --lr-decay-iters 0 → その時点の値で固定。間違った組み合わせは黙って回さずにエラー。"""
+    a, b, c = str(tmp_path / "a"), str(tmp_path / "b"), str(tmp_path / "c")
+    sched = ["--lr", "1e-3", "--lr-end", "1e-5", "--lr-decay-iters", "4", "--eval-every", "0"]
+    for d in (a, b, c):
+        run.main(SMALL + ["--out", d, "--iters", "2", "--ckpt-every", "2"] + sched)
+    run.main(["--out", a, "--iters", "5", "--ckpt-every", "5", "--resume", "--lr", "1e-4", "--quiet"])
+    assert [r["lr"] for r in _log(a)][2:] == pytest.approx([1e-4 * (0.1 ** (k / 4)) for k in (1, 2, 3)], rel=1e-9)
+    args, _ = _lr(os.path.join(a, "ckpt_000005.pt"))
+    assert args["lr"] == 1e-4 and args["lr_end"] == 1e-5 and args["lr_decay_iters"] == 4 and args["lr_decay_from"] == 2
+    cur = _log(b)[1]["lr"]  # 反復 2 で使っていた値（1e-3 → 1e-5 の半分 = 1e-4）
+    assert cur == pytest.approx(1e-4)
+    run.main(["--out", b, "--iters", "4", "--ckpt-every", "4", "--resume", "--lr-decay-iters", "0", "--quiet"])
+    assert [r["lr"] for r in _log(b)][2:] == pytest.approx([cur, cur], rel=1e-12)
+    args, lrs = _lr(os.path.join(b, "ckpt_000004.pt"))
+    assert args["lr"] == pytest.approx(cur) and args["lr_end"] is None and args["lr_decay_iters"] is None and lrs == pytest.approx([cur])
+    # 上げていく指定（下げ終わりの値が開始の値より大きい）はエラー: 明示の --lr-end でも、引き継いだ --lr-end でも
+    with pytest.raises(ValueError):
+        run.main(["--out", c, "--iters", "4", "--resume", "--lr-end", "1e-2", "--quiet"])
+    with pytest.raises(ValueError):
+        run.main(["--out", c, "--iters", "4", "--resume", "--lr", "1e-6", "--quiet"])
+    # 組で指定しないとエラー（新しい学習でも、固定の学習率のチェックポイントからの再開でも）
     with pytest.raises(ValueError):
         run.main(SMALL + ["--out", str(tmp_path / "x"), "--iters", "1", "--lr-end", "1e-5"])
+    with pytest.raises(ValueError):
+        run.main(SMALL + ["--out", str(tmp_path / "y"), "--iters", "1", "--lr-decay-iters", "3"])
