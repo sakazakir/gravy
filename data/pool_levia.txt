@@ -47,6 +47,8 @@ quickdodge_flexors
 exorcism_red
 base_of_the_mountain
 violent_gusto_red
-# K1（2026-12-14）: K1 のカードが作るトークン。Beckoning Hunger・Rumbling Hunger が作る Ally と、Cleave the Heavens が作るオーラ
+# トークン（2026-12-14）: Blasmophet, the Insatiable Hunger（Ally。Goremass Summoning・Rumbling Hunger・Beckoning Hunger が作る）と
+# Gate to i'Arathael（オーラ。Cleave the Heavens・Rites of Nightfall・Pull from Beyond が作る）、Vigor（オーラ。Violent Gusto）
 blasmophet_the_insatiable_hunger
 gate_to_iarathael
+vigor

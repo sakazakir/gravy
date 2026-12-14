@@ -889,6 +889,7 @@ impl Game {
             // EquipPayAdditionalCosts / AllyPayAdditionalCosts
             cards::pay_zone_costs(self, card, from, idx);
             let can_instant = cards::can_play_as_instant_paid(self, card, from, idx);
+            cards::levia_k3::assign_effects(self, card, from); // v2 K3: AssignEffectToCard（Battle Clearing Bellow）
             self.p[pl].cards_played += 1;
             if from == F_GY && ci(card).watery_grave {
                 self.p[pl].wg_played += 1;
@@ -949,8 +950,8 @@ impl Game {
             if !resolving_now {
                 // 攻撃の待ち行列（AttackQueue）: このプールでは起きない想定（TODO）
             }
-            if !is_block && info.ty != TY_DR {
-                // ApplyAttackTargets
+            if !is_block && info.ty != TY_DR && !cards::levia_k3::equip_is_instant(card) {
+                // ApplyAttackTargets（防御として乗る Quickdodge Flexors は対象を書かない: NetworkingLibraries.php:4813）
                 self.attack_target_ally = l.target;
                 // CCS_AttackTarget の文字列（THEIRALLY-<添字×15>）はこの時点の添字のまま残る（照合用）
                 let d = 1 - self.main as usize;
@@ -1296,6 +1297,8 @@ impl Game {
         self.cc_hit_n = 0;
         self.cc_leyline = 0;
         self.cc_fearless = 0;
+        self.cc_k3 = 0; // v2 K3
+        self.cc_k3_name = 0;
         if chain_closed {
             self.reset_combat_chain_state();
             self.phase = PH_M;
@@ -1506,6 +1509,7 @@ impl Game {
         self.current = self.main;
         cards::levia::start_turn(self); // v2: StartTurnAbilities の装備（Carrion Husk）
         cards::levia_k2::start_turn(self); // v2 K2: AllyStartTurnAbilities（Hunger の効果）
+        cards::levia_k3::start_turn(self); // v2 K3: AuraStartTurnAbilities（Vigor）
         self.add_layer(Layer { kind: LK_STARTTURN, player: self.main, ..Default::default() });
         self.layer_prio = [true, true];
         self.process_dq();

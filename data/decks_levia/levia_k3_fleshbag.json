@@ -1,0 +1,37 @@
+{
+  "name": "levia_k3_fleshbag（K3 の照合用。Scowling Flesh Bag・Hooves・Battle Clearing Bellow。人間のリストではない）",
+  "hero": "levia_shadowborn_abomination",
+  "weapons": [
+    "hexagore_the_death_hydra"
+  ],
+  "equip": [
+    "scowling_flesh_bag",
+    "savage_sash",
+    "gauntlets_of_tyrannical_rex",
+    "hooves_of_the_shadowbeast"
+  ],
+  "inventory": [],
+  "deck": {
+    "dread_screamer_red": 3,
+    "dread_screamer_blue": 3,
+    "boneyard_marauder_red": 3,
+    "endless_maw_red": 3,
+    "graveling_growl_red": 3,
+    "graveling_growl_yellow": 3,
+    "diabolic_offering_blue": 3,
+    "wrecker_romp_blue": 3,
+    "bloodrush_bellow_yellow": 3,
+    "rockyard_rodeo_blue": 3,
+    "engulfing_shadows_yellow": 3,
+    "sea_legs_yellow": 3,
+    "fearless_confrontation_blue": 3,
+    "last_ditch_effort_blue": 3,
+    "sink_below_red": 3,
+    "back_alley_breakline_red": 3,
+    "back_alley_breakline_yellow": 3,
+    "back_alley_breakline_blue": 3,
+    "battle_clearing_bellow_blue": 3,
+    "prismatic_leyline_yellow": 3,
+    "vigorous_smashup_yellow": 3
+  }
+}

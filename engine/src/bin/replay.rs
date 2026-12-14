@@ -124,8 +124,10 @@ fn rig_from(g: &Game, log: &Value, next: &Value) -> gravy_engine::game::Rig {
                 push_hand(c, &mut r);
             }
         }
-        for &(c, down) in &new_ban {
-            if !down {
+        for (j, &(c, down)) in new_ban.iter().enumerate() {
+            // 裏向きでも威圧（":int"。Intimidate は手札から無作為に追放する: GameLogic.php:3269-3282）は候補にする（v2 K3）
+            let int = ids_of(&next[*p]["banish"]).get(ban_now + j).map_or(false, |s| s.ends_with(":int"));
+            if !down || int {
                 push_hand(c, &mut r);
             }
         }

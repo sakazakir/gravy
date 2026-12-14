@@ -57,6 +57,9 @@ impl Game {
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ => opts
                 .iter()
                 .map(|o| {
+                    if o.zone == crate::cards::levia_k3::Z_K3 {
+                        return crate::cards::levia_k3::mz_string(self, *o); // v2 K3
+                    }
                     // MZ の添字は配列の要素数をかけた位置（DiscardPieces 3、ItemPieces 14、AllyPieces 15）
                     let k = match o.zone {
                         Z_MYGRAVE | Z_THEIRGRAVE => 3,
@@ -84,7 +87,7 @@ impl Game {
         let lname: Vec<&str> = layers.iter().map(layer_name).collect();
         // v2: Blood Debt の誘発の層のカードは "BLOODDEBT"（CurrentEffectAbilities.php:2365）
         let lcards: Vec<&str> =
-            layers.iter().take(n.saturating_sub(1)).map(|l| if l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT { "BLOODDEBT" } else { id(l.card) }).collect();
+            layers.iter().take(n.saturating_sub(1)).map(|l| if l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT { "BLOODDEBT" } else if crate::cards::levia_k3::is_cardless_trigger(l) { "INTIMIDATE" } else { id(l.card) }).collect();
         let lplayers: Vec<u8> = layers.iter().take(n.saturating_sub(1)).map(|l| l.player + 1).collect();
         let chain: Vec<&str> = self.chain[..self.n_chain as usize].iter().map(|c| id(c.card)).collect();
         // runner.php の Stride(array_slice($combatChain, 1)) も最後の 1 枚を含まない
@@ -353,7 +356,8 @@ pub fn normalize(&self, a: Action) -> Value {
                     c = g.opt_card(*o) & 0x7f;
                 }
             }
-            let mut v = json!({"t": "choose", "zone": zone_name(z), "card": id(c)});
+            let zn = if z == crate::cards::levia_k3::Z_K3 { crate::cards::levia_k3::zone_name(g) } else { zone_name(z) }; // v2 K3
+            let mut v = json!({"t": "choose", "zone": zn, "card": id(c)});
             if z == Z_MYALLY || z == Z_THEIRALLY {
                 // 選択肢の添字を slot に
                 for o in &g.opts[..g.n_opts as usize] {

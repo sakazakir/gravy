@@ -221,6 +221,8 @@ impl Game {
             cc_hit_n: 0,
             cc_leyline: 0,
             cc_fearless: 0,
+            cc_k3: 0,
+            cc_k3_name: 0,
             eff: [Effect::default(); MAX_EFF],
             n_eff: 0,
             eff_cc: [Effect::default(); 4],

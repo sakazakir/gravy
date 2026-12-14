@@ -176,6 +176,7 @@ impl Game {
             Z_MYARS => self.p[me].arsenal,
             crate::cards::levia_k2::Z_K2_MISC => o.idx, // v2 K2: 番号そのもの
             crate::cards::levia_k2::Z_MYBANISH => self.p[me].banish.c[i] & 0x7f, // v2 K2
+            crate::cards::levia_k3::Z_K3 => crate::cards::levia_k3::opt_card(self, o), // v2 K3
             _ => 0,
         }
     }

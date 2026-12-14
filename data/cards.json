@@ -2090,7 +2090,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "boneseer_skullcap",
@@ -2113,7 +2113,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "mark_of_the_beast_yellow",
@@ -2205,7 +2205,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "rumbling_hunger_blue",
@@ -2251,7 +2251,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "beckoning_hunger_red",
@@ -2297,7 +2297,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "consuming_lash_yellow",
@@ -2366,7 +2366,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "quickdodge_flexors",
@@ -2389,7 +2389,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "exorcism_red",
@@ -2412,7 +2412,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "base_of_the_mountain",
@@ -2435,7 +2435,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "violent_gusto_red",
@@ -2458,7 +2458,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "blasmophet_the_insatiable_hunger",
@@ -2490,6 +2490,29 @@
         "subtype": "Aura",
         "class": "NONE",
         "talent": "SHADOW",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": -1,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false,
+        "pool": "v2",
+        "implemented": true
+    },
+    {
+        "id": "vigor",
+        "name": "Vigor",
+        "type": "T",
+        "subtype": "Aura",
+        "class": "GENERIC",
+        "talent": "NONE",
         "cost": -1,
         "pitch": 0,
         "power": 0,
