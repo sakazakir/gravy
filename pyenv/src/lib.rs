@@ -354,7 +354,8 @@ mod py {
                 }
 
                 /// 局 i の隠れ札を `viewer` から見て決定化する（その場で書き換え、観測を書き直す）。局 i の相手の手札と山札が配り直される
-                /// ので、人の対局には呼ばない（打ち直しの道具用）。おもちゃはエラー。
+                /// ので、人の対局には呼ばない（打ち直しの道具用）。合法手は数え直すが、合法手が 1 つでも自動では進めない
+                /// （viewer が手番でないと、ふだんは出ない判断点のまま止まりうる。viewer = 手番の席で呼ぶのが基本）。おもちゃはエラー。
                 fn determinize(&mut self, py: Python<'_>, i: usize, viewer: u8, seed: u64) -> PyResult<()> {
                     if viewer > 1 {
                         return Err(PyValueError::new_err("viewer は 0 か 1"));

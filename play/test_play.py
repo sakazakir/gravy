@@ -427,6 +427,7 @@ def test_real_policy_hint_and_eval():
     pol = load_policy(ck)
     g = Game(D1, D2, True, agent=pol, seed=1)
     h, err = g.hint(pol.probs)
-    assert err is None and len(h) >= 1 and abs(sum(x["p"] for x in h) - 1) < 1.01
+    assert err is None and len(h) >= 1 and 0 < sum(x["p"] for x in h) <= 1 + 1e-6
+    assert pol.value is not None
     e, err = g.evaluate(pol.value)
     assert err is None and 0 <= e["lo"] <= e["p"] <= e["hi"] <= 1

@@ -438,5 +438,6 @@ def load_policy(path: str, greedy: bool = False, threads: int = 2):
         return agent.value(torch.from_numpy(obs), torch.from_numpy(cobs)).float().numpy()
 
     pick.probs = probs
-    pick.value = value
+    # cobs の次元が今のエンジンと違うチェックポイントでは評価を出さない（押したときに落ちないように）
+    pick.value = value if getattr(agent.net, "cobs_dim", None) == gravy_py.GravyVecEnv.COBS_DIM else None
     return pick
