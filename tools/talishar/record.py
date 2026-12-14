@@ -99,6 +99,8 @@ CARD_WEIGHT = {"compass_of_sunken_depths": 0.3, "gravy_bones_shipwrecked_looter"
 
 # v1.1 で足したカード・装備（data/pool_v11.txt）は重くする（96 局で各カードが 30 回以上出るように）。v1 のプールだけの局の重みは変わらない。
 V11 = set(decklib.read_pool("pool_v11.txt")) - set(decklib.read_pool("pool.txt"))
+# v2（Levia）のカードも同じ重みにする（Gravy 対 Levia の記録で、相手のカード・武器・装備の起動が多く出るように）
+V11 |= set(decklib.read_pool("pool_levia.txt")) - set(decklib.read_pool("pool.txt"))
 V11_WEIGHT = 2.0
 V11_EQUIP_BLOCK_WEIGHT = 6.0
 
@@ -148,12 +150,15 @@ def play_game(args_tuple):
     spec があれば局ごと・席ごとのデッキを seed から選ぶ（入力の選び方の乱数とは別の乱数。spec なしの局は以前と同じ）。"""
     seed, deck, out, tal, max_moves, check_p = args_tuple[:6]
     spec = args_tuple[6] if len(args_tuple) > 6 else None
+    deck2 = args_tuple[7] if len(args_tuple) > 7 else None
     rng = random.Random(seed * 7919 + 1)
     deck_info = None
     if spec:
         drng = random.Random(seed * 104729 + 17)
         d1, d2, deck_info = decklib.pick_decks(seed, drng, spec["decks"], spec.get("swap_max"), spec.get("swap_from", "all"))
         sc = scenario(d1, d2, seed)
+    elif deck2:
+        sc = scenario(deck, deck2, seed)   # v2: 席ごとのデッキ（p1 = --deck、p2 = --deck2）
     else:
         sc = scenario(deck, deck, seed)
     t = Talishar(sc, tal)
@@ -217,6 +222,7 @@ def play_game(args_tuple):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--deck", default=os.path.join(ROOT, "data/decks/gravy_best_1207.json"))
+    ap.add_argument("--deck2", default=None, help="p2 のデッキ（v2: Gravy 対 Levia。省略すると両者 --deck）")
     ap.add_argument("--decks", nargs="+", help="デッキのディレクトリか複数のファイル。局ごと・席ごとに seed で選ぶ（--deck より優先）")
     ap.add_argument("--swap", type=int, default=None, metavar="K",
                     help="入れ替えデッキ: 選んだリストから 0〜K 枚をプールの他のカードに入れ替え、装備も部位ごとに無作為に選ぶ")
@@ -242,7 +248,7 @@ def main():
                 continue
             ok.append(p_)
         spec = {"decks": ok, "swap_max": a.swap, "swap_from": a.swap_from}
-    jobs = [(s, a.deck, a.out, a.talishar, a.max_moves, a.check) + ((spec,) if spec else ()) for s in range(a.seed0, a.seed0 + a.games)]
+    jobs = [(s, a.deck, a.out, a.talishar, a.max_moves, a.check, spec, a.deck2) for s in range(a.seed0, a.seed0 + a.games)]
     if a.jobs > 1:
         with ProcessPoolExecutor(a.jobs) as ex:
             results = list(ex.map(play_game, jobs))

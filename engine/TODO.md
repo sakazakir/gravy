@@ -29,6 +29,22 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
   - 記録の入れ替えデッキ（`tools/talishar/decks.py` swap_deck）は Ally を 24 枚までに抑える。Ally 25 枚以上のデッキは設定が拒否する
     （K3 の記録の 3 局 g43234・g43240・g43304 は再生できない）。
 
+- **v2（Levia）の土台・基本のカード（2026-12-14、担当 L0）**:
+  - Blasmophet, the Levia Consumed への変身（Levia, Redeemed がインベントリにあるとき、Blood Debt で 13 を上から越えると YESNO。
+    CardLogic.php:2325-2331）は扱わない。runner はシナリオの `inventory`（make_scenario.py が Levia のデッキに `[]` を明示する）を使う。
+    インベントリが空でないシナリオは Config が拒否する。
+  - RandomBanish3GY（MONBrute.php:56-78）: 墓地の表向きが 3 枚未満で 3 枚以上あると Talishar は引き直しを続けて止まらない。エンジンは
+    表向きが無くなったら止める（記録で起きたら Talishar 側で確かめる）。
+  - 追放の「このターンにプレイしてよい」（TT）・威圧（INT）は印の入れ物と照合（banish_tt）だけ。立てるカード・プレイできる合法手・
+    終了フェイズに手札へ戻す処理は後の担当（Shadowrealm Horror・Scowling Flesh Bag など）。
+  - Hooves of the Shadowbeast の 6 以上の追放の誘発（CardSetters.php:143-149）は入口（`levia::on_banish6`）だけ。
+  - 6 以上のパワーの判定（ModifiedPowerValue）は Diabolic Offering・Rockyard Rodeo の `*` だけ。チェインの上のカードを追放するときの
+    「リンクの今のパワー」（CardSetters.php:128-139）は使っていない（基本のカードでチェインから追放するのは Engulfing Shadows・Carrion Husk
+    だけで、どちらもパワー 0）。
+  - 片手の武器 2 本（CC の規則）はデッキの規則で扱わない（`MAX_WEAPONS` = 1。プールの武器は 2H の Hexagore だけ）。
+  - policy_fuzz（serve の並走）は無作為の結果の上書き（`Game.rig`）を使っていない。Levia を相手にする並走では捨てる・墓地から追放・
+    ダイスで食い違う（replay だけが合わせる）。
+
 ## 簡略化（意図した違い）
 
 - **払えない手を合法手から外す**: Talishar の IsPlayable は資源を見ないが、エンジンは払えないプレイを出さない

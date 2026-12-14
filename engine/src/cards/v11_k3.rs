@@ -147,6 +147,8 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
 pub fn order_key(l: &Layer) -> u8 {
     if l.ability == TRIG_WATERY_GRAVE {
         ORDER_KEY_WG
+    } else if l.ability == super::levia::TRIG_BLOOD_DEBT && l.card == 0 {
+        super::levia::ORDER_KEY_BD // v2: "BLOODDEBT"
     } else {
         l.card
     }
@@ -156,6 +158,8 @@ pub fn order_key(l: &Layer) -> u8 {
 pub fn order_key_name(k: u8) -> &'static str {
     if k == ORDER_KEY_WG {
         "WATERYGRAVE"
+    } else if k == super::levia::ORDER_KEY_BD {
+        "BLOODDEBT" // v2
     } else {
         ci(k).id
     }

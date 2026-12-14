@@ -1,5 +1,5 @@
 //! 無作為の方策で N 局を流し、毎手の不変量を確かめる。
-//! 使い方: selfplay [局数=1000] [seed=1] [デッキ JSON=../data/decks/gravy_best_1207.json]
+//! 使い方: selfplay [局数=1000] [seed=1] [デッキ JSON=../data/decks/gravy_best_1207.json] [p2 のデッキ JSON（v2: Gravy 対 Levia。省略すると同じ）]
 //! 不変量: カードの保存（各プレイヤーのカード総数が一定）、ライフ・資源・AP の範囲、終局前の合法手が空でない、
 //! 手数の上限内に終わる、既知情報の不変量（know.rs の kn_check: 既知の枚数 ≤ 実際の枚数、既知の上のカードが実際の上のカードと一致）、
 //! 一定の手ごとに determinize の不変量（カードの総数が保存される、viewer の方策の観測が 1 バイトも変わらない、既知情報の不変量）、
@@ -24,6 +24,7 @@ fn main() {
     let seed0: u64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1);
     let path = args.get(3).cloned().unwrap_or_else(|| "../data/decks/gravy_best_1207.json".to_string());
     let deck = std::fs::read_to_string(&path).expect("deck json");
+    let deck2 = args.get(4).map(|p| std::fs::read_to_string(p).expect("deck json (p2)")).unwrap_or_else(|| deck.clone());
     let t0 = Instant::now();
     let mut total_steps = 0u64;
     let mut wins = [0u64; 3];
@@ -36,7 +37,7 @@ fn main() {
     let (mut o1, mut o2) = (vec![0u8; gravy_engine::obs::OBS_DIM], vec![0u8; gravy_engine::obs::OBS_DIM]);
     for gi in 0..n {
         let seed = seed0.wrapping_add(gi);
-        let cfg = Config::from_deck_json(&deck, seed).unwrap();
+        let cfg = Config::from_deck_jsons(&deck, &deck2, seed).unwrap();
         let mut g = Game::new(&cfg, seed);
         let mut rng = Rng::new(seed ^ 0xABCDEF);
         let base = [g.card_count(0), g.card_count(1)];

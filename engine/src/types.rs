@@ -9,6 +9,8 @@ pub const TY_ATTACK: u8 = 5; // "AA"
 pub const TY_DR: u8 = 6; // "DR"
 pub const TY_BLOCK: u8 = 7; // "B"
 pub const TY_RESOURCE: u8 = 8; // "R"
+pub const TY_WEAPON: u8 = 9; // "W"（v2: Hexagore。キャラクターの配列の 2 番目 = chr[1]）
+pub const TY_INSTANT: u8 = 10; // "I"（v2: Doomsday）
 
 pub const SUB_NONE: u8 = 0;
 pub const SUB_HEAD: u8 = 1;
@@ -20,11 +22,16 @@ pub const SUB_ITEM: u8 = 6;
 pub const SUB_ALLY: u8 = 7;
 pub const SUB_AURA: u8 = 8;
 pub const SUB_GEM: u8 = 9; // Eye of Ophidia など（資源カードの Gem）
+pub const SUB_FLAIL: u8 = 10; // v2: 武器の Flail（Hexagore）
 
 /// クラス（CardInfo.class のビット）。
 pub const CL_PIRATE: u8 = 1;
 pub const CL_NECRO: u8 = 2;
 pub const CL_GENERIC: u8 = 4;
+pub const CL_BRUTE: u8 = 8; // v2（Levia）
+
+/// タレント（CardInfo.talent のビット、Talishar の CardTalent）。
+pub const TL_SHADOW: u8 = 1;
 
 /// カード ID の上限（ID は 1..MAX_CARD_ID、0 は「なし」）。墓地の裏向きの印（game::FACE_DOWN = 0x80）が
 /// ID の最上位ビットを使うので 7 ビットまで。行動番号（Action::index）もこの上限で固定して割り当てる。
@@ -55,6 +62,10 @@ pub struct CardInfo {
     pub class: u8,
     pub legendary: bool,
     pub temper: bool,
+    /// v2: Blood Debt（GeneratedHasBloodDebt / カードのクラスの HasBloodDebt）
+    pub blood_debt: bool,
+    /// v2: タレントのビット（TL_*）
+    pub talent: u8,
     /// エンジンが効果を実装済みか（data/cards.json の implemented）。未実装のカードを含むデッキは Config が拒否する
     pub implemented: bool,
 }

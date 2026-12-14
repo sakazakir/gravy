@@ -23,8 +23,13 @@ def load_deck(path):
 def side(path, rng, hand_size=4):
     d, cards = load_deck(path)
     rng.shuffle(cards)
-    return {"hero": d["hero"], "weapons": d.get("weapons", []), "equip": d["equip"],
-            "deck": cards[hand_size:], "hand": cards[:hand_size]}
+    s = {"hero": d["hero"], "weapons": d.get("weapons", []), "equip": d["equip"],
+         "deck": cards[hand_size:], "hand": cards[:hand_size]}
+    # v2: CC の Levia は runner がインベントリに Levia, Redeemed を入れる（変身の YESNO が出る）。エンジンは変身を扱わないので、
+    # デッキの "inventory"（既定は空）を明示して渡す（runner.php の "inventory"）
+    if d["hero"] == "levia_shadowborn_abomination" or "inventory" in d:
+        s["inventory"] = d.get("inventory", [])
+    return s
 
 
 def scenario(deck1, deck2, seed, first=None):

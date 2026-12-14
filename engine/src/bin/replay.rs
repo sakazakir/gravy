@@ -5,6 +5,9 @@
 //! （正規化入力）を比べ、(1b) 既定では state.x の項目（今ターンの効果、class state のカウンター、墓地の裏向き、アーセナルの向き、
 //! Ally・装備の状態、資源、combat chain state の一部。Game::snapshot_x）も比べ、(3) 記録の input をエンジンの合法手から探して進める。最初の食い違いでその局を止める。
 //! 乱数（Call to the Grave のシャッフル）は、記録の行に `shuffled` があるプレイヤーだけ、次の行の state のデッキ順で上書きする。
+//! v2: 毎手、無作為の結果（捨てるカード・墓地から追放するカード・ダイスの目）を
+//! 次の行の state から読んで `Game.rig` に入れてから進める（`rig_from`）。読めた値が使えなければエンジンは自分の乱数で選ぶので、
+//! 違えば次の行の照合で不一致として出る。
 
 use gravy_engine::types::*;
 use gravy_engine::{Config, Game};
@@ -59,6 +62,93 @@ fn sync_decks(g: &mut Game, t: &Value, shuffled: [bool; 2]) {
     }
 }
 
+fn ids_of(v: &Value) -> Vec<String> {
+    v.as_array().map(|a| a.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect()).unwrap_or_default()
+}
+
+/// 次の行の state から、この手で Talishar が無作為に選んだ結果を読む（v2）。
+/// - ダイス: この行の入力の Talishar のログの「🎲N was rolled.」（CS_DieRoll は層の解決の後に消える: CardLogic.php:628 ClearDieRoll）
+/// - 捨てるカード: 墓地の末尾に増えたカード（今の墓地が次の墓地の先頭と同じとき）と、追放に増えたカードのうち手札にあるもの
+///   （Engulfing Shadows は墓地の代わりに追放へ）。DiscardRandom は手札にある最初の候補を使う
+/// - 墓地から追放（RandomBanish3GY）: 追放に増えた表向きのカードを、今の墓地の表向きのカードから順に探した添字（取り除きながら）
+fn rig_from(g: &Game, log: &Value, next: &Value) -> gravy_engine::game::Rig {
+    use gravy_engine::cards_gen::card_by_id;
+    use gravy_engine::game::FACE_DOWN;
+    let mut r = gravy_engine::game::Rig::default();
+    for l in log.as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+        if let Some(pos) = l.find(" was rolled.") {
+            let d: String = l[..pos].chars().filter(|c| c.is_ascii_digit()).collect();
+            if let Ok(v) = d.parse::<u8>() {
+                if (r.n_die as usize) < r.die.len() {
+                    r.die[r.n_die as usize] = v;
+                    r.n_die += 1;
+                }
+            }
+        }
+    }
+    for (k, p) in ["p1", "p2"].iter().enumerate() {
+        let pl = &g.p[k];
+        let grave_now: Vec<u8> = pl.grave.as_slice().iter().map(|&c| c & 0x7f).collect();
+        let grave_next: Vec<u8> = ids_of(&next[*p]["grave"]).iter().filter_map(|s| card_by_id(s)).collect();
+        let ban_now = pl.banish.len();
+        let ban_next: Vec<(u8, bool)> = ids_of(&next[*p]["banish"])
+            .iter()
+            .filter_map(|s| {
+                let (n, down) = match s.strip_suffix(":down") {
+                    Some(n) => (n, true),
+                    None => (s.strip_suffix(":int").unwrap_or(s), s.ends_with(":int")),
+                };
+                card_by_id(n).map(|c| (c, down))
+            })
+            .collect();
+        let new_ban: Vec<(u8, bool)> = if ban_next.len() > ban_now { ban_next[ban_now..].to_vec() } else { vec![] };
+        // 捨てるカードの候補
+        let push_hand = |c: u8, r: &mut gravy_engine::game::Rig| {
+            if pl.hand.find(c).is_some() && (r.n_hand as usize) < r.hand.len() {
+                r.hand[r.n_hand as usize] = c;
+                r.n_hand += 1;
+            }
+        };
+        if grave_next.len() > grave_now.len() && grave_next[..grave_now.len()] == grave_now[..] {
+            for &c in &grave_next[grave_now.len()..] {
+                push_hand(c, &mut r);
+            }
+        }
+        for &(c, down) in &new_ban {
+            if !down {
+                push_hand(c, &mut r);
+            }
+        }
+        // 墓地から追放した添字: 今の墓地と次の墓地を前から突き合わせ、次に無い位置を「取り除かれた」とする（同じカードが 2 枚あっても
+        // どちらの位置かが分かる）。追放に増えた順に、そのカードの取り除かれた位置を、その時点の添字（前に取り除いた分を詰めた値）にする
+        let cur: Vec<u8> = pl.grave.as_slice().to_vec();
+        let mut removed = vec![false; cur.len()];
+        let mut j = 0;
+        for (i, &x) in cur.iter().enumerate() {
+            if j < grave_next.len() && grave_next[j] == x & 0x7f {
+                j += 1;
+            } else {
+                removed[i] = true;
+            }
+        }
+        let mut taken = vec![false; cur.len()];
+        for &(c, down) in &new_ban {
+            if down {
+                continue;
+            }
+            if let Some(pos) = (0..cur.len()).find(|&i| removed[i] && !taken[i] && cur[i] == c && cur[i] & FACE_DOWN == 0) {
+                let idx = pos - taken[..pos].iter().filter(|&&t| t).count();
+                taken[pos] = true;
+                if (r.n_grave as usize) < r.grave.len() {
+                    r.grave[r.n_grave as usize] = idx as u8;
+                    r.n_grave += 1;
+                }
+            }
+        }
+    }
+    r
+}
+
 /// 1 局を再生。戻り値: (一致した手数, 止まった理由)
 fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
     let text = std::fs::read_to_string(path).expect("trace");
@@ -74,11 +164,8 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
     let ctx_diag = std::env::var("CTX_DIAG").is_ok();
     let mut ctx_reported = false;
     let mut shuffled = [false; 2];
-    for line in lines {
-        let row: Value = match serde_json::from_str(line) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
+    let rows: Vec<Value> = lines.filter_map(|l| serde_json::from_str(l).ok()).collect();
+    for (ri, row) in rows.iter().enumerate() {
         let t = &row["state"];
         sync_decks(&mut g, t, shuffled);
         shuffled = [false; 2];
@@ -125,6 +212,11 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
         };
         if verbose {
             println!("  #{} {} p{} -> {want}", row["k"], t["phase"], t["current"]);
+        }
+        // 記録の `rand` は当てにしない（Scabskin の目は Talishar が合法手の列挙の中で振ってファイルに残し、本番の入力ではその目を
+        // 乱数なしで使う: ParseGamestate.php RecordedScabskinRoll）。毎手、次の行から読む（無作為の処理が無い手では使われない）
+        if let Some(next) = rows.get(ri + 1) {
+            g.rig = rig_from(&g, &row["log"], &next["state"]);
         }
         g.step(a);
         matched += 1;

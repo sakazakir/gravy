@@ -92,8 +92,10 @@ fn card_table_ids_and_implemented() {
     assert_eq!(RICHES_OF_TROPAL_DHANI_YELLOW, 30);
     assert_eq!(N_V1, 30);
     assert!(N_CARDS <= MAX_CARD_ID);
+    assert_eq!(N_V11, 59);
     for (i, c) in CARDS.iter().enumerate().skip(1) {
-        assert!(c.implemented, "{}（v1.1 でプールの全カードが実装済み）", c.id);
+        // v1.1 までのプールは全カードが実装済み。v2（Levia）は実装したものだけ
+        assert!(c.implemented || i > N_V11, "{}（v1.1 でプールの全カードが実装済み）", c.id);
         assert_eq!(card_by_id(c.id), Some(i as u8));
         assert_eq!(c.color, if (1..=3).contains(&c.pitch) { c.pitch as u8 } else { 0 });
         assert_eq!(c.pirate, c.class & CL_PIRATE != 0);
@@ -112,8 +114,11 @@ fn card_table_ids_and_implemented() {
 /// 「表の全カードが実装済み」「v1.1 のカード・装備を受け付ける」「表に無い名前は拒否する」を確かめる。
 #[test]
 fn config_accepts_all_pool_cards_and_rejects_unknown() {
-    assert!(CARDS.iter().skip(1).all(|c| c.implemented), "未実装の印のカードが残っている");
+    assert!(CARDS.iter().skip(1).take(N_V11).all(|c| c.implemented), "未実装の印のカードが残っている");
+    // v2（Levia）の未実装のカードは拒否する（Blasmophet は Talishar のトークンで、デッキに入れるカードではない）
+    assert!(!CARDS[BLASMOPHET_THE_SOUL_HARVESTER as usize].implemented);
     let deck = std::fs::read_to_string("../data/decks/gravy_best_1207.json").unwrap();
+    assert!(Config::from_deck_json(&deck.replacen("\"deck\": {", "\"deck\": {\"blasmophet_the_soul_harvester\": 1, ", 1), 1).unwrap_err().contains("not implemented"));
     assert!(Config::from_deck_json(&deck, 1).is_ok());
     let v11 = deck.replacen("\"deck\": {", "\"deck\": {\"loot_the_hold_blue\": 1, ", 1);
     assert_ne!(v11, deck, "デッキ JSON の形が想定と違う");

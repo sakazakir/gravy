@@ -349,6 +349,8 @@ impl Game {
             self.phase = PH_OVER;
             self.current = 0;
         }
+        // v2: 使わなかった無作為の上書きはこの手で捨てる（game.rs Rig）
+        self.rig = Rig::default();
     }
 
     /// step の後、合法手が 1 つの間は自動で進める（学習・探索用の薄いラッパー）。
@@ -632,8 +634,9 @@ impl Game {
     /// 終局までの手数の上限などに使う、ゾーンのカード総数（不変量の確認用）。
     pub fn card_count(&self, p: usize) -> usize {
         let me = &self.p[p];
-        let grave = me.grave.as_slice().iter().filter(|&&c| !matches!(ci(c).ty, TY_EQUIP | TY_HERO | TY_TOKEN)).count();
-        let mut n = me.hand.len() + me.deck.len() + grave + me.pitch.len() + me.banish.len() + (me.arsenal != 0) as usize;
+        let grave = me.grave.as_slice().iter().filter(|&&c| !matches!(ci(c).ty, TY_EQUIP | TY_HERO | TY_TOKEN | TY_WEAPON)).count();
+        let banish = me.banish.as_slice().iter().filter(|&&c| !matches!(ci(c).ty, TY_EQUIP | TY_HERO | TY_TOKEN | TY_WEAPON)).count();
+        let mut n = me.hand.len() + me.deck.len() + grave + me.pitch.len() + banish + (me.arsenal != 0) as usize;
         n += me.allies().len();
         n += me.auras.as_slice().iter().filter(|&&c| ci(c).ty != TY_TOKEN).count();
         // チェインの上

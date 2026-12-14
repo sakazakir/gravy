@@ -118,7 +118,8 @@ class DeckDistribution:
         self.opp_frac = (0.5 if self.opps else 0.0) if opp_frac is None else (opp_frac if self.opps else 0.0)
         self.pool_file = pool_file
         self.candidates = self.db.main_pool(pool_file)
-        self.equip_pool = self.db.equip_pool(pool_file)
+        # v2: 装備の候補は基本のリストのヒーローに合うものだけ（Gravy に Levia の装備を付けない）
+        self.equip_pool = self.db.equip_pool(pool_file, self.bases[0]["hero"] if self.bases else None)
         self.seed = seed
         self.opp_ids = {deck_int_id(o) for o in self.opps}
         self.base_ids = {deck_int_id(b) for b in self.bases}

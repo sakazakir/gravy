@@ -34,6 +34,8 @@ function PuzzleBeginStep($player)
   $GLOBALS["playerID"] = $player;
   $GLOBALS["isProcessInput"] = true;
   $GLOBALS["otherPlayer"] = 3 - intval($GLOBALS["currentPlayer"]);
+  // gravy（v2）: 1 つの入力の中で前の段が乱数を使ったか（record.py の "rand"。段ごとに randomSeeded を戻すので、ここで足し合わせる）
+  $GLOBALS["randAny"] = !empty($GLOBALS["randAny"]) || !empty($GLOBALS["randomSeeded"]);
   foreach (["skipWriteGamestate", "conceded", "randomSeeded", "MakeStartTurnBackup", "MakeStartGameBackup"] as $k)
     $GLOBALS[$k] = false;
   foreach (["mainPlayerGamestateStillBuilt", "makeCheckpoint", "makeBlockBackup"] as $k) $GLOBALS[$k] = 0;

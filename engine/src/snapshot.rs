@@ -80,7 +80,9 @@ impl Game {
         let layers = self.layers();
         let n = layers.len();
         let lname: Vec<&str> = layers.iter().map(layer_name).collect();
-        let lcards: Vec<&str> = layers.iter().take(n.saturating_sub(1)).map(|l| id(l.card)).collect();
+        // v2: Blood Debt の誘発の層のカードは "BLOODDEBT"（CurrentEffectAbilities.php:2365）
+        let lcards: Vec<&str> =
+            layers.iter().take(n.saturating_sub(1)).map(|l| if l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT { "BLOODDEBT" } else { id(l.card) }).collect();
         let lplayers: Vec<u8> = layers.iter().take(n.saturating_sub(1)).map(|l| l.player + 1).collect();
         let chain: Vec<&str> = self.chain[..self.n_chain as usize].iter().map(|c| id(c.card)).collect();
         // runner.php の Stride(array_slice($combatChain, 1)) も最後の 1 枚を含まない
@@ -138,7 +140,10 @@ impl Game {
                 "hand": ids(p.hand.as_slice()),
                 "deck": ids(p.deck.as_slice()),
                 "grave": ids(p.grave.as_slice()),
-                "banish": ids(p.banish.as_slice()),
+                // runner.php: 裏向き（mod "DOWN"）は ":down"、威圧（"INT"）は ":int" を付ける
+                "banish": p.banish.as_slice().iter().enumerate().map(|(i, &c)| {
+                    if i < 128 && p.ban_int >> i & 1 != 0 { format!("{}:int", id(c)) } else if c & FACE_DOWN != 0 { format!("{}:down", id(c)) } else { id(c).to_string() }
+                }).collect::<Vec<_>>(),
                 "pitch": ids(p.pitch.as_slice()),
                 "arsenal": if p.arsenal != 0 { vec![id(p.arsenal)] } else { vec![] },
                 "auras": ids(p.auras.as_slice()),
@@ -208,7 +213,17 @@ impl Game {
                     "NumActionsPlayed": p.actions_played.to_string(),
                     "NumCardsPlayed": p.cards_played.to_string(),
                     "NumCardsDrawn": p.drawn.to_string(), // v1.1 K4
+                    // v2（Levia）: 追放・無作為
+                    "Num6PowBan": p.num6_ban.to_string(),
+                    "Num6PowPutIntoBanish": p.num6_put.to_string(),
+                    "CardsBanished": p.banished_n.to_string(),
+                    "Num6PowDisc": p.num6_disc.to_string(),
+                    "NumBloodDebtBanished": p.bd_banished.to_string(),
+                    "DieRoll": p.die_roll.to_string(),
+                    "HighestRoll": p.high_roll.to_string(),
                 },
+                // v2: 追放の各位置の「このターンにプレイしてよい」（mod "TT"）
+                "banish_tt": (0..p.banish.len()).map(|i| i < 128 && p.ban_tt >> i & 1 != 0).collect::<Vec<_>>(),
             });
         }
         out
@@ -256,7 +271,15 @@ pub fn talishar_x(t: &Value) -> Value {
                 "NumActionsPlayed": csv("NumActionsPlayed"),
                 "NumCardsPlayed": csv("NumCardsPlayed"),
                 "NumCardsDrawn": csv("NumCardsDrawn"), // v1.1 K4
+                "Num6PowBan": csv("Num6PowBan"),
+                "Num6PowPutIntoBanish": csv("Num6PowPutIntoBanish"),
+                "CardsBanished": csv("CardsBanished"),
+                "Num6PowDisc": csv("Num6PowDisc"),
+                "NumBloodDebtBanished": csv("NumBloodDebtBanished"),
+                "DieRoll": csv("DieRoll"),
+                "HighestRoll": csv("HighestRoll"),
             },
+            "banish_tt": arr("banish").iter().map(|b| b[1].as_str() == Some("TT")).collect::<Vec<_>>(),
         });
     }
     out

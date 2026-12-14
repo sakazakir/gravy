@@ -679,6 +679,7 @@ impl Game {
                 self.ab_idx[l.player as usize] = if cards::is_modal(l.card) && l.ability != AB_NONE { l.ability } else { play_index_ab(l.from, l.idx) };
                 self.layer_resolved = true;
                 self.play_card_effect(l);
+                self.p[l.player as usize].die_roll = 0; // v2: ClearDieRoll（CardLogic.php:628）
             }
             LK_ENDTURN => self.end_step(),
             LK_ENDPHASE => self.finish_turn_pass(),
@@ -818,6 +819,7 @@ impl Game {
             let cost = cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability);
             self.p[cur].need += cost;
             self.p[cur].need += cards::v11_k4::cost_modifier(self, self.pend_card, self.pend_from); // v1.1 K4: Give No Quarter
+            self.p[cur].need += cards::levia::cost_modifier(self, self.pend_card, self.pend_from); // v2: Savage Sash
             if self.p[cur].need < 0 {
                 self.p[cur].need = 0;
             }
@@ -1473,6 +1475,7 @@ impl Game {
             p.actions_played = 0;
             p.cards_played = 0;
             p.drawn = 0; // v1.1 K4: CS_NumCardsDrawn
+            cards::levia::reset_turn(p); // v2: 追放・無作為の class state
             for i in 0..p.n_allies as usize {
                 p.allies[i].status = 2;
             }
@@ -1490,6 +1493,7 @@ impl Game {
         self.ab_idx = [AB_NONE, AB_NONE]; // ResetMainClassState を両者に（NetworkingLibraries.php:2556,2594）
         self.main = 1 - self.main;
         self.current = self.main;
+        cards::levia::start_turn(self); // v2: StartTurnAbilities の装備（Carrion Husk）
         self.add_layer(Layer { kind: LK_STARTTURN, player: self.main, ..Default::default() });
         self.layer_prio = [true, true];
         self.process_dq();

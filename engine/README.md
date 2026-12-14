@@ -110,7 +110,8 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 `Action::new(kind, arg)`（引数 8 ビット）・`Action::choose(zone, card)`・`a.kind()`・`a.arg()`（u16）・`a.zone()`・`a.card()`。
 合法手のバッファ `ActionList` は 128 手まで（選択肢は (ゾーン, カード) で重ならないので、70 種類のプールの両方の墓地でも足りる見込み。溢れたら debug で止まる）。
 
-ゾーンの上限: 手札 24、デッキ 80（CC のデッキ 60〜80 枚）、墓地 96、選択肢 192、ピッチ 16、追放 16、アイテム 40、オーラ 6、Ally 24
+ゾーンの上限: 手札 24、デッキ 80（CC のデッキ 60〜80 枚）、墓地 96、選択肢 192、ピッチ 16、追放 96（v2 で 16 から。Levia はデッキの大半を
+追放するので自分のデッキ全部＋装備＋余裕。位置ごとの印 `ban_tt`・`ban_int` は u128 の bitset なので 128 まで）、アイテム 40、オーラ 6、Ally 24
 （1 人の Ally のカードが 24 枚を超えるデッキ・シナリオは `Config` が拒否する。溢れは `Game::overflowed` に残る）。
 
 ## 既知情報（know.rs）と determinize
@@ -136,7 +137,24 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 「自分が知っている上と全員が知っている下」以外を混ぜる。保つもの: カードの総数、viewer の方策の観測（1 バイトも変わらない。tests/obs.rs・
 tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデッキから選んでいる途中の判断点で呼ぶと選択肢と食い違いうる（相手の判断点では呼ばない想定）。
 
-## 観測の版（obs.rs、OBS_VERSION = 3）
+## v2（Levia）の土台（cards/levia.rs）
+
+- **武器**: キャラクターの配列は `[hero, 武器…, 装備…]`（runner.php:48 と同じ。`SideConfig.weapons`、デッキ・シナリオ JSON の `weapons`）。
+  武器の起動は `F_EQUIP` のプレイで、`levia::is_weapon` のカードは攻撃としてチェインに乗る（`is_attack_play`・`goes_on_chain`・能力の種類 AA）。
+  1 ターンに 1 回は Talishar の既定（EquipPayAdditionalCosts: 回数を 1 減らし 0 なら status 1）。デッキの規則は武器 1 つまで（`MAX_WEAPONS`、
+  プールの武器は 2H の Hexagore だけ）、カードのクラス・タレントがヒーローに合うこと（`gravy_adapter::class_allowed`）。
+- **追放**: `Game::banish_card(card, 持ち主, from, mode, banisher, pow)`（CardSetters.php BanishCard）。`BM_DOWN`（裏向き = FACE_DOWN ビット）・
+  `BM_TT`（このターンにプレイしてよい = `ban_tt`）・`BM_INT`（威圧 = `ban_int`）。取り除くのは `banish_remove`（印も詰める）。
+  6 以上のパワーの追放は CS_Num6PowBan（banisher）・CS_Num6PowPutIntoBanish（持ち主）を数え、`levia::on_banish6` を呼ぶ。
+  Snapshot の banish は Talishar と同じく `:down`・`:int` つきの文字列。
+- **Blood Debt**: 終了フェイズの始まりに手番の追放領域の表向きの Blood Debt の枚数で誘発（層のカード 0・`ability` = `TRIG_BLOOD_DEBT`・
+  `idx` = 枚数。Snapshot は "BLOODDEBT"）。Levia は「このターンに 6 以上のパワーが自分の追放領域に置かれた」なら失わない。
+- **無作為**: `Game::discard_random`（DiscardRandom）・`random_grave_index`（RandomBanish3GY の 1 枚）・`roll_die`（RollDie）。
+  乱数は状態の中の `rng`。`Game.rig` に値があればそれを使う（replay が次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方。
+  使わなかった値は `step` の終わりに捨てる）。
+- **大きさ**: `Game` は 2696 → 2960 バイト（追放 16 → 96 枚、印の bitset 2 つ、class state 7 つ、`Rig`）。
+
+## 観測の版（obs.rs、OBS_VERSION = 4）
 
 - 版 2: カードの種類の次元を表の枚数 `NC`（= 69）に、Ally・装備の one-hot を表の Ally（11 種）・ヒーローと装備（15 種）に。
   **相手のデッキリストは知らない前提**: 版 1 の `op.cards.unseen`（相手の手札＋デッキ＋裏向きアーセナルの合計の内訳）を外し、
@@ -146,6 +164,9 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
   Give No Quarter の残り回数（`eff.gnq_left`）を足した。Ally のスロットを 24 に、Ally の +1 力カウンター（`ally.power`）、攻撃対象の区間を
   ヒーロー＋24 スロットに、今ターンに引いた枚数（`drawn`）、OPT で自分が見ているカード（`me.opt_seen0/1`）。
   プール 59 枚で OBS_DIM 3611、COBS_DIM 657。表に入らないフェイズ・効果は `obs::uncovered` が見つける（selfplay の不変量）。
+- 版 4（v2: Levia）: カードの表が 107 種（`NC`）。末尾に v2 の区間（席ごとに追放の裏向き・TT の数、追放領域の Blood Debt の数、
+  6 以上のパワーの追放・捨てた数、Blood Debt を追放した数、ダイスの目、Levia のカードの効果 7 種。全体に Blood Debt の誘発の層）。
+  既存の区間の名前・並びは変えていない（カードの区間の長さだけ `NC` で伸びる）。武器は装備のスロット（`EQUIP_CARDS` に入る）。
 - カードを表に足すと `NC` が増えて後ろの区間の位置がずれ、`OBS_DIM` が変わる（ID 順なので、新しいカードは各カードの区間の末尾に入る）。
   学習済みのネットを引き継ぐときは `obs_layout()` の区間の名前と ID 順で重みを写す。区間の種類・意味を変えたときは版を上げる。
 
@@ -177,12 +198,15 @@ python3 tools/lockstep.py --games 12 --seed0 721 --policy aggro --mod many  # �
    life・hand・deck・grave・banish・pitch・arsenal・auras・items・allies・resources・ally_state・char。プロンプトのときは options。
 2. 合法手の集合（正規化入力）。
    デッキ順は、記録の前の行に `shuffled` があるプレイヤーだけ記録の並びで上書きする（それ以外で並びが違えば不一致）。
+   v2: 無作為の結果（捨てるカード・墓地から追放するカード・ダイスの目）は毎手、次の行の state（墓地・追放の増減）とこの行のログ
+   （「🎲N was rolled.」）から読んで `Game.rig` に入れる（replay.rs `rig_from`）。読んだ値が使えなければエンジンの乱数で選ぶので、違えば不一致になる。
 3. 厳しい照合（`state.x` と `Game::snapshot_x` / `snapshot::talishar_x`。`--loose` で外せる）:
 
 | 項目 | 比べ方 |
 |---|---|
 | 今ターンの効果 | `効果の名前/プレイヤー` の多重集合（並びは比べない） |
-| class state | NumGoldCreated・NumAllyPutInGraveyard・NumWateryGrave・NextNAACardGoAgain・NumActionsPlayed・NumCardsPlayed |
+| class state | NumGoldCreated・NumAllyPutInGraveyard・NumWateryGrave・NextNAACardGoAgain・NumActionsPlayed・NumCardsPlayed・NumCardsDrawn、v2: Num6PowBan・Num6PowPutIntoBanish・CardsBanished・Num6PowDisc・NumBloodDebtBanished・DieRoll・HighestRoll |
+| 追放の印（v2） | 各位置が "TT" か |
 | 墓地の裏向き | 各カードが "DOWN" か |
 | アーセナルの向き | UP/DOWN |
 | Ally | カード・status・life・tapped |

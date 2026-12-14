@@ -34,6 +34,9 @@ foreach ($ids as $id) {
     "go_again" => (bool)HasGoAgain($id), "watery_grave" => HasWateryGrave($id), "high_tide" => HasHighTide($id),
     "blade_break" => HasBladeBreak($id), "battleworn" => HasBattleworn($id), "temper" => HasTemper($id),
     "legendary" => HasLegendary($id), "ally_health" => intval(GeneratedCharacterHealth($id))];
+  // v2（Levia）: Blood Debt。HasBloodDebt（CardDictionary.php:4090）はヒーローの状態を読むので、その先の「カードのクラスか生成の表」だけを呼ぶ
+  $cls = GetClass($id, 0);
+  $r["blood_debt"] = (bool)($cls != "-" ? $cls->HasBloodDebt() : GeneratedHasBloodDebt($id));
   $out[] = $r;
 }
 while (ob_get_level()) ob_end_clean();

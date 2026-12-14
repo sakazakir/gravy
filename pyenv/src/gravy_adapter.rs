@@ -19,7 +19,7 @@ use crate::core::{splitmix64, DeckCfg, EnvCore};
 use gravy_engine::cards_gen::card_by_id;
 use gravy_engine::game::{ci, phase_name, Game, Player, MAX_ALLY, MAX_DECK};
 use gravy_engine::obs;
-use gravy_engine::types::{Action, ActionList, Rng, N_ACTIONS as ENGINE_N_ACTIONS, SUB_ALLY, TY_EQUIP, TY_HERO, TY_TOKEN};
+use gravy_engine::types::{Action, ActionList, Rng, CL_GENERIC, N_ACTIONS as ENGINE_N_ACTIONS, SUB_ALLY, TY_EQUIP, TY_HERO, TY_TOKEN, TY_WEAPON};
 use gravy_engine::{Config, SideConfig};
 
 const _: () = assert!(!std::mem::needs_drop::<Game>(), "Game は POD であること");
@@ -36,6 +36,16 @@ pub const MAX_COPIES: usize = 3;
 pub const MAX_LEGENDARY_COPIES: usize = 1;
 /// 装備の数の上限（頭・胴・腕・脚・オフハンドを 1 つずつ）。
 pub const MAX_EQUIP: usize = 5;
+/// v2: 武器の数の上限。プールの武器は両手（2H）の Hexagore だけなので 1 つ（片手の武器 2 本は、片手の武器がプールに入るときに足す）。
+pub const MAX_WEAPONS: usize = 1;
+
+/// v2: カードをこのヒーローのデッキに入れられるか（CC の規則: カードのクラスがヒーローのクラスのどれか・Generic・クラスなしで、
+/// タレントがヒーローのタレントに含まれる）。Gravy のデッキに Levia のカード（Brute・Shadow）は入らない。
+pub fn class_allowed(hero: u8, c: u8) -> bool {
+    let (h, x) = (ci(hero), ci(c));
+    let cls = x.class & !CL_GENERIC;
+    (cls == 0 || cls & h.class != 0) && (x.talent & !h.talent) == 0
+}
 /// CC の禁止カード（data/banned_cc.txt。1 行 1 枚、`#` から行末は注釈）。今のプールには無いので、カード表に無いカードとして
 /// 先に拒否されるはずだが、表に紛れ込んでも通さないよう、ここでも名指しで拒否する。
 pub const BANNED_CC_TXT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/banned_cc.txt"));
@@ -62,7 +72,8 @@ fn vec_card(s: &str) -> Result<u8, String> {
 /// **デッキの合法性の規則の正**（Python の train/decks.py の validate は入れ替え候補を作るための同じ規則の写しで、
 /// train/tests/test_decks.py が候補 200 個で食い違わないことを確かめる。tools/talishar/decks.py は Talishar で記録するための写しで、
 /// 未実装のカードを許す点だけが違う）。
-/// 確かめること: 表に無いカード・禁止カード・未実装のカード、ヒーローの種類、武器を持たない（Gravy は武器なし）、
+/// 確かめること: 表に無いカード・禁止カード・未実装のカード、ヒーローの種類、武器は MAX_WEAPONS まで（v2）、
+/// カードのクラス・タレントがヒーローに合う（class_allowed。v2）、
 /// 装備の種類・部位の重複・MAX_EQUIP まで、メインに装備・ヒーロー・トークンを入れない、メインの枚数が min_cards 以上かつ
 /// エンジンの上限（MAX_DECK）以下、同じカード MAX_COPIES 枚まで（Legendary は 1 枚）、Ally のカードがエンジンの上限（MAX_ALLY）以下。
 pub fn parse_side(txt: &str, min_cards: usize) -> Result<SideConfig, String> {
@@ -71,8 +82,24 @@ pub fn parse_side(txt: &str, min_cards: usize) -> Result<SideConfig, String> {
     if ci(hero).ty != TY_HERO {
         return Err(format!("ヒーローでないカード {}", ci(hero).id));
     }
-    if v["weapons"].as_array().map(|a| !a.is_empty()).unwrap_or(false) {
-        return Err("武器はエンジンが扱わない（weapons は空にする）".into());
+    let mut weapons = Vec::new();
+    if let Some(a) = v["weapons"].as_array() {
+        for x in a {
+            weapons.push(vec_card(x.as_str().ok_or("武器のカード ID は文字列")?)?);
+        }
+    } else if !v["weapons"].is_null() {
+        return Err("weapons は配列".into());
+    }
+    if weapons.len() > MAX_WEAPONS {
+        return Err(format!("武器が {} 個（{} つまで）", weapons.len(), MAX_WEAPONS));
+    }
+    for &w in &weapons {
+        if ci(w).ty != TY_WEAPON {
+            return Err(format!("武器でないカード {} が武器の欄にある", ci(w).id));
+        }
+        if !class_allowed(hero, w) {
+            return Err(format!("ヒーローのクラス・タレントに合わない {}", ci(w).id));
+        }
     }
     let mut equip = Vec::new();
     if let Some(a) = v["equip"].as_array() {
@@ -93,6 +120,9 @@ pub fn parse_side(txt: &str, min_cards: usize) -> Result<SideConfig, String> {
         }
         if subs.contains(&c.sub) {
             return Err(format!("装備の部位が重なる: {}", c.id));
+        }
+        if !class_allowed(hero, e) {
+            return Err(format!("ヒーローのクラス・タレントに合わない {}", c.id));
         }
         subs.push(c.sub);
     }
@@ -117,8 +147,11 @@ pub fn parse_side(txt: &str, min_cards: usize) -> Result<SideConfig, String> {
         }
         let id = vec_card(name)?;
         let c = ci(id);
-        if c.ty == TY_HERO || c.ty == TY_EQUIP || c.ty == TY_TOKEN {
+        if c.ty == TY_HERO || c.ty == TY_EQUIP || c.ty == TY_TOKEN || c.ty == TY_WEAPON {
             return Err(format!("メインに入れられないカード {}", c.id));
+        }
+        if !class_allowed(hero, id) {
+            return Err(format!("ヒーローのクラス・タレントに合わない {}", c.id));
         }
         let lim = if c.legendary { MAX_LEGENDARY_COPIES } else { MAX_COPIES };
         if n > lim {
@@ -133,7 +166,7 @@ pub fn parse_side(txt: &str, min_cards: usize) -> Result<SideConfig, String> {
         return Err(format!("Ally のカードが {} 枚（エンジンの上限 {}）", allies, MAX_ALLY));
     }
     all.sort_unstable();
-    Ok(SideConfig { hero, equip, deck: all, hand: vec![], life: None, ..Default::default() })
+    Ok(SideConfig { hero, weapons, equip, deck: all, hand: vec![], life: None, ..Default::default() })
 }
 
 /// 席ごとのデッキの集合。デッキは開始時の `Player`（POD）にしておき、reset ではそれを写して切り混ぜるだけにする。

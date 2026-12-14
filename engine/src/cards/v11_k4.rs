@@ -357,6 +357,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 // DiscardCard（手札から墓地。$from = HAND）
                 let c = g.p[pl].hand.remove(i);
                 g.kn_hand_public(p, c);
+                super::levia::card_discarded(g, p, c); // v2: CardDiscarded（CS_Num6PowDisc）
                 g.add_graveyard_from(c, p, F_HAND, false);
                 g.draw(p, true);
             }

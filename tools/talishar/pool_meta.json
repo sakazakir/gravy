@@ -17,7 +17,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 40
+        "ally_health": 40,
+        "blood_debt": false
     },
     {
         "id": "carrion_crown",
@@ -37,7 +38,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "compass_of_sunken_depths",
@@ -57,7 +59,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "dead_threads",
@@ -77,7 +80,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "gold_baited_hook",
@@ -97,7 +101,8 @@
         "battleworn": true,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "mage_master_boots",
@@ -117,7 +122,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "gold",
@@ -137,7 +143,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "goldkiss_rum",
@@ -157,7 +164,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "anka_drag_under_yellow",
@@ -177,7 +185,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 3
+        "ally_health": 3,
+        "blood_debt": false
     },
     {
         "id": "avast_ye_blue",
@@ -197,7 +206,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "blood_in_the_water_red",
@@ -217,7 +227,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "call_to_the_grave_blue",
@@ -237,7 +248,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "chart_the_high_seas_blue",
@@ -257,7 +269,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "chum_friendly_first_mate_yellow",
@@ -277,7 +290,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 6
+        "ally_health": 6,
+        "blood_debt": false
     },
     {
         "id": "conqueror_of_the_high_seas_red",
@@ -297,7 +311,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "golden_tipple_blue",
@@ -317,7 +332,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "jittery_bones_blue",
@@ -337,7 +353,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "murderous_rabble_blue",
@@ -357,7 +374,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "portside_exchange_blue",
@@ -377,7 +395,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "prismatic_leyline_yellow",
@@ -397,7 +416,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "riggermortis_yellow",
@@ -417,7 +437,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 1
+        "ally_health": 1,
+        "blood_debt": false
     },
     {
         "id": "saltwater_swell_blue",
@@ -437,7 +458,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "sawbones_dock_hand_yellow",
@@ -457,7 +479,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 2
+        "ally_health": 2,
+        "blood_debt": false
     },
     {
         "id": "scooba_salty_sea_dog_yellow",
@@ -477,7 +500,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 4
+        "ally_health": 4,
+        "blood_debt": false
     },
     {
         "id": "sunken_treasure_blue",
@@ -497,7 +521,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "tip_the_barkeep_blue",
@@ -517,7 +542,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "fearless_confrontation_blue",
@@ -537,7 +563,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "loan_shark_yellow",
@@ -557,7 +584,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "back_alley_breakline_blue",
@@ -577,7 +605,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "riches_of_tropal_dhani_yellow",
@@ -597,7 +626,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": true,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "loot_the_hold_blue",
@@ -617,7 +647,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "last_ditch_effort_blue",
@@ -637,7 +668,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "swiftwater_sloop_red",
@@ -657,7 +689,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "eye_of_ophidia_blue",
@@ -677,7 +710,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": true,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "oysten_heart_of_gold_yellow",
@@ -697,7 +731,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 1
+        "ally_health": 1,
+        "blood_debt": false
     },
     {
         "id": "wailer_humperdinck_yellow",
@@ -717,7 +752,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 7
+        "ally_health": 7,
+        "blood_debt": false
     },
     {
         "id": "fiddlers_green_red",
@@ -737,7 +773,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "swabbie_yellow",
@@ -757,7 +794,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 3
+        "ally_health": 3,
+        "blood_debt": false
     },
     {
         "id": "sink_below_red",
@@ -777,7 +815,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "sea_floor_salvage_blue",
@@ -797,7 +836,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "cheating_scoundrel_red",
@@ -817,7 +857,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "sea_legs_yellow",
@@ -837,7 +878,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "chowder_hearty_cook_yellow",
@@ -857,7 +899,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 3
+        "ally_health": 3,
+        "blood_debt": false
     },
     {
         "id": "skeletal_puppetry_blue",
@@ -877,7 +920,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "loot_the_arsenal_blue",
@@ -897,7 +941,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "give_no_quarter_blue",
@@ -917,7 +962,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "moray_le_fay_yellow",
@@ -937,7 +983,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 3
+        "ally_health": 3,
+        "blood_debt": false
     },
     {
         "id": "limpit_hop_a_long_yellow",
@@ -957,7 +1004,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 1
+        "ally_health": 1,
+        "blood_debt": false
     },
     {
         "id": "restless_bones_blue",
@@ -977,7 +1025,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "saltwater_swell_red",
@@ -997,7 +1046,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "saltwater_swell_yellow",
@@ -1017,7 +1067,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "jittery_bones_red",
@@ -1037,7 +1088,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "jittery_bones_yellow",
@@ -1057,7 +1109,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "back_alley_breakline_red",
@@ -1077,7 +1130,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "back_alley_breakline_yellow",
@@ -1097,7 +1151,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "crown_of_providence",
@@ -1117,7 +1172,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "balance_of_justice",
@@ -1137,7 +1193,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "tricorn_of_saltwater_death",
@@ -1157,7 +1214,8 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
     },
     {
         "id": "crown_of_dominion",
@@ -1177,6 +1235,1015 @@
         "battleworn": false,
         "temper": false,
         "legendary": false,
-        "ally_health": 20
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "cleave_the_heavens_red",
+        "name": "Cleave the Heavens",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 1,
+        "power": 6,
+        "block": 2,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "feeding_frenzy_red",
+        "name": "Feeding Frenzy",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 1,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "levia_shadowborn_abomination",
+        "name": "Levia, Shadowborn Abomination",
+        "type": "C",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": -1,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 40,
+        "blood_debt": false
+    },
+    {
+        "id": "dread_screamer_red",
+        "name": "Dread Screamer",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 1,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "rumbling_hunger_red",
+        "name": "Rumbling Hunger",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 1,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "shadowrealm_horror_red",
+        "name": "Shadowrealm Horror",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 1,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "rockyard_rodeo_blue",
+        "name": "Rockyard Rodeo",
+        "type": "AA",
+        "subtype": "",
+        "class": "GENERIC",
+        "talent": "NONE",
+        "cost": 3,
+        "pitch": 3,
+        "power": 0,
+        "block": 2,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "wrecker_romp_blue",
+        "name": "Wrecker Romp",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "NONE",
+        "cost": 2,
+        "pitch": 3,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "hexagore_the_death_hydra",
+        "name": "Hexagore, the Death Hydra",
+        "type": "W",
+        "subtype": "Flail",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": -1,
+        "pitch": 0,
+        "power": 6,
+        "block": -1,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "deadwood_rumbler_blue",
+        "name": "Deadwood Rumbler",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 3,
+        "pitch": 3,
+        "power": 6,
+        "block": -1,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "blood_harvest",
+        "name": "Blood Harvest",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 3,
+        "pitch": 0,
+        "power": 6,
+        "block": 0,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "soul_harvest_blue",
+        "name": "Soul Harvest",
+        "type": "AA",
+        "subtype": "",
+        "class": "NONE",
+        "talent": "SHADOW",
+        "cost": 6,
+        "pitch": 3,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": true,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "gauntlets_of_tyrannical_rex",
+        "name": "Gauntlets of Tyrannical Rex",
+        "type": "E",
+        "subtype": "Arms",
+        "class": "BRUTE",
+        "talent": "NONE",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": 2,
+        "go_again": true,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": true,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "fallen_herald_yellow",
+        "name": "Fallen Herald",
+        "type": "AA",
+        "subtype": "",
+        "class": "NONE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 2,
+        "power": 6,
+        "block": -1,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "cleave_the_heavens_blue",
+        "name": "Cleave the Heavens",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 3,
+        "power": 4,
+        "block": 2,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "diabolic_offering_blue",
+        "name": "Diabolic Offering",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 1,
+        "pitch": 3,
+        "power": 0,
+        "block": 0,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "bloodrush_bellow_yellow",
+        "name": "Bloodrush Bellow",
+        "type": "A",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "NONE",
+        "cost": 1,
+        "pitch": 2,
+        "power": 0,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "endless_maw_red",
+        "name": "Endless Maw",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 3,
+        "pitch": 1,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "doomsday_blue",
+        "name": "Doomsday",
+        "type": "I",
+        "subtype": "",
+        "class": "NONE",
+        "talent": "SHADOW",
+        "cost": 0,
+        "pitch": 3,
+        "power": 0,
+        "block": -1,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": true,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "beast_within_yellow",
+        "name": "Beast Within",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "NONE",
+        "cost": 3,
+        "pitch": 2,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "pull_from_beyond_blue",
+        "name": "Pull from Beyond",
+        "type": "A",
+        "subtype": "",
+        "class": "NONE",
+        "talent": "SHADOW",
+        "cost": 0,
+        "pitch": 3,
+        "power": 0,
+        "block": 3,
+        "go_again": true,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "graveling_growl_red",
+        "name": "Graveling Growl",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 1,
+        "pitch": 1,
+        "power": 7,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "dread_screamer_blue",
+        "name": "Dread Screamer",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 3,
+        "power": 4,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "boneyard_marauder_red",
+        "name": "Boneyard Marauder",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 1,
+        "pitch": 1,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "scabskin_leathers",
+        "name": "Scabskin Leathers",
+        "type": "E",
+        "subtype": "Legs",
+        "class": "BRUTE",
+        "talent": "NONE",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": 2,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": true,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "carrion_husk",
+        "name": "Carrion Husk",
+        "type": "E",
+        "subtype": "Chest",
+        "class": "NONE",
+        "talent": "SHADOW",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": 6,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "rites_of_nightfall_blue",
+        "name": "Rites of Nightfall",
+        "type": "A",
+        "subtype": "",
+        "class": "NONE",
+        "talent": "SHADOW",
+        "cost": 1,
+        "pitch": 3,
+        "power": 0,
+        "block": 3,
+        "go_again": true,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "engulfing_shadows_yellow",
+        "name": "Engulfing Shadows",
+        "type": "DR",
+        "subtype": "",
+        "class": "NONE",
+        "talent": "SHADOW",
+        "cost": 0,
+        "pitch": 2,
+        "power": 0,
+        "block": 4,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "goremass_summoning_blue",
+        "name": "Goremass Summoning",
+        "type": "A",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 3,
+        "power": 0,
+        "block": 3,
+        "go_again": true,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "savage_sash",
+        "name": "Savage Sash",
+        "type": "E",
+        "subtype": "Chest",
+        "class": "BRUTE",
+        "talent": "NONE",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": 2,
+        "go_again": true,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": true,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "graveling_growl_yellow",
+        "name": "Graveling Growl",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 1,
+        "pitch": 2,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "hooves_of_the_shadowbeast",
+        "name": "Hooves of the Shadowbeast",
+        "type": "E",
+        "subtype": "Legs",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": 1,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": true,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "boneseer_skullcap",
+        "name": "Boneseer Skullcap",
+        "type": "E",
+        "subtype": "Head",
+        "class": "BRUTE",
+        "talent": "NONE",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": 2,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": true,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "mark_of_the_beast_yellow",
+        "name": "Mark of the Beast",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 2,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "feasting_shadowbeast_red",
+        "name": "Feasting Shadowbeast",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 1,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "feeding_frenzy_blue",
+        "name": "Feeding Frenzy",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 3,
+        "power": 4,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "vigorous_smashup_yellow",
+        "name": "Vigorous Smashup",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "NONE",
+        "cost": 3,
+        "pitch": 2,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "rumbling_hunger_blue",
+        "name": "Rumbling Hunger",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 3,
+        "power": 4,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "scowling_flesh_bag",
+        "name": "Scowling Flesh Bag",
+        "type": "E",
+        "subtype": "Head",
+        "class": "BRUTE",
+        "talent": "NONE",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": 2,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": true,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "beckoning_hunger_red",
+        "name": "Beckoning Hunger",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 3,
+        "pitch": 1,
+        "power": 7,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "battle_clearing_bellow_blue",
+        "name": "Battle Clearing Bellow",
+        "type": "A",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "NONE",
+        "cost": 3,
+        "pitch": 3,
+        "power": 0,
+        "block": 3,
+        "go_again": true,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "consuming_lash_yellow",
+        "name": "Consuming Lash",
+        "type": "AA",
+        "subtype": "",
+        "class": "BRUTE",
+        "talent": "SHADOW",
+        "cost": 2,
+        "pitch": 2,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": true
+    },
+    {
+        "id": "blasmophet_the_soul_harvester",
+        "name": "Blasmophet, the Soul Harvester",
+        "type": "T",
+        "subtype": "Demon,Ally",
+        "class": "NONE",
+        "talent": "SHADOW",
+        "cost": -1,
+        "pitch": 0,
+        "power": 6,
+        "block": -1,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 6,
+        "blood_debt": false
+    },
+    {
+        "id": "circlet_of_eternal_end",
+        "name": "Circlet of Eternal End",
+        "type": "E",
+        "subtype": "Head",
+        "class": "GENERIC",
+        "talent": "NONE",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": 2,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": true,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "quickdodge_flexors",
+        "name": "Quickdodge Flexors",
+        "type": "E",
+        "subtype": "Legs",
+        "class": "GENERIC",
+        "talent": "NONE",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": 0,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "exorcism_red",
+        "name": "Exorcism",
+        "type": "A",
+        "subtype": "",
+        "class": "GENERIC",
+        "talent": "NONE",
+        "cost": 1,
+        "pitch": 1,
+        "power": 0,
+        "block": 3,
+        "go_again": true,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "base_of_the_mountain",
+        "name": "Base of the Mountain",
+        "type": "E",
+        "subtype": "Legs",
+        "class": "GENERIC",
+        "talent": "NONE",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": 0,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": true,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
+    },
+    {
+        "id": "violent_gusto_red",
+        "name": "Violent Gusto",
+        "type": "AA",
+        "subtype": "",
+        "class": "GENERIC",
+        "talent": "NONE",
+        "cost": 2,
+        "pitch": 1,
+        "power": 6,
+        "block": 3,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false
     }
 ]

@@ -1,7 +1,8 @@
 """record.py のデッキの選び方: 複数のデッキから局ごと・席ごとに選ぶ、入れ替えデッキを作る、合法性を確かめる。
 
-- プール: data/pool.txt ∪ data/pool_v11.txt。カードの種類・部位・Legendary は tools/talishar/pool_meta.json
-  （`cat data/pool.txt data/pool_v11.txt | php tools/talishar/dump_cards.php /tmp/Talishar > tools/talishar/pool_meta.json`）。
+- プール: data/pool.txt ∪ data/pool_v11.txt（入れ替えの候補。v2 の Levia のプール data/pool_levia.txt は check_deck だけが見る）。
+  カードの種類・部位・Legendary・クラス・タレントは tools/talishar/pool_meta.json
+  （`cat data/pool.txt data/pool_v11.txt data/pool_levia.txt | php tools/talishar/dump_cards.php /tmp/Talishar > tools/talishar/pool_meta.json`）。
 - 入れ替えデッキ: 基本のリストから k 枚（0〜swap_max の一様）を抜き、プールの他のメインのカードを足す（同名 3 枚まで、
   Legendary は 1 枚）。メインは 60 枚にそろえる（基本が 60 枚を超えるときは無作為に抜く）。装備は部位ごとに候補から一様に選ぶ（部位の重複なし）。
 - runner.php はデッキの合法性を確かめないので、ここで守る（check_deck）。
@@ -46,6 +47,7 @@ def rules():
     return {"min_cards": _rust_const(ga, "CC_MIN_CARDS"), "max_cards": _rust_const("engine/src/game.rs", "MAX_DECK"),
             "max_copies": _rust_const(ga, "MAX_COPIES"), "max_legendary_copies": _rust_const(ga, "MAX_LEGENDARY_COPIES"),
             "max_equip": _rust_const(ga, "MAX_EQUIP"), "max_ally_cards": _rust_const("engine/src/game.rs", "MAX_ALLY"),
+            "max_weapons": _rust_const(ga, "MAX_WEAPONS"),
             "banned": banned}
 
 
@@ -67,7 +69,9 @@ def meta():
 
 def pool_ids(which="all"):
     """which: v1（pool.txt）、v11（pool_v11.txt）、all（両方）、またはカード ID のカンマ区切り（プールの中のものだけ）。"""
-    if "," in which or (which not in ("v1", "v11", "all")):
+    if which == "v2":
+        return read_pool("pool_levia.txt")
+    if "," in which or (which not in ("v1", "v11", "all", "v2")):
         allp = pool_ids("all")
         return [c for c in which.split(",") if c in allp]
     if which == "v1":
@@ -126,19 +130,37 @@ def load(path):
     return d
 
 
+def _bits(s):
+    return {x for x in (s or "").split(",") if x and x not in ("NONE", "GENERIC")}
+
+
+def class_allowed(hero, c, m):
+    """v2: カードのクラスがヒーローのクラスのどれか・Generic・クラスなしで、タレントがヒーローのタレントに含まれる（Rust の class_allowed）。"""
+    if hero not in m or c not in m:
+        return True
+    cls = _bits(m[c].get("class"))
+    return (not cls or bool(cls & _bits(m[hero].get("class")))) and _bits(m[c].get("talent")) <= _bits(m[hero].get("talent"))
+
+
 def check_deck(d, sizes=(MAIN_SIZE,), pool=None):
     """デッキの合法性（Gravy の CC）。問題の文字列の列を返す（空なら合法）。規則は Rust の parse_side と同じ
     （ただし未実装のカードと Ally の枚数の上限は見ない。モジュールの説明）。sizes はメインの枚数として許す値（既定 60 枚ちょうど）。"""
     m = meta()
     R = rules()
     banned = set(R["banned"])
-    pool = set(pool or pool_ids("all")) - banned
+    pool = set(pool or (pool_ids("all") + pool_ids("v2"))) - banned
     bad = []
     h = d.get("hero")
     if h in banned or h not in pool or h not in m or m[h]["type"] != "C":
         bad.append(f"not a hero in pool: {h}")
-    if d.get("weapons"):
-        bad.append(f"weapons are not supported: {d['weapons']}")
+    ws = d.get("weapons") or []
+    if len(ws) > R["max_weapons"]:
+        bad.append(f"too many weapons: {ws}")
+    for w in ws:
+        if w in banned or w not in pool or w not in m or m[w]["type"] != "W":
+            bad.append(f"not a weapon in pool: {w}")
+        elif not class_allowed(h, w, m):
+            bad.append(f"class/talent not allowed: {w}")
     n = sum(d["deck"].values())
     if n not in sizes or n > R["max_cards"] or n < R["min_cards"]:
         bad.append(f"main size {n}")
@@ -153,6 +175,8 @@ def check_deck(d, sizes=(MAIN_SIZE,), pool=None):
             continue
         if not is_main(m[c]):
             bad.append(f"not a main-deck card: {c}")
+        if not class_allowed(h, c, m):
+            bad.append(f"class/talent not allowed: {c}")
         if k > limit(c, m):
             bad.append(f"too many {c}: {k}")
     if len(d["equip"]) > R["max_equip"]:
@@ -162,6 +186,8 @@ def check_deck(d, sizes=(MAIN_SIZE,), pool=None):
         if e in banned or e not in pool or e not in m or m[e]["type"] != "E":
             bad.append(f"not an equipment in pool: {e}")
             continue
+        if not class_allowed(h, e, m):
+            bad.append(f"class/talent not allowed: {e}")
         slots[m[e]["subtype"]] += 1
     for s_, k in slots.items():
         if k > 1:

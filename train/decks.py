@@ -8,7 +8,8 @@
 ここの `validate` は入れ替え候補を作るための同じ規則の写しで、数（枚数の上下限・同名の上限・Ally の上限・禁止カード）は
 `gravy_py.gravy_deck_rules()` から取る。食い違わないことは train/tests/test_decks.py が候補 200 個で確かめる。
 規則: メイン min_cards 枚以上・エンジンの上限 max_cards 以下、同じカード（名前と色が同じ = 同じカード ID）max_copies 枚まで、
-Legendary は 1 枚まで、装備は部位ごとに 1 つ（5 つまで）、メインに装備/ヒーロー/トークンを入れない、武器なし、
+Legendary は 1 枚まで、装備は部位ごとに 1 つ（5 つまで）、メインに装備/ヒーロー/トークン/武器を入れない、武器は max_weapons まで、
+カードのクラス・タレントがヒーローに合う（v2: Rust の class_allowed）、
 Ally のカードはエンジンの上限（MAX_ALLY）まで、カード表に無いカード・未実装のカード・CC の禁止カード（data/banned_cc.txt）は不可。
 
     python3 -m train.decks check data/decks/*.json              # 合法性
@@ -29,7 +30,7 @@ from dataclasses import dataclass, field
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DECK = os.path.join(ROOT, "data", "decks", "gravy_best_1207.json")
 SLOTS = ("Head", "Chest", "Arms", "Legs", "Off-Hand")
-MAIN_TYPES_EXCLUDED = {"C", "E", "T"}  # ヒーロー・装備・トークン
+MAIN_TYPES_EXCLUDED = {"C", "E", "T", "W"}  # ヒーロー・装備・トークン・武器
 COLOR = {1: "red", 2: "yellow", 3: "blue"}
 
 
@@ -87,6 +88,14 @@ class CardDB:
     def max_copies(self, cid: str) -> int:
         return self.rules["max_legendary_copies"] if self.legendary(cid) else self.rules["max_copies"]
 
+    def class_allowed(self, hero: str, cid: str) -> bool:
+        """v2: カードのクラスがヒーローのクラスのどれか・Generic・クラスなしで、タレントがヒーローのタレントに含まれる（Rust の class_allowed）。"""
+        h, c = self.info.get(hero), self.info.get(cid)
+        if h is None or c is None:
+            return True
+        cls = int(c.get("class") or 0) & ~int(self.rules.get("generic_class", 0))
+        return (cls == 0 or cls & int(h.get("class") or 0) != 0) and (int(c.get("talent") or 0) & ~int(h.get("talent") or 0)) == 0
+
     def banned(self, cid: str) -> bool:
         return cid in self.rules["banned"]
 
@@ -98,12 +107,13 @@ class CardDB:
         ids = read_pool(pool_file) if pool_file else list(self.info)
         return [c for c in ids if self.is_main(c) and self.usable(c)]
 
-    def equip_pool(self, pool_file: str | None = None) -> dict[str, list[str]]:
+    def equip_pool(self, pool_file: str | None = None, hero: str | None = None) -> dict[str, list[str]]:
+        """部位 → 装備の候補。hero を渡すとそのヒーローのクラス・タレントに合うものだけ（v2）。"""
         ids = read_pool(pool_file) if pool_file else list(self.info)
         out: dict[str, list[str]] = {s: [] for s in SLOTS}
         for c in ids:
             s = self.slot(c)
-            if s in out and self.usable(c):
+            if s in out and self.usable(c) and (hero is None or self.class_allowed(hero, c)):
                 out[s].append(c)
         return out
 
@@ -194,8 +204,17 @@ def validate(d: dict, db: CardDB, min_cards: int | None = None, max_cards: int |
         errs.append(f"ヒーローでない: {d['hero']}")
     elif not db.usable(d["hero"]):
         errs.append(f"未実装のヒーロー: {d['hero']}")
-    if d.get("weapons"):
-        errs.append(f"武器はエンジンが扱わない: {d['weapons']}")
+    ws = d.get("weapons", []) or []
+    if len(ws) > R.get("max_weapons", 0):
+        errs.append(f"武器が {len(ws)} 個（{R.get('max_weapons', 0)} つまで）")
+    for w in ws:
+        c = db.get(w)
+        if c is None or c["type"] != "W":
+            errs.append(f"武器でない: {w}")
+        elif not db.usable(w):
+            errs.append(f"未実装の武器: {w}")
+        elif not db.class_allowed(d["hero"], w):
+            errs.append(f"ヒーローのクラス・タレントに合わない: {w}")
     seen_slots = {}
     if len(d.get("equip", [])) > R["max_equip"]:
         errs.append(f"装備が {len(d['equip'])} 個（{R['max_equip']} つまで）")
@@ -209,6 +228,8 @@ def validate(d: dict, db: CardDB, min_cards: int | None = None, max_cards: int |
             continue
         if not db.usable(e):
             errs.append(f"未実装の装備: {e}")
+        if not db.class_allowed(d["hero"], e):
+            errs.append(f"ヒーローのクラス・タレントに合わない: {e}")
         if s in seen_slots:
             errs.append(f"装備の部位 {s} が重なる: {seen_slots[s]} と {e}")
         seen_slots[s] = e
@@ -231,6 +252,8 @@ def validate(d: dict, db: CardDB, min_cards: int | None = None, max_cards: int |
             errs.append(f"メインに入れられない: {c}")
         if not db.usable(c):
             errs.append(f"未実装のカード: {c}")
+        if not db.class_allowed(d["hero"], c):
+            errs.append(f"ヒーローのクラス・タレントに合わない: {c}")
         if k > db.max_copies(c):
             errs.append(f"{c} が {k} 枚（{db.max_copies(c)} 枚まで{'、Legendary' if db.legendary(c) else ''}）")
         if db.is_ally(c):
@@ -253,6 +276,8 @@ def check(d: dict, db: CardDB, min_cards: int | None = None):
 def can_add(d: dict, c: str, db: CardDB) -> bool:
     """c を 1 枚足しても同名の上限・Ally の上限を超えない（枚数の合計は入れ替えなので見ない）。"""
     if not (db.is_main(c) and db.usable(c) and d["deck"].get(c, 0) < db.max_copies(c)):
+        return False
+    if not db.class_allowed(d["hero"], c):  # v2: Gravy に Levia のカードを足さない
         return False
     if db.is_ally(c):
         allies = sum(k for x, k in d["deck"].items() if db.is_ally(x))

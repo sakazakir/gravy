@@ -9,6 +9,8 @@ use serde_json::Value;
 #[derive(Clone, Debug, Default)]
 pub struct SideConfig {
     pub hero: u8,
+    /// v2: 武器（キャラクターの配列の hero の次。runner.php:48 の [hero, weapons, equip]）
+    pub weapons: Vec<u8>,
     pub equip: Vec<u8>,
     pub deck: Vec<u8>, // 先頭が一番上
     pub hand: Vec<u8>,
@@ -20,6 +22,8 @@ pub struct SideConfig {
     pub arsenal: Vec<u8>,
     /// 場の Ally（出た順。出たばかりではなく、使える状態で置く）
     pub allies: Vec<u8>,
+    /// v2: 追放（置く順。`(カード, 裏向き)`。runner.php は BanishCardForPlayer(…, "DECK", "DOWN" か "-") で置く）
+    pub banish: Vec<(u8, bool)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -86,6 +90,7 @@ impl Config {
             let d = &v[*key];
             let hero = d["hero"].as_str().ok_or("hero")?;
             c.p[k].hero = implemented_card(hero)?;
+            c.p[k].weapons = ids(&d["weapons"])?;
             c.p[k].equip = ids(&d["equip"])?;
             c.p[k].deck = ids(&d["deck"])?;
             c.p[k].hand = ids(&d["hand"])?;
@@ -93,8 +98,23 @@ impl Config {
             c.p[k].grave = ids(&d["grave"])?;
             c.p[k].arsenal = ids(&d["arsenal"])?;
             c.p[k].allies = ids(&d["allies"])?;
+            if let Some(a) = d["banish"].as_array() {
+                for x in a {
+                    let s = x.as_str().ok_or("card id must be a string")?;
+                    let (name, down) = match s.strip_suffix(":down") {
+                        Some(n) => (n, true),
+                        None => (s, false),
+                    };
+                    c.p[k].banish.push((implemented_card(name)?, down));
+                }
+            }
+            // インベントリ（Levia, Redeemed など）はエンジンに無い。runner は "inventory" があればそれを使う（無ければ CC の Levia に
+            // levia_redeemed を入れる）ので、空でないものは受け付けない（Blasmophet への変身の YESNO が出る。TODO.md）
+            if d["inventory"].as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+                return Err("scenario 'inventory' is not supported by the engine yet".to_string());
+            }
             // runner.php は読むがエンジンがまだ置けないゾーン。黙って無視すると両者が違う局面から始まるのでエラーにする
-            for key in ["banish", "auras", "items"] {
+            for key in ["auras", "items"] {
                 if d[key].as_array().map(|a| !a.is_empty()).unwrap_or(false) {
                     return Err(format!("scenario zone '{key}' is not supported by the engine yet"));
                 }
@@ -108,27 +128,38 @@ impl Config {
 
     /// デッキ JSON（data/decks/*.json）を両者に使い、seed で切り混ぜる（Python の make_scenario とは乱数が違う）。
     pub fn from_deck_json(s: &str, seed: u64) -> Result<Config, String> {
-        let v: Value = serde_json::from_str(s).map_err(|e| e.to_string())?;
-        let hero = implemented_card(v["hero"].as_str().ok_or("hero")?)?;
-        let equip = ids(&v["equip"])?;
-        let mut cards = Vec::new();
-        if let Some(m) = v["deck"].as_object() {
-            for (name, n) in m {
-                let id = implemented_card(name)?;
-                for _ in 0..n.as_u64().unwrap_or(0) {
-                    cards.push(id);
+        Config::from_deck_jsons(s, s, seed)
+    }
+
+    /// v2: 席ごとのデッキ JSON（p1 = s1、p2 = s2。Gravy 対 Levia）。同じデッキなら `from_deck_json` と同じ開始局面。
+    pub fn from_deck_jsons(s1: &str, s2: &str, seed: u64) -> Result<Config, String> {
+        let side = |s: &str| -> Result<(u8, Vec<u8>, Vec<u8>, Vec<u8>), String> {
+            let v: Value = serde_json::from_str(s).map_err(|e| e.to_string())?;
+            let hero = implemented_card(v["hero"].as_str().ok_or("hero")?)?;
+            let weapons = ids(&v["weapons"])?;
+            let equip = ids(&v["equip"])?;
+            let mut cards = Vec::new();
+            if let Some(m) = v["deck"].as_object() {
+                for (name, n) in m {
+                    let id = implemented_card(name)?;
+                    for _ in 0..n.as_u64().unwrap_or(0) {
+                        cards.push(id);
+                    }
                 }
             }
-        }
+            Ok((hero, weapons, equip, cards))
+        };
+        let sides = [side(s1)?, side(s2)?];
         let mut rng = Rng::new(seed);
         let mut c = Config::default();
         for k in 0..2 {
+            let (hero, ref weapons, ref equip, ref cards) = sides[k];
             let mut d = cards.clone();
             for i in (1..d.len()).rev() {
                 let j = rng.below(i + 1);
                 d.swap(i, j);
             }
-            c.p[k] = SideConfig { hero, equip: equip.clone(), hand: d[..4].to_vec(), deck: d[4..].to_vec(), life: None, ..Default::default() };
+            c.p[k] = SideConfig { hero, weapons: weapons.clone(), equip: equip.clone(), hand: d[..4].to_vec(), deck: d[4..].to_vec(), life: None, ..Default::default() };
         }
         c.first = (rng.next() & 1) as u8;
         check_ally_limit(&c)?; // v1.1 K3
@@ -197,6 +228,7 @@ impl Game {
             pending_naa: [0, 0],
             ctx: 0,
             rng: Rng::new(seed),
+            rig: Rig::default(),
             steps: 0,
         };
         for k in 0..2 {
@@ -204,10 +236,11 @@ impl Game {
             let pl = &mut g.p[k];
             pl.life = s.life.unwrap_or(ci(s.hero).ally_health as i16);
             pl.chr[0] = Equip { card: s.hero, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false };
-            for (i, &e) in s.equip.iter().enumerate().take(5) {
+            // キャラクターの配列: [hero, 武器…, 装備…]（runner.php:48）。合わせて 6 まで
+            for (i, &e) in s.weapons.iter().chain(s.equip.iter()).enumerate().take(5) {
                 pl.chr[i + 1] = Equip { card: e, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false };
             }
-            pl.n_chr = 1 + s.equip.len().min(5) as u8;
+            pl.n_chr = 1 + (s.weapons.len() + s.equip.len()).min(5) as u8;
             for &x in &s.hand {
                 pl.hand.push(x);
             }
@@ -219,6 +252,11 @@ impl Game {
         // runner は置いた後にクラス状態（今ターンの数）を元に戻し、層を空にする。効果（currentTurnEffects）は戻さない。
         for k in 0..2 {
             let s = &c.p[k];
+            // v2: 追放 → 墓地の順（runner.php の Rig the zones）。置いた後に今ターンの数（class state）を戻す
+            for &(x, down) in &s.banish {
+                g.banish_card(x, k as u8, F_DECK, if down { BM_DOWN } else { BM_NONE }, k as u8, crate::cards::levia::modified_power(&g, x, k as u8));
+            }
+            crate::cards::levia::reset_turn(&mut g.p[k]);
             for &x in &s.grave {
                 g.add_graveyard(x, k as u8, false);
             }

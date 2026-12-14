@@ -26,7 +26,9 @@ use crate::types::*;
 /// 観測の版。中身・並びを変えたら上げる（学習済みのネットは版が違うと使えない）。
 /// 版 3（v1.1）: フェイズ 25 種（CHOOSETRIGGERS・OPT）、効果 27 種（v1.1 のカードの効果）と Give No Quarter の残り回数、
 /// Ally のスロット 24・力カウンター、今ターンに引いた枚数、OPT で見ているカード、攻撃対象の区間 25。
-pub const OBS_VERSION: u32 = 3;
+/// 版 4（v2: Levia）: カードの表が 107 種に（NC）、末尾に v2 の区間（追放の裏向き・TT、Blood Debt、6 以上のパワーの数、ダイス、
+/// Levia のカードの効果 7 種、Blood Debt の誘発）。
+pub const OBS_VERSION: u32 = 4;
 
 /// カードの種類の数（ID 1..N_CARDS-1。0 は「なし」なので入れない）。
 pub const NC: usize = N_CARDS - 1;
@@ -101,9 +103,23 @@ const CHAIN_DIM: usize = 4 + (NC + 1) + 1 + N_FROM + TARGET_DIM + 2 + NC * 2 + 1
 const LAYER_DIM: usize = 1 + N_LK + (NC + 1) + 1 + N_LK + NC * 2;
 const CARDVEC_DIM: usize = NC * 12;
 const KNOW_DIM: usize = 2 * KN_TOP * (NC + 1) + 5 + 6 * NC + OPT_SEEN * (NC + 1);
+/// v2（Levia）の今ターンの効果（cards/levia.rs。この並びが区間の並び）
+const V2_EFF_IDS: [u8; 7] = [
+    crate::cards::levia::E_MAW,
+    crate::cards::levia::E_SCREAM_R,
+    crate::cards::levia::E_SCREAM_B,
+    crate::cards::levia::E_BELLOW,
+    crate::cards::levia::E_BELLOW_GA,
+    crate::cards::levia::E_GAUNT,
+    crate::cards::levia::E_SASH,
+];
+const V2_EFF_NAMES: [&str; 7] = ["eff.endless_maw", "eff.dread_screamer_r", "eff.dread_screamer_b", "eff.bloodrush_bellow", "eff.bloodrush_bellow_ga", "eff.gauntlets_rex", "eff.savage_sash"];
+/// v2 の区間（観測の末尾に足した。既存の区間の名前・並びは変えない）: 席ごとに追放・Blood Debt・6 以上のパワーの数（8）と効果（7）、
+/// 全体に Blood Debt の誘発の層（1）
+const V2_DIM: usize = 2 * (8 + V2_EFF_IDS.len()) + 1;
 
 /// 方策の観測の長さ。
-pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM;
+pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM + V2_DIM;
 /// critic 用の追加の長さ。
 pub const COBS_DIM: usize = NC * 3 + 2 * TOP_K * (NC + 1);
 
@@ -512,6 +528,39 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     for (j, name) in OPT_NAMES.iter().enumerate() {
         s.oh("me.", name, NC + 1, if j < k { seen[j] as usize } else { usize::MAX });
     }
+
+    // ---------------- v2（Levia）: 追放・Blood Debt・無作為・効果 ----------------
+    // 追放のカードの内訳（表・裏とも）は上の cards.banish、武器の状態は装備のスロット（EQUIP_CARDS に武器も入る）にある
+    for (who, pre) in [(v, "v2.me."), (o, "v2.op.")] {
+        let pl = &g.p[who as usize];
+        let mut down = 0;
+        let mut tt = 0;
+        for (i, &c) in pl.banish.as_slice().iter().enumerate() {
+            down += (c & FACE_DOWN != 0) as i32;
+            tt += (i < 128 && pl.ban_tt >> i & 1 != 0) as i32;
+        }
+        s.s(pre, "banish_down", down, 10);
+        s.s(pre, "banish_tt", tt, 3);
+        s.s(pre, "blood_debt_in_banish", g.blood_debt_count(who) as i32, 10);
+        s.s(pre, "num6_put", pl.num6_put as i32, 2); // Levia の能力・Graveling Growl・Diabolic Offering が見る
+        s.s(pre, "num6_ban", pl.num6_ban as i32, 2);
+        s.s(pre, "num6_disc", pl.num6_disc as i32, 2);
+        s.s(pre, "bd_banished", pl.bd_banished as i32, 3);
+        s.s(pre, "die_roll", pl.die_roll as i32, 6);
+        let mut eff = [0i32; 7];
+        for e in &g.eff[..g.n_eff as usize] {
+            if e.player == who {
+                if let Some(k) = V2_EFF_IDS.iter().position(|&x| x == e.id) {
+                    eff[k] += 1;
+                }
+            }
+        }
+        for k in 0..V2_EFF_IDS.len() {
+            s.s(pre, V2_EFF_NAMES[k], eff[k], 2);
+        }
+    }
+    let bd = layers.iter().filter(|l| l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT).count();
+    s.s("v2.", "blood_debt_trigger", bd as i32, 1);
 }
 
 /// 観測の表に入らない値が局面にあれば、その説明を返す（フェイズ・効果 ID・Ally の数。one-hot は範囲外を黙って落とすので、
@@ -521,7 +570,7 @@ pub fn uncovered(g: &Game) -> Option<String> {
         return Some(format!("phase {} / turn2 {} が N_PHASES {} の外", g.phase, g.turn2, N_PHASES));
     }
     for e in &g.eff[..g.n_eff as usize] {
-        if EFF_SLOT[e.id as usize] == 0xFF {
+        if EFF_SLOT[e.id as usize] == 0xFF && !V2_EFF_IDS.contains(&e.id) {
             return Some(format!("効果 ID {} が EFF_IDS に無い", e.id));
         }
     }
