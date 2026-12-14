@@ -76,14 +76,15 @@ async function api(path, body) {
 }
 
 function side(p, who) {
-  const eq = p.equip.map(e => chip(e, (e.status !== 2 || e.tapped) ? 'used' : '') + (e.counters ? `<small>（防御 ${e.counters > 0 ? '+' : ''}${e.counters}）</small>` : '')).join(' ');
+  const eq = p.equip.map(e => chip(e, (e.status !== 2 || e.tapped) ? 'used' : '') + (e.tapped ? '<small>（タップ）</small>' : '') + (e.counters ? `<small>（防御 ${e.counters > 0 ? '+' : ''}${e.counters}）</small>` : '')).join(' ');
   const al = p.allies.length ? p.allies.map(a => chip(a, a.tapped ? 'used' : '') + `<small> ライフ${a.life}${a.tapped ? '・タップ' : ''}</small>`).join(' ') : '<span class="waiting">なし</span>';
   const hand = who === 'op' ? `<span class="chip">${p.hand_count} 枚</span>` : chips(p.hand);
   const ars = p.arsenal.length ? chips(p.arsenal) : (p.arsenal_down ? '<span class="chip">裏向き 1 枚</span>' : '<span class="waiting">なし</span>');
-  return `<div class="row"><span class="life">${p.life}</span>${chip(p.hero)} <b>${who === 'op' ? 'AI' : 'あなた'}</b>
+  return `<div class="row"><span class="life">${p.life}</span>${chip(p.hero, p.hero.tapped ? 'used' : '')}${p.hero.tapped ? '<small>（タップ）</small>' : ''} <b>${who === 'op' ? 'AI' : 'あなた'}</b>
       <span class="lbl" style="margin-left:auto">山札 ${p.deck_count} 枚・リソース ${p.resources}</span></div>
     <div class="row"><span class="lbl">手札</span>${hand}</div>
     <div class="row"><span class="lbl">アーセナル</span>${ars}</div>
+    ${(p.known_top || []).length ? `<div class="row"><span class="lbl">山札の上（あなたが知っている）</span>${chips(p.known_top)}</div>` : ''}
     <div class="row"><span class="lbl">装備</span>${eq || '<span class="waiting">なし</span>'}</div>
     <div class="row"><span class="lbl">Ally</span>${al}</div>
     <div class="row"><span class="lbl">アイテム</span>${chips(p.items)}</div>

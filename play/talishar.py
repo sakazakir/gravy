@@ -61,6 +61,7 @@ class Bridge:
         self.ver = 0
         self.tokens: dict[str, list[int]] = {}
         self.multi: list[int] | None = None       # 1 か所に 2 つ以上の手: どれかを聞く窓
+        self.peek_sent = None                     # 画面へ PEEK（デッキの上を見た）を送った (Game, peek_seq)
         self.cond = threading.Condition()
         self.lock = threading.Lock()
 
@@ -243,14 +244,14 @@ class Bridge:
             for k, (c, st, dc, tp) in enumerate(pl["char"]):
                 info = tbl.get(c, {})
                 if k == 0:
-                    eq.append(card(c, ctrl, ("char", k) if mine_side else None, slot="Hero", type="C"))
+                    eq.append(card(c, ctrl, ("char", k) if mine_side else None, slot="Hero", type="C", tapped=int(tp)))
                     continue
                 slot = SLOT.get(info.get("subtype", ""), "Head")
                 eq.append(card(c, ctrl, ("char", k) if mine_side else None, slot=slot, type="E", defCounters=int(dc),
-                               overlay=1 if (tp or st != 2) else 0))
+                               tapped=int(tp), overlay=1 if st != 2 else 0))
             out[f"{pre}Equipment"] = eq
             out[f"{pre}Allies"] = [card(c, ctrl, ("ally", k) if mine_side else None, lifeCounters=int(lf), type="A",
-                                        overlay=1 if tp else 0)
+                                        tapped=int(tp), overlay=1 if st != 2 else 0)
                                    for k, (c, st, lf, tp) in enumerate(pl.get("ally_state", []))]
             out[f"{pre}Items"] = [card(c, ctrl, ("item", k) if mine_side else None, type="T") for k, c in enumerate(pl["items"])]
             out[f"{pre}Auras"] = [card(c, ctrl, type="T") for c in pl["auras"]]
@@ -340,11 +341,22 @@ class Bridge:
             out["lastPlayedCard"] = {"cardNumber": BACK}
         out["lastUpdate"] = self.ver
         out.update(MyPlaymat=0, TheirPlaymat=0, chatEnabled=False, isPrivate=True, isReplay=False, landmarks=[],
-                   newEvents={"eventArray": []}, fullRematchAccepted=False)
+                   newEvents={"eventArray": self._events(g)}, fullRematchAccepted=False)
         if initial:
             out["initialLoad"] = {"playerName": "Player 1", "opponentName": "AI " + str(g.meta.get("ckpt", "")),
                                   "isOpponentAI": True, "gameFormat": "cc"}
         return out
+
+    def _events(self, g: Game) -> list[dict]:
+        """一度だけ送るイベント。PEEK = 人が自分のデッキの上を知った（Compass など。画面は山札の上にそのカードを出す）。"""
+        ev = []
+        key = (id(g), g.peek_seq)
+        if key != self.peek_sent:
+            first = self.peek_sent is None or self.peek_sent[0] != id(g)
+            self.peek_sent = key
+            if g.peek_card and g.over is None and not (first and g.peek_seq == 0):
+                ev.append({"eventType": "PEEK", "eventValue": f"1:{g.peek_card}"})
+        return ev
 
     def _popup(self, mine, d, cards, buttons, pass_idx) -> dict:
         if not mine:
