@@ -353,6 +353,9 @@ fn layer_step_power(g: &Game, p: u8, c: u8) -> i16 {
         match e.id {
             E_BELLOW if ci(c).class & CL_BRUTE != 0 => pow += 2,
             E_GAUNT => pow += 1,
+            // Exorcism は攻撃がチェインに乗るまで効果に残り、どのカードにも効く（IARCards.php:4820-4826）。
+            // 層のステップの攻撃力にも入る（LayerStepPower、CombatChain.php:2195）
+            super::levia_k3::E_EXOR => pow += 3,
             _ => {}
         }
     }

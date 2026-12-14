@@ -45,3 +45,23 @@ fn consuming_lash_from_arsenal_needs_blasmophet() {
         assert_eq!(legal(&g).contains(&Action::new(A_ARS_PLAY, 0)), blasmo, "Blasmophet {blasmo}");
     }
 }
+
+/// Savage Sash のコスト減は層のステップの攻撃力（LayerStepPower、CombatChain.php:2195）で見る。そこには効果に残っている
+/// Exorcism の +3（IARCards.php:4820-4826）も入るので、パワー 4 の Dread Screamer がコスト 1 で出せる。
+/// 統合の記録 /tmp/integ/rec2/levia_all_b_vs_gravy_best_1207/g90706 #69 で見つかった。
+#[test]
+fn savage_sash_counts_exorcism_power() {
+    for exor in [false, true] {
+        let mut l = levia(&[], &vec![WRECKER_ROMP_BLUE; 20]);
+        l.arsenal = vec![DREAD_SCREAMER_BLUE];
+        l.grave = vec![ROCKYARD_RODEO_BLUE; 3]; // Dread Screamer は墓地に表向き 3 枚が要る
+        let mut g = Game::new(&Config { p: [gravy(&GRAVY_EQ, &[], &vec![MURDEROUS_RABBLE_BLUE; 20]), l], first: 1, turn: 1 }, 7);
+        assert_eq!((g.phase, g.current), (PH_M, 1));
+        g.add_effect(gravy_engine::cards::levia::E_SASH, 1, 0);
+        if exor {
+            g.add_effect(gravy_engine::cards::levia_k3::E_EXOR, 1, 0);
+        }
+        g.p[1].res = 1;
+        assert_eq!(legal(&g).contains(&Action::new(A_ARS_PLAY, 0)), exor, "Exorcism {exor}");
+    }
+}
