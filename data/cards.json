@@ -2205,7 +2205,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "rumbling_hunger_blue",
@@ -2458,6 +2458,29 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
+    },
+    {
+        "id": "vigor",
+        "name": "Vigor",
+        "type": "T",
+        "subtype": "Aura",
+        "class": "GENERIC",
+        "talent": "NONE",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": -1,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false,
+        "pool": "v2",
+        "implemented": true
     }
 ]

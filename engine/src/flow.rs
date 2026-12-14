@@ -1295,6 +1295,7 @@ impl Game {
         self.cc_leyline = 0;
         self.cc_fearless = 0;
         self.cc_k3 = 0; // v2 K3
+        self.cc_k3_name = 0;
         if chain_closed {
             self.reset_combat_chain_state();
             self.phase = PH_M;
@@ -1500,6 +1501,7 @@ impl Game {
         self.main = 1 - self.main;
         self.current = self.main;
         cards::levia::start_turn(self); // v2: StartTurnAbilities の装備（Carrion Husk）
+        cards::levia_k3::start_turn(self); // v2 K3: AuraStartTurnAbilities（Vigor）
         self.add_layer(Layer { kind: LK_STARTTURN, player: self.main, ..Default::default() });
         self.layer_prio = [true, true];
         self.process_dq();

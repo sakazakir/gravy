@@ -37,6 +37,14 @@ pub const OP_K3_BOTM_OPTS: u8 = 231;
 pub const OP_K3_BOTM_BANISH: u8 = 232;
 /// Base of the Mountain: SPECIFICCARD MOUNTAINBASE（DecisionQueueEffects.php:1252-1273）
 pub const OP_K3_BOTM_ADD: u8 = 233;
+/// Violent Gusto: MULTIZONEINDICES THEIRAURAS → MAYCHOOSEMULTIZONE（IARCards.php:5012-5013）
+pub const OP_K3_GUSTO_OPTS: u8 = 234;
+/// Violent Gusto: 選んだオーラを手札に戻し（トークンは消える）、名前を攻撃に付ける（IARCards.php:5017-5027）
+pub const OP_K3_GUSTO_DO: u8 = 235;
+/// Vigorous Smashup: DECKCARDS 0 → YESNO「公開したカードを下に送るか」（SUPCards.php:3180-3183。デッキが空なら PASS）
+pub const OP_K3_SINK_ASK: u8 = 236;
+/// Vigorous Smashup: FINDINDICES TOPDECK → MULTIREMOVEDECK → ADDBOTDECK（SUPCards.php:3186-3188）
+pub const OP_K3_SINK_DO: u8 = 237;
 
 // ---- 誘発の引数（TR_*、K3 の範囲 70〜89。Layer.ability）----
 /// Exorcism の命中時の誘発（EFFECTHITEFFECT）
@@ -45,6 +53,9 @@ pub const TR_K3_EXOR_HIT: u8 = 70;
 /// NetworkingLibraries.php:2378-2390、WTRCards.php:3456-3470）
 pub const TR_K3_INTIMIDATE: u8 = 71;
 /// ORDERTRIGGERS の並べ替えの鍵（"INTIMIDATE"）と $EffectContext
+/// Violent Gusto の攻撃時の誘発（ATTACKTRIGGER）と命中時の誘発（ONHITEFFECT）
+pub const TR_K3_GUSTO_ATTACK: u8 = 72;
+pub const TR_K3_GUSTO_HIT: u8 = 73;
 pub const ORDER_KEY_INT: u8 = 0xFC;
 pub const CTX_INTIMIDATE: u8 = 0xFC;
 
@@ -117,6 +128,7 @@ pub fn zone_name(g: &Game) -> &'static str {
     match g.prompt_card {
         CIRCLET_OF_ETERNAL_END => "theirbanish",
         SCOWLING_FLESH_BAG => "mychar",
+        VIOLENT_GUSTO_RED => "theirauras",
         _ => "?",
     }
 }
@@ -126,6 +138,7 @@ pub fn mz_string(g: &Game, o: Opt) -> String {
     match g.prompt_card {
         CIRCLET_OF_ETERNAL_END => format!("THEIRBANISH-{}", o.idx as usize * 3),
         SCOWLING_FLESH_BAG => "MYCHAR-0".to_string(),
+        VIOLENT_GUSTO_RED => format!("THEIRAURAS-{}", o.idx as usize * 15), // AuraPieces
         _ => "?".to_string(),
     }
 }
@@ -136,6 +149,7 @@ pub fn opt_card(g: &Game, o: Opt) -> u8 {
     match g.prompt_card {
         CIRCLET_OF_ETERNAL_END => g.p[th].banish.c[o.idx as usize] & 0x7f,
         SCOWLING_FLESH_BAG => g.p[1 - th].hero(),
+        VIOLENT_GUSTO_RED => g.p[th].auras.c[o.idx as usize],
         _ => 0,
     }
 }
@@ -233,6 +247,75 @@ pub fn on_attack(g: &mut Game, _card: u8, _from: u8) {
     }
 }
 
+/// ヒット時の誘発のうち、攻撃のカード自身の分（AddOnHitTrigger、NetworkingLibraries.php:2028-2037。効果の誘発より先）。
+/// Violent Gusto は名前を付けていて、ヒーローに当たったときだけ（IARCards.php:5029-5032）。
+pub fn attack_hit_triggers(g: &mut Game, hero: bool) {
+    if hero && g.n_chain > 0 && g.chain[0].card == VIOLENT_GUSTO_RED && g.chain[0].from != F_PLAY && g.cc_k3_name != 0 {
+        g.add_layer(Layer { kind: LK_TRIGGER, player: g.main, card: VIOLENT_GUSTO_RED, ability: TR_K3_GUSTO_HIT, ..Default::default() });
+    }
+}
+
+/// オーラを「手札に戻す」（AuraCard::Bounce、Classes/Auras.php:183-191）: トークンは消え、カードは持ち主の手札へ。
+fn bounce_aura(g: &mut Game, player: u8, i: usize) {
+    let pl = player as usize;
+    if i >= g.p[pl].auras.len() {
+        return;
+    }
+    let c = g.p[pl].auras.remove(i);
+    if ci(c).ty != TY_TOKEN {
+        g.p[pl].hand.push(c);
+        g.kn_hand_add(player, c);
+    }
+}
+
+// ======================= Clash（Vigorous Smashup） =======================
+/// clash で公開したデッキの上のカードのパワー（ClashLogic、Keywords.php:100-117）。None は「パワーを持たない」（デッキが空で
+/// 公開できない、または攻撃アクションでなくパワー 0）。
+fn clash_power(g: &mut Game, p: u8) -> Option<i16> {
+    let pl = p as usize;
+    if g.p[pl].deck.is_empty() {
+        return None;
+    }
+    g.kn_reveal_top(p, 1);
+    let c = g.p[pl].deck.c[0];
+    let pow = levia::modified_power(g, c, p);
+    if ci(c).ty != TY_ATTACK && pow == 0 {
+        None
+    } else {
+        Some(pow)
+    }
+}
+
+/// Clash（Keywords.php:93-172）: 両者がデッキの上を公開し、パワーの大きい方（片方だけパワーを持てばその方）が勝つ。
+/// 同じ・両方持たないなら勝者なし。戻り値は勝者。
+fn clash(g: &mut Game) -> Option<u8> {
+    let a = clash_power(g, 0);
+    let b = clash_power(g, 1);
+    match (a, b) {
+        (Some(x), Some(y)) if x > y => Some(0),
+        (Some(x), Some(y)) if y > x => Some(1),
+        (Some(_), None) => Some(0),
+        (None, Some(_)) => Some(1),
+        _ => None,
+    }
+}
+
+/// ターンの始め（AuraStartTurnAbilities、AuraAbilities.php:654-,795-800）: 新しい手番の Vigor を後ろから壊し、1 つにつき {r} を 1 得る。
+pub fn start_turn(g: &mut Game) {
+    let m = g.main as usize;
+    if g.p[m].auras.is_empty() {
+        return;
+    }
+    let mut i = g.p[m].auras.len();
+    while i > 0 {
+        i -= 1;
+        if g.p[m].auras.c[i] == VIGOR {
+            g.p[m].auras.remove(i);
+            g.p[m].res += 1;
+        }
+    }
+}
+
 /// ヒット時の誘発のうち、攻撃のバフ（combatChain[10]）の分（NetworkingLibraries.php:2071-2076。効果・装備の誘発の後）。
 /// Exorcism はヒーローに当たったときだけ（HeroHitTrigger、IARCards.php:4828-4830）。
 pub fn buff_hit_triggers(g: &mut Game, hero: bool) {
@@ -293,6 +376,12 @@ pub fn play_ability(g: &mut Game, l: Layer) {
         BATTLE_CLEARING_BELLOW_BLUE => g.add_effect(E_BCB, p, 0),
         // IARCards.php:4815-4818
         EXORCISM_RED => g.add_effect(E_EXOR, p, 0),
+        // IARCards.php:5003-5007: 攻撃対象がヒーローなら攻撃時の誘発
+        VIOLENT_GUSTO_RED => {
+            if g.is_hero_attack_target() {
+                g.add_layer(Layer { kind: LK_TRIGGER, player: p, card: VIOLENT_GUSTO_RED, ability: TR_K3_GUSTO_ATTACK, ..Default::default() });
+            }
+        }
         _ => {}
     }
 }
@@ -301,7 +390,8 @@ pub fn play_ability(g: &mut Game, l: Layer) {
 pub fn on_block_resolve(g: &mut Game, card: u8, player: u8, _i: usize) {
     match card {
         // Base of the Mountain も誘発（CombatChain.php:1053-1060）
-        BONESEER_SKULLCAP | CIRCLET_OF_ETERNAL_END | BASE_OF_THE_MOUNTAIN => {
+        // Vigorous Smashup も誘発（SUPCards.php:3168-3170）
+        BONESEER_SKULLCAP | CIRCLET_OF_ETERNAL_END | BASE_OF_THE_MOUNTAIN | VIGOROUS_SMASHUP_YELLOW => {
             g.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
         }
         // CombatChain.php:1067-1074: 威圧するヒーローを選んでから誘発を積む（決定キュー。どれも「前が PASS なら飛ばす」）
@@ -500,6 +590,35 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
                 g.add_dq(OP_K3_BOTM_ADD, p, 0, true);
             }
         }
+        // IARCards.php:5009-5015: 相手のオーラを 1 つ選んでよい
+        (VIOLENT_GUSTO_RED, TR_K3_GUSTO_ATTACK) => {
+            g.add_dq(OP_K3_GUSTO_OPTS, p, 0, false);
+            g.add_dq(OP_K3_GUSTO_DO, p, 0, true);
+        }
+        // IARCards.php:5045-5055: 付けた名前の相手のオーラを全部手札に戻す（後ろから）
+        (VIOLENT_GUSTO_RED, TR_K3_GUSTO_HIT) => {
+            let d = g.def();
+            let name = g.cc_k3_name;
+            if name != 0 {
+                let mut i = g.p[d as usize].auras.len();
+                while i > 0 {
+                    i -= 1;
+                    if ci(g.p[d as usize].auras.c[i]).name == ci(name).name {
+                        bounce_aura(g, d, i);
+                    }
+                }
+            }
+        }
+        // SUPCards.php:3172-3191: clash（すぐ行う）→ 勝者に Vigor（WONCLASH、Keywords.php:174-197、SUPCards.php:3193-3195）→
+        // 自分の公開したカードをデッキの下に送ってよい
+        (VIGOROUS_SMASHUP_YELLOW, _) => {
+            if let Some(w) = clash(g) {
+                g.p[w as usize].auras.push(VIGOR);
+            }
+            g.add_dq(OP_K3_SINK_ASK, p, 0, true);
+            g.add_dq(OP_C_NOPASS, p, 0, true);
+            g.add_dq(OP_K3_SINK_DO, p, 0, true);
+        }
         // IARCards.php:5206-5212: デッキの上を公開し、パワーが 6 未満ならデッキの下へ（空なら何もしない）
         (BONESEER_SKULLCAP, _) => {
             if g.p[pl].deck.is_empty() {
@@ -634,6 +753,42 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 }
             }
             Ret::Static(Lr::Num(1))
+        }
+        OP_K3_GUSTO_OPTS => {
+            let n = g.p[o as usize].auras.len();
+            if n == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            g.n_opts = 0;
+            for i in 0..n {
+                push_opt(g, Z_K3, i);
+            }
+            prompt(g, PH_MAYCHOOSEMZ, VIOLENT_GUSTO_RED)
+        }
+        OP_K3_GUSTO_DO => {
+            let Lr::Mz(Z_K3, i) = last else { return Ret::Static(Lr::Pass) };
+            let i = i as usize;
+            if i < g.p[o as usize].auras.len() {
+                g.cc_k3_name = g.p[o as usize].auras.c[i];
+                bounce_aura(g, o, i);
+            }
+            Ret::Static(last)
+        }
+        OP_K3_SINK_ASK => {
+            if g.p[pl].deck.is_empty() {
+                return Ret::Static(Lr::Pass);
+            }
+            g.n_opts = 0;
+            prompt(g, PH_YESNO, VIGOROUS_SMASHUP_YELLOW)
+        }
+        OP_K3_SINK_DO => {
+            if !g.p[pl].deck.is_empty() {
+                let c = g.p[pl].deck.remove(0);
+                g.kn_deck_removed(p, 0, c, false);
+                g.p[pl].deck.push(c);
+                g.kn_put_bottom(p);
+            }
+            Ret::Static(last)
         }
         OP_K3_CIRCLET_DO => {
             let Lr::Mz(Z_K3, i) = last else { return Ret::Static(Lr::Pass) };

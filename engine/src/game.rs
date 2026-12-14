@@ -323,6 +323,8 @@ pub struct Game {
     pub cc_fearless: i8,    // Fearless のパワー減
     /// v2 K3: 今のリンクの攻撃に付いたバフなど（cards/levia_k3.rs の CC_*。リンクの終わりに 0）
     pub cc_k3: u8,
+    /// v2 K3: Violent Gusto が名前を付けたオーラ（カード ID。0 = なし。リンクの終わりに 0）
+    pub cc_k3_name: u8,
     // 今ターンの効果
     pub eff: [Effect; MAX_EFF],
     pub n_eff: u8,

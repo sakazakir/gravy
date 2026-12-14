@@ -5,7 +5,7 @@
 
 use crate::types::*;
 
-pub const N_CARDS: usize = 108;
+pub const N_CARDS: usize = 109;
 /// v1（data/pool.txt）のカードの数（ID 1..=N_V1）
 pub const N_V1: usize = 30;
 /// v1.1 までのカードの数（ID 1..=N_V11。v2 = Levia のカードはその後ろ）
@@ -117,6 +117,7 @@ pub const QUICKDODGE_FLEXORS: u8 = 104;
 pub const EXORCISM_RED: u8 = 105;
 pub const BASE_OF_THE_MOUNTAIN: u8 = 106;
 pub const VIOLENT_GUSTO_RED: u8 = 107;
+pub const VIGOR: u8 = 108;
 
 pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
@@ -215,7 +216,7 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "mark_of_the_beast_yellow", name: "Mark of the Beast", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
     CardInfo { id: "feasting_shadowbeast_red", name: "Feasting Shadowbeast", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
     CardInfo { id: "feeding_frenzy_blue", name: "Feeding Frenzy", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
-    CardInfo { id: "vigorous_smashup_yellow", name: "Vigorous Smashup", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "vigorous_smashup_yellow", name: "Vigorous Smashup", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "rumbling_hunger_blue", name: "Rumbling Hunger", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
     CardInfo { id: "scowling_flesh_bag", name: "Scowling Flesh Bag", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "beckoning_hunger_red", name: "Beckoning Hunger", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 1, power: 7, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
@@ -226,7 +227,8 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "quickdodge_flexors", name: "Quickdodge Flexors", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "exorcism_red", name: "Exorcism", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "base_of_the_mountain", name: "Base of the Mountain", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
-    CardInfo { id: "violent_gusto_red", name: "Violent Gusto", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "violent_gusto_red", name: "Violent Gusto", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
+    CardInfo { id: "vigor", name: "Vigor", ty: TY_TOKEN, sub: SUB_AURA, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
 ];
 
 /// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。
@@ -344,6 +346,7 @@ pub fn card_by_id(s: &str) -> Option<u8> {
         "exorcism_red" => Some(105),
         "base_of_the_mountain" => Some(106),
         "violent_gusto_red" => Some(107),
+        "vigor" => Some(108),
         _ => None,
     }
 }
