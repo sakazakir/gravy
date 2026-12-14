@@ -9,10 +9,11 @@
 やり方:
 - 元の重みは同じ名前の所へそのまま写す。幅を広げた層は、元の重みを左上に置き、「元のユニットが新しいユニットを読む」重みを 0 にする
   （新しいユニットは無作為の重みで入力を読むが、元のユニットと出力には最初は届かない）。
-- 足した部品（model.ResBlock・model.CardAttention）は出力側が 0 で始まるので、足した直後は何も変えない。
+- 足した部品（model.ResBlock・model.CardAttention）は出力に 0 で始まるスカラーを掛けるので、足した直後は何も変えない。
 - 働いていないユニットの作り直し（--redo）: チェックポイントの方策で対局を少し進めて局面を集め、そのどれでも出力が 0 の隠れユニットについて、
   入ってくる重みを初期値に戻し、出ていく重みを 0 にする（集めた局面では出力は変わらない。そのユニットは勾配が届かず学習できなく
-  なっていたので、使える状態に戻す）。他の変更と一緒に指定したら、作り直しが先。
+  なっていたので、使える状態に戻す）。判定に使わなかった局面（同じ対局をさらに進めたもの）で方策の KL と価値の差を測って記録し、
+  大きければ止める（判定の局面に偏りがあると、よそで働いていたユニットまで作り直してしまうため）。他の変更と一緒に指定したら、作り直しが先。
 - 最適化（Adam）の状態は、元のパラメーターの分を引き継ぐ（広げた層は左上に置く）。同じテンソルの中の新しい成分（広げた分・作り直した分）は、
   勾配の平均を 0、勾配の 2 乗の平均を「そのテンソルの元の成分の平均」にする（0 にすると、ステップ数が大きく偏りの補正が効かないので、
   最初の数百回の更新が他の成分の数倍の大きさになる）。新しいテンソル（足した部品）は空から（ふつうの Adam の始まり方）。
@@ -141,9 +142,29 @@ def alive_units(net, obs: torch.Tensor, cobs: torch.Tensor, chunk: int = 8192) -
     return res
 
 
-def redo(ck: dict, obs: torch.Tensor, cobs: torch.Tensor, seed: int = 0) -> dict:
+# 作り直しの確かめ: 判定に使わなかった局面での、方策の KL（平均）と価値（tanh の後）の差（最大）の上限
+REDO_MAX_KL = 1e-3
+REDO_MAX_DV = 0.05
+
+
+@torch.no_grad()
+def compare_on(old_net, new_net, obs: torch.Tensor, cobs: torch.Tensor, mask: torch.Tensor, chunk: int = 8192) -> dict:
+    """局面ごとの方策の KL(元 || 新) の平均・最大と、価値の差の最大。"""
+    kls, dvs = [], []
+    for i in range(0, obs.shape[0], chunk):
+        o, c, m = obs[i : i + chunk], cobs[i : i + chunk], mask[i : i + chunk]
+        lo, ln = old_net.logits(o, m), new_net.logits(o, m)
+        po = torch.softmax(lo, -1)
+        kls.append((po * (torch.log_softmax(lo, -1) - torch.log_softmax(ln, -1))).sum(-1))
+        dvs.append((old_net.value(o, c) - new_net.value(o, c)).abs())
+    kl, dv = torch.cat(kls), torch.cat(dvs)
+    return dict(kl_mean=float(kl.mean()), kl_max=float(kl.max()), dv_max=float(dv.max()), n=int(kl.numel()))
+
+
+def redo(ck: dict, obs: torch.Tensor, cobs: torch.Tensor, seed: int = 0, val=None) -> dict:
     """働いていないユニット（obs・cobs のどの局面でも出力が 0）を作り直したチェックポイント（dict）を返す。型は変えない。
-    入ってくる重みは作りたてと同じ分布（直交、gain √2）・バイアス 0、出ていく重みは 0。与えた局面では出力は変わらない。"""
+    入ってくる重みは作りたてと同じ分布（直交、gain √2）・バイアス 0、出ていく重みは 0。与えた局面では出力は変わらない。
+    val = (obs, cobs, mask) を渡すと、その局面（判定に使っていないもの）で方策の KL と価値の差を測って記録し、上限を超えたら止める。"""
     cfg = ck["net_config"]
     if cfg.get("res_blocks") or cfg.get("v_res_blocks") or cfg.get("attn") is not None:
         raise ValueError("作り直しは、部品を足す前の型にだけ使える（--redo と他の変更を一緒に指定すれば、作り直しが先になる）")
@@ -185,6 +206,12 @@ def redo(ck: dict, obs: torch.Tensor, cobs: torch.Tensor, seed: int = 0) -> dict
         dv = float((vo - vn).abs().max() / (1.0 + vo.abs().max()))
     if not (dl < TOL and dv < TOL):
         raise RuntimeError(f"作り直しの前後で出力が違う: logit の差 {dl:.2e}、価値の差 {dv:.2e}")
+    check = None
+    if val is not None:
+        check = compare_on(old, net, *val)
+        if check["kl_mean"] > REDO_MAX_KL or check["dv_max"] > REDO_MAX_DV:
+            raise RuntimeError(f"作り直しで、判定に使わなかった局面の出力が変わりすぎる（KL の平均 {check['kl_mean']:.2e}、"
+                               f"価値の差の最大 {check['dv_max']:.3f}）。局面の集め方を見直す（局の後半の局面も入れる）")
     out = dict(ck)
     out["model"] = net.state_dict()
     if ck.get("opt") is not None:
@@ -198,7 +225,7 @@ def redo(ck: dict, obs: torch.Tensor, cobs: torch.Tensor, seed: int = 0) -> dict
                     st["exp_avg_sq"][m] = float(st["exp_avg_sq"][~m].mean())
         out["opt"] = opt
     out["surgery"] = list(ck.get("surgery") or []) + [dict(
-        iter=int(ck.get("iter", 0)), redo=counts, states=int(obs.shape[0]), logit_diff=dl, value_diff=dv, seed=seed)]
+        iter=int(ck.get("iter", 0)), redo=counts, states=int(obs.shape[0]), logit_diff=dl, value_diff=dv, seed=seed, heldout=check)]
     return out
 
 
@@ -206,7 +233,8 @@ def redo(ck: dict, obs: torch.Tensor, cobs: torch.Tensor, seed: int = 0) -> dict
 def sample_states(ck: dict, snapshots: int = 8, every: int = 8, threads: int = 4, fresh: int = 0):
     """チェックポイントの方策で対局を進めて局面を集める（作り直しの判定用）。チェックポイントが持っている対局の途中の状態から始め、
     every 手ごとに全局の観測を snapshots 回取る。fresh > 0 なら、途中の状態を使わずに全局を最初から始めて fresh 手進めてから集める
-    （途中の状態はエンジンの版が違うと読めない）。戻り値は (obs, cobs) の u8 のテンソル。"""
+    （途中の状態はエンジンの版が違うと読めない。そのときは局の後半も入るよう every を大きくする）。
+    戻り値は (obs, cobs, mask) の u8 のテンソル（局面は取った順に並ぶ）。"""
     import argparse as _ap
 
     import numpy as np
@@ -230,17 +258,18 @@ def sample_states(ck: dict, snapshots: int = 8, every: int = 8, threads: int = 4
     net.load_state_dict(ck["model"])
     ag = Agent(net, "cpu")
     acts = np.zeros(env.n_envs, dtype=np.int64)
-    O, C = [], []
+    O, C, K = [], [], []
     for t in range(max(fresh, 0) + (snapshots - 1) * every + 1):
         obs, mask = torch.from_numpy(env.obs), torch.from_numpy(env.mask)
         if t >= fresh and (t - fresh) % every == 0:
             O.append(obs.clone())
             C.append(torch.from_numpy(env.cobs).clone())
+            K.append(mask.clone())
         if t == fresh + (snapshots - 1) * every:
             break
         acts[:] = ag.act(obs, mask)[0].numpy()
         env.step(acts)
-    return torch.cat(O), torch.cat(C)
+    return torch.cat(O), torch.cat(C), torch.cat(K)
 
 
 def grow(ck: dict, *, width: int | None = None, v_width: int | None = None, res_blocks: int | None = None,
@@ -282,6 +311,9 @@ def grow(ck: dict, *, width: int | None = None, v_width: int | None = None, res_
     for k in ("width", "v_width", "res_blocks", "v_res_blocks", "res_expand"):
         if k in new_cfg and (k in args or new_cfg[k] is not None):
             args[k] = new_cfg[k]
+    if attn is not None:  # 再開のときの型の確かめ（run.arch_signature）が args と net_config で合うように
+        args.update(attn_dim=int(attn["d"]), attn_heads=int(attn.get("heads", 4)), attn_layers=int(attn.get("layers", 1)),
+                    attn_expand=int(attn.get("expand", 2)))
     out["args"] = args
     lg = ck.get("league")
     if lg is not None and lg.get("pool"):
@@ -330,18 +362,25 @@ def main(argv=None):
     ap.add_argument("--redo-snapshots", type=int, default=8, help="--redo: 全局の観測を取る回数（局面の数 = 回数 × チェックポイントの envs）")
     ap.add_argument("--redo-every", type=int, default=8, help="--redo: 何手ごとに取るか")
     ap.add_argument("--redo-fresh", type=int, default=0,
-                    help="--redo: チェックポイントの対局の途中の状態を使わず、全局を最初から始めてこの手数だけ進めてから集める（0 = 途中の状態から）")
+                    help="--redo: チェックポイントの対局の途中の状態を使わず、全局を最初から始めてこの手数だけ進めてから集める（0 = 途中の状態から）。"
+                         "局の後半も入るよう --redo-every を大きく（数十）する")
+    ap.add_argument("--redo-val", type=int, default=2,
+                    help="--redo: 判定の後にさらに集める回数（判定に使わない局面。ここでの KL と価値の差を記録し、大きければ止める）")
     ap.add_argument("--threads", type=int, default=4, help="--redo: 局面を集めるときの VecEnv のスレッド数")
     ap.add_argument("--seed", type=int, default=0, help="新しい部分の初期値の種")
     a = ap.parse_args(argv)
     ck = torch.load(a.src, map_location="cpu", weights_only=False)
     msgs = []
     if a.redo:
-        obs, cobs = sample_states(ck, a.redo_snapshots, a.redo_every, a.threads, a.redo_fresh)
-        ck = redo(ck, obs, cobs, seed=a.seed)
+        obs, cobs, mask = sample_states(ck, a.redo_snapshots + a.redo_val, a.redo_every, a.threads, a.redo_fresh)
+        n = obs.shape[0] * a.redo_snapshots // (a.redo_snapshots + a.redo_val)
+        val = (obs[n:], cobs[n:], mask[n:]) if a.redo_val > 0 else None
+        ck = redo(ck, obs[:n], cobs[:n], seed=a.seed, val=val)
         r = ck["surgery"][-1]
+        h = r["heldout"]
+        hs = f"、判定に使わなかった {h['n']:,} 局面で KL 平均 {h['kl_mean']:.1e}・最大 {h['kl_max']:.1e}、価値の差の最大 {h['dv_max']:.1e}" if h else ""
         msgs.append(f"作り直し（{r['states']:,} 局面で一度も働かないユニット / 全体）: 方策 {r['redo']['pi']}、価値 {r['redo']['v']}、"
-                    f"出力の差 logit {r['logit_diff']:.1e} / 価値 {r['value_diff']:.1e}")
+                    f"出力の差 logit {r['logit_diff']:.1e} / 価値 {r['value_diff']:.1e}{hs}")
     attn = None
     if a.attn_dim:
         env = (ck.get("args") or {}).get("env", "gravy")

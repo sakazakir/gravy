@@ -215,6 +215,17 @@ def save_ckpt(path, it, agent, opt, env, league, args, net_config, deck_dist=Non
     os.replace(tmp, path)
 
 
+def arch_signature(cfg: dict) -> dict:
+    """ネットの型（重みの形を決める設定）を比べられる形にしたもの。再開のとき、引数から作った型とチェックポイントの型を比べる。"""
+    rb = int(cfg.get("res_blocks") or 0)
+    vrb = cfg.get("v_res_blocks")
+    vrb = rb if vrb is None else int(vrb)
+    at = cfg.get("attn")
+    return dict(width=cfg.get("width"), depth=cfg.get("depth"), v_width=cfg.get("v_width") or cfg.get("width"),
+                v_depth=cfg.get("v_depth") or cfg.get("depth"), head=cfg.get("head") or "linear", res_blocks=rb, v_res_blocks=vrb,
+                res_expand=int(cfg.get("res_expand") or 2) if (rb or vrb) else None, attn_d=int(at["d"]) if at else 0)
+
+
 def check_compat(saved: dict, now: dict):
     """チェックポイントのネットの設定が今のエンジンと合うか。観測の版・観測の次元・critic の次元・行動数のどれかが違えば
     はっきりしたエラーで止める（違う形の重みを黙って読まない。行動数はカードの実装で種類が増えると変わる）。"""
@@ -241,8 +252,19 @@ def prune(out, keep, keep_age: float = 0.0, now: float | None = None):
             pass
 
 
-def train(args) -> dict:
-    """学習を回し、最後の反復のログ（dict）を返す。"""
+# 型を決める引数（再開のときに明示したら、チェックポイントの型と同じか確かめる）
+ARCH_FLAGS = {"--width": "width", "--depth": "depth", "--v-width": "v_width", "--v-depth": "v_depth", "--head": "head",
+              "--res-blocks": "res_blocks", "--v-res-blocks": "v_res_blocks", "--res-expand": "res_expand", "--attn-dim": "attn_dim"}
+
+
+def explicit_arch(argv) -> set:
+    """argv の中で明示した、型を決める引数（args の名前）。"""
+    return {ARCH_FLAGS[a.split("=")[0]] for a in argv if a.split("=")[0] in ARCH_FLAGS}
+
+
+def train(args, explicit: set | frozenset = frozenset()) -> dict:
+    """学習を回し、最後の反復のログ（dict）を返す。explicit は argv で明示した型の引数の名前（main が渡す。再開の確かめ用）。"""
+    given = {k: getattr(args, k) for k in explicit}
     if args.torch_threads > 0:
         torch.set_num_threads(args.torch_threads)
     dev = torch.device(("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device)
@@ -315,6 +337,21 @@ def train(args) -> dict:
         net_config["attn"] = attn_config(args.env, args.attn_dim, args.attn_heads, args.attn_layers, args.attn_expand)
     if ck:
         check_compat(ck["net_config"], net_config)
+        # 型はチェックポイントのものを使う。引数（とチェックポイントの args）から作った型と違えば止める
+        # （例: 普通のチェックポイントに --res-blocks を付けて再開しても型は変わらない。作り替えは train/surgery.py）
+        a_sig, c_sig = arch_signature(net_config), arch_signature(ck["net_config"])
+        if given:  # 明示した型の引数は、チェックポイントの args より優先して比べる（args は再開で上書きされるため）
+            cfg = dict(ck["net_config"])
+            for k, v in given.items():
+                if k == "attn_dim":
+                    cfg["attn"] = {"d": int(v)} if v else None
+                else:
+                    cfg[k] = v
+            a_sig = arch_signature(cfg)
+        if a_sig != c_sig:
+            diff = {k: (a_sig[k], c_sig[k]) for k in a_sig if a_sig[k] != c_sig[k]}
+            raise ValueError(f"再開の引数の型がチェックポイントの型と違う（引数, チェックポイント）: {diff}。"
+                             "型を変えるなら train/surgery.py で作り替えてから再開する")
         net_config = ck["net_config"]
     net = net_from_config(net_config)
     agent = Agent(net, dev, amp=args.amp, compile=args.compile)
@@ -507,8 +544,9 @@ def train(args) -> dict:
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
     args = build_parser().parse_args(argv)
-    return train(args)
+    return train(args, explicit_arch(argv))
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@
 - 足せる部品（既定は無し。無ければ今までと同じ MLP で、重みの名前も同じ）:
   - `res_blocks` / `v_res_blocks`: 幹（最後の隠れ層）と頭の間に残差ブロック `x + W2·ReLU(W1·LayerNorm(x))` を足す。
   - `attn`: カードの種類ごとのトークンに attention をかける枝（`CardAttention`）を足す。
-  どちらも出力側の重みを 0 で始めるので、足した直後は足す前と同じ関数（学習済みの重みに後から足せる。`train/surgery.py`）。
+  どちらも出力に 0 で始まるスカラーを掛けるので、足した直後は足す前と同じ関数（学習済みの重みに後から足せる。`train/surgery.py`）。
 """
 from __future__ import annotations
 
@@ -44,7 +44,10 @@ def mlp(inp: int, width: int, depth: int, out: int, out_gain: float = 1.0) -> nn
 
 
 class ResBlock(nn.Module):
-    """残差ブロック: x + W2·ReLU(W1·LayerNorm(x))（LayerNorm を枝の入口に置く形）。W2 は 0 で始めるので、足した直後は恒等。"""
+    """残差ブロック: x + α·W2·ReLU(W1·LayerNorm(x))（LayerNorm を枝の入口に置く形）。α は 0 で始まるスカラー（ReZero）なので、
+    足した直後は恒等。W2 を 0 で始める形にしないのは、学習済みの重み（Adam のステップ数が大きい）に足したとき、状態が空の W2 だけが
+    最初の更新から 1 成分あたりほぼ学習率ずつ同じ向きに動き、密な入力を通して隠れ状態を一度に大きく動かすため（PR #18 のレビューで
+    計測: 最初の反復の KL が対照の約 120 倍）。α なら最初の更新はスカラー 1 つ分で、枝は少しずつ効き始める。"""
 
     def __init__(self, d: int, expand: int = 2):
         super().__init__()
@@ -53,11 +56,12 @@ class ResBlock(nn.Module):
         self.fc2 = nn.Linear(d * expand, d)
         nn.init.orthogonal_(self.fc1.weight, gain=2**0.5)
         nn.init.zeros_(self.fc1.bias)
-        nn.init.zeros_(self.fc2.weight)
+        nn.init.orthogonal_(self.fc2.weight, gain=1.0)
         nn.init.zeros_(self.fc2.bias)
+        self.alpha = nn.Parameter(torch.zeros(()))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return x + self.fc2(F.relu(self.fc1(self.norm(x))))
+        return x + self.alpha.to(x.dtype) * self.fc2(F.relu(self.fc1(self.norm(x))))
 
 
 class _AttnBlock(nn.Module):
@@ -89,8 +93,9 @@ class CardAttention(nn.Module):
       位置は、このネットが見る入力（方策は観測、価値は 観測＋critic の追加）の中の添字。
     - 文脈トークン = 幹の隠れ状態 h の射影（場・フェイズなど、カードの区間に無い情報はここから入る）。
     - `layers` 回の自己 attention の後、文脈トークンから全トークンへの attention で読み出す。
-    - 出すもの: (1) h に足す差分（width 次元）。(2) `card_actions` があれば、カードに結び付く行動の logit の差分
-      `q_種類 · カード c のトークン`（(種類, カード) は action_table から）。どちらも 0 で始める。
+    - 出すもの: (1) h に足す差分（width 次元）。(2) `action_table` があれば、カードに結び付く行動の logit の差分
+      `q_種類 · カード c のトークン`（(種類, カード) は action_table から）。どちらも 0 で始まるスカラー（`g_h`・`g_l`）を掛ける
+      （ResBlock と同じ理由で、出力の重みは 0 にしない）。
     """
 
     def __init__(self, segs, n_cards: int, width: int, d: int = 64, heads: int = 4, layers: int = 1, expand: int = 2,
@@ -111,8 +116,9 @@ class CardAttention(nn.Module):
         self.rq = nn.Linear(d, d)
         self.rkv = nn.Linear(d, 2 * d)
         self.out = nn.Linear(2 * d, width)
-        nn.init.zeros_(self.out.weight)
+        nn.init.orthogonal_(self.out.weight, gain=1.0)
         nn.init.zeros_(self.out.bias)
+        self.g_h = nn.Parameter(torch.zeros(()))
         self.n_types = 0
         if action_table is not None:
             t = torch.as_tensor(action_table, dtype=torch.int64)[:, :3]
@@ -126,7 +132,8 @@ class CardAttention(nn.Module):
             for a in ok.nonzero().squeeze(-1).tolist():
                 g[a] = (int(card[a]) - 1) * self.n_types + tmap[(int(t[a, 0]), int(t[a, 1]))]
             self.register_buffer("act_idx", g, persistent=False)
-            self.q = nn.Parameter(torch.zeros(max(self.n_types, 1), d))
+            self.q = nn.Parameter(torch.randn(max(self.n_types, 1), d) / d**0.5)
+            self.g_l = nn.Parameter(torch.zeros(()))
 
     def forward(self, x: torch.Tensor, h: torch.Tensor):
         """x: (B, 入力) 係数を掛けた後の float、h: (B, width)。戻り値は (h に足す差分, logit の差分 か None)。"""
@@ -144,10 +151,11 @@ class CardAttention(nn.Module):
         k, v = self.rkv(tn).view(B, T, 2, H, d // H).permute(2, 0, 3, 1, 4)
         pooled = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(B, d)
         dh = self.out(torch.cat([tn[:, 0].to(pooled.dtype), pooled], dim=-1))
+        dh = self.g_h.to(dh.dtype) * dh
         if not self.n_types:
             return dh, None
         s = torch.matmul(tn[:, 1:], self.q.to(tn.dtype).t()).reshape(B, self.n_cards * self.n_types)
-        s = torch.cat([s, s.new_zeros(B, 1)], dim=1)
+        s = self.g_l.to(s.dtype) * torch.cat([s, s.new_zeros(B, 1)], dim=1)
         return dh, s.index_select(1, self.act_idx)
 
 

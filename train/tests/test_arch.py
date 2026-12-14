@@ -80,12 +80,73 @@ def test_res_block_starts_as_identity_and_then_changes():
     torch.manual_seed(0)
     b = ResBlock(16, expand=2)
     x = torch.randn(7, 16)
-    assert torch.equal(b(x), x)
+    assert torch.equal(b(x), x) and float(b.alpha.detach()) == 0.0 and b.fc2.weight.abs().sum() > 0
     with torch.no_grad():
-        b.fc2.weight.normal_()
-    want = x + b.fc2(torch.relu(b.fc1(torch.nn.functional.layer_norm(x, (16,), b.norm.weight, b.norm.bias))))
+        b.alpha.fill_(0.7)
+    want = x + 0.7 * b.fc2(torch.relu(b.fc1(torch.nn.functional.layer_norm(x, (16,), b.norm.weight, b.norm.bias))))
     torch.testing.assert_close(b(x), want)
     assert not torch.allclose(b(x), x)
+
+
+def noisy_adam_ck(width=64, steps=300, lr=1e-3):
+    """雑音の多い勾配（毎回ちがう局面と目標）で Adam を長く回したチェックポイント。本物の学習と同じく、古いパラメーターは
+    ステップ数が大きく |m|/√v が小さい。"""
+    torch.manual_seed(0)
+    net = PolicyValue(OBS, COBS, ACTS, width=width, depth=2)
+    opt = torch.optim.Adam(net.parameters(), lr=lr, eps=1e-5)
+    for i in range(steps):
+        loss = ppo_like_loss(net, seed=1000 + i)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    return dict(iter=steps, model=net.state_dict(), opt=opt.state_dict(), net_config=net.config, args=dict(width=width, env="toy"),
+                league=None)
+
+
+def ppo_like_loss(net, seed):
+    obs, cobs, mask = rand_inputs(n=256, seed=seed)
+    g = torch.Generator().manual_seed(seed + 1)
+    lg = net.logits(obs, mask)
+    act = torch.multinomial(torch.softmax(lg.detach(), -1), 1, generator=g).squeeze(-1)
+    adv = torch.randn(obs.shape[0], generator=g)
+    ret = torch.rand(obs.shape[0], generator=g) * 2 - 1
+    logp = torch.log_softmax(lg, -1).gather(-1, act[:, None]).squeeze(-1)
+    return -(logp * adv).mean() + 0.5 * (net.value(obs, cobs) - ret).pow(2).mean()
+
+
+def first_update_kl(ck, lr=1e-4):
+    """チェックポイントから 1 回だけ更新したときの、方策の KL(前 || 後) の平均と、価値の変化の平均。"""
+    net = net_from_config(ck["net_config"])
+    net.load_state_dict(ck["model"])
+    opt = torch.optim.Adam(net.parameters(), lr=lr, eps=1e-5)
+    opt.load_state_dict(ck["opt"])
+    for gr in opt.param_groups:
+        gr["lr"] = lr
+    obs, cobs, mask = rand_inputs(n=512, seed=4242)
+    with torch.no_grad():
+        l0, v0 = net.logits(obs, mask), net.value(obs, cobs)
+    loss = ppo_like_loss(net, seed=99)
+    opt.zero_grad()
+    loss.backward()
+    opt.step()
+    with torch.no_grad():
+        l1, v1 = net.logits(obs, mask), net.value(obs, cobs)
+    p0 = torch.softmax(l0, -1)
+    kl = (p0 * (torch.log_softmax(l0, -1) - torch.log_softmax(l1, -1))).sum(-1).mean()
+    return float(kl), float((v1 - v0).abs().mean())
+
+
+@pytest.mark.parametrize("change", [dict(res_blocks=2), dict(res_blocks=1, width=96), dict(attn=None)])
+def test_first_update_after_grow_is_not_larger_than_control(change):
+    """作り替えた直後の最初の更新で、方策・価値が対照より大きく動かない（足した部分だけが状態の空の Adam で一気に動くと崩れる。
+    PR #18 のレビューで本物のチェックポイントで計測: 出力の重みを 0 で始める形では最初の反復の KL が対照の約 120 倍）。"""
+    ck = noisy_adam_ck()
+    if "attn" in change:
+        change = dict(attn=attn_cfg(d=16))
+    grown = surgery.grow(ck, seed=3, **change)
+    kl_c, dv_c = first_update_kl(ck)
+    kl_g, dv_g = first_update_kl(grown)
+    assert kl_c > 0 and kl_g < 3 * kl_c and dv_g < 3 * dv_c, (kl_c, kl_g, dv_c, dv_g)
 
 
 def test_card_attention_reads_card_columns_and_writes_card_actions():
@@ -99,11 +160,12 @@ def test_card_attention_reads_card_columns_and_writes_card_actions():
     x = torch.rand(6, OBS)
     h = torch.randn(6, 16)
     dh, dl = m(x, h)
-    # 出力側は 0 で始まる
+    # 出力に掛けるスカラーが 0 で始まる（重みそのものは 0 でない）
     assert dh.shape == (6, 16) and dl.shape == (6, ACTS) and not dh.any() and not dl.any()
+    assert float(m.g_h.detach()) == 0.0 and float(m.g_l.detach()) == 0.0 and m.q.abs().sum() > 0 and m.out.weight.abs().sum() > 0
     with torch.no_grad():
-        m.q.normal_()
-        m.out.weight.normal_()
+        m.g_h.fill_(1.0)
+        m.g_l.fill_(1.0)
     dh, dl = m(x, h)
     assert dh.abs().sum() > 0
     card_bound = [i for i, r in enumerate(tab) if 1 <= r[2] <= N_CARDS]
@@ -217,14 +279,15 @@ def test_grow_carries_the_optimizer_state():
     # 続きの更新が回り、足した部分にも勾配が届く
     obs, cobs, mask = rand_inputs(seed=4)
     before = {n: p.detach().clone() for n, p in new.named_parameters()}
-    for _ in range(2):  # 1 歩目は出力側（0 で始まる重み）だけが動き、2 歩目から枝の中にも勾配が届く
+    for _ in range(2):  # 1 歩目は 0 で始まる係数（alpha・g_h・g_l）だけが動き、2 歩目から枝の中にも勾配が届く
         loss = new.logits(obs, mask).clamp_min(-50).pow(2).mean() + new.value(obs, cobs).pow(2).mean()
         opt.zero_grad()
         loss.backward()
         opt.step()
     moved = {n for n, p in new.named_parameters() if not torch.equal(p, before[n])}
-    for n in ("pi.0.weight", "pi_res.0.fc1.weight", "pi_res.0.fc2.weight", "v_res.0.fc2.weight", "pi_attn.out.weight", "pi_attn.q",
-              "pi_attn.feat.weight", "pi_attn.blocks.0.qkv.weight", "v_attn.out.weight", "v_attn.rkv.weight"):
+    for n in ("pi.0.weight", "pi_res.0.alpha", "pi_res.0.fc1.weight", "pi_res.0.fc2.weight", "v_res.0.fc2.weight", "pi_attn.g_h",
+              "pi_attn.g_l", "pi_attn.out.weight", "pi_attn.q", "pi_attn.feat.weight", "pi_attn.blocks.0.qkv.weight", "v_attn.out.weight",
+              "v_attn.rkv.weight"):
         assert n in moved, n
     assert all(torch.isfinite(p).all() for p in new.parameters())
 
@@ -265,7 +328,7 @@ def test_train_resumes_after_surgery(tmp_path):
     ck = torch.load(os.path.join(b, "ckpt_000004.pt"), map_location="cpu", weights_only=False)
     assert ck["net_config"]["width"] == 48 and ck["net_config"]["res_blocks"] == 1 and ck["args"]["width"] == 48
     assert ck["surgery"][-1]["iter"] == 2
-    assert ck["model"]["pi_res.0.fc2.weight"].abs().sum() > 0  # 足したブロックが学習で動いた
+    assert float(ck["model"]["pi_res.0.alpha"]) != 0.0  # 足したブロックが学習で効き始めた
     assert ck["league"]["pool"][0]["state"]["pi.0.weight"].shape[0] == 48
     # 最初から部品つきで学習を始めることもできる（保存 → 再開で同じ結果）
     c, d = str(tmp_path / "c"), str(tmp_path / "d")
@@ -275,7 +338,7 @@ def test_train_resumes_after_surgery(tmp_path):
     run.main(["--out", d, "--iters", "4", "--resume", "--quiet"])
     mc = torch.load(os.path.join(c, "ckpt_000004.pt"), map_location="cpu", weights_only=False)
     md = torch.load(os.path.join(d, "ckpt_000004.pt"), map_location="cpu", weights_only=False)
-    assert len([k for k in mc["model"] if k.startswith("v_res.")]) == 2 * 6
+    assert len([k for k in mc["model"] if k.startswith("v_res.")]) == 2 * 7  # alpha・norm 2・fc1 2・fc2 2
     for k in mc["model"]:
         assert torch.equal(mc["model"][k], md["model"][k]), k
 
@@ -438,3 +501,30 @@ def test_redo_rejects_grown_nets_and_cli_on_toy(tmp_path):
     out2 = surgery.main([src, str(tmp_path / "both.pt"), "--redo", "--redo-snapshots", "2", "--redo-every", "4", "--threads", "1",
                          "--res-blocks", "1"])
     assert [("redo" in x) for x in out2["surgery"]] == [True, False] and out2["net_config"]["res_blocks"] == 1
+    h = r["heldout"]
+    assert h["n"] == 2 * 256 and h["kl_mean"] <= surgery.REDO_MAX_KL and h["dv_max"] <= surgery.REDO_MAX_DV
+
+
+def test_redo_stops_when_heldout_states_change():
+    """判定に使わなかった局面で出力が大きく変わるなら止める（判定の局面に偏りがあるとき）。"""
+    ck, net = make_ck()
+    obs, cobs, mask = rand_inputs(n=256, seed=3)
+    # 判定の局面: 観測がほぼ 0 → 多くのユニットが働かない。確かめの局面: ふつうの観測
+    quiet = torch.zeros_like(obs)
+    with pytest.raises(RuntimeError):
+        surgery.redo(ck, quiet, torch.zeros_like(cobs), val=(obs, cobs, mask))
+    out = surgery.redo(ck, obs, cobs, val=(obs, cobs, mask))  # 同じ局面なら変わらない
+    assert out["surgery"][-1]["heldout"]["kl_max"] < 1e-9
+
+
+def test_resume_rejects_architecture_args_that_differ(tmp_path):
+    """普通のチェックポイントに --res-blocks を付けて再開しても型は変わらないので、黙って対照のまま走らずに止める。"""
+    a = str(tmp_path / "a")
+    run.main(SMALL + ["--out", a, "--iters", "2", "--ckpt-every", "2"])
+    src = os.path.join(a, "ckpt_000002.pt")
+    with pytest.raises(ValueError, match="型"):
+        run.main(["--out", str(tmp_path / "b"), "--resume", src, "--iters", "3", "--res-blocks", "2", "--quiet"])
+    grown = str(tmp_path / "g.pt")
+    surgery.main([src, grown, "--res-blocks", "2"])
+    rec = run.main(["--out", str(tmp_path / "c"), "--resume", grown, "--iters", "3", "--quiet"])  # 作り替えたものは通る
+    assert rec["iter"] == 3
