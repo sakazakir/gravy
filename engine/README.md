@@ -99,7 +99,7 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | `A_TO_ARS` | 426..=553 | 128 | カード ID |
 | `A_PDECK` | 554..=681 | 128 | カード ID |
 | `A_YES` / `A_NO` | 682 / 683 | 1 / 1 | なし |
-| `A_CHOOSE` | 684..=2731 | 16×128 | ゾーン（`Z_*`、4 ビット）×128 + カード ID。裏向きで出る「デッキの上を破壊」（Jittery 系・Blood in the Water の MYDECK-0）だけはカード 0（`Game::opt_action_card`。カードを番号に入れるとマスクから自分のデッキの上が分かる） |
+| `A_CHOOSE` | 684..=2731 | 16×128 | ゾーン（`Z_*`、4 ビット）×128 + カード ID。裏向きで出る「デッキの上を破壊」（Jittery 系・Blood in the Water の MYDECK-0）だけはカード 0（`Game::opt_action_card`。カードを番号に入れるとマスクから自分のデッキの上が分かる）。v2: ゾーン 11 = 自分の追放（優先権のある判断点では追放からのプレイ mode 14、選択では MYBANISH）、13 = 追放からプレイする許可のボタン（カードの欄が `levia_k2::MODE_*`）、15 = K3 の選択（THEIRBANISH・THEIRAURAS など）。16 個のゾーンは全部埋まった |
 | `A_TARGET` | 2732..=2763 | 32 | 0 ヒーロー、1+相手の Ally スロット |
 | `A_BUTTON` | 2764..=2771 | 8 | ボタン（`BTN_*`） |
 | `A_ORDER` | 2772..=2803 | 32 | 誘発の並びの番号 |
@@ -154,7 +154,7 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
   使わなかった値は `step` の終わりに捨てる）。
 - **大きさ**: `Game` は 2696 → 2960 バイト（追放 16 → 96 枚、印の bitset 2 つ、class state 7 つ、`Rig`）。
 
-## 観測の版（obs.rs、OBS_VERSION = 4）
+## 観測の版（obs.rs、OBS_VERSION = 5）
 
 - 版 2: カードの種類の次元を表の枚数 `NC`（= 69）に、Ally・装備の one-hot を表の Ally（11 種）・ヒーローと装備（15 種）に。
   **相手のデッキリストは知らない前提**: 版 1 の `op.cards.unseen`（相手の手札＋デッキ＋裏向きアーセナルの合計の内訳）を外し、
@@ -167,6 +167,10 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
 - 版 4（v2: Levia）: カードの表が 107 種（`NC`）。末尾に v2 の区間（席ごとに追放の裏向き・TT の数、追放領域の Blood Debt の数、
   6 以上のパワーの追放・捨てた数、Blood Debt を追放した数、ダイスの目、Levia のカードの効果 7 種。全体に Blood Debt の誘発の層）。
   既存の区間の名前・並びは変えていない（カードの区間の長さだけ `NC` で伸びる）。武器は装備のスロット（`EQUIP_CARDS` に入る）。
+- 版 5（v2 の 47 枚の統合）: カードの表が 110 種（Hunger・Gate・Vigor のトークン）、Ally の one-hot に Blasmophet, the Insatiable Hunger
+  （14 = 13 種＋その他）。末尾に K1（`k1.{me,op}.`: Consuming Lash・Fallen Herald の効果と軽減の残り、6）、K2（`k2.`: Horror・Soul Harvest・
+  Gate・Hunger の効果、追放からプレイできる数、Gate の数、複数選択、追放からのプレイ・攻撃、20）、K3（`v2k3.`: Bellow・Exorcism・Flexors の
+  効果、Flexors の破壊予定、Base of the Mountain の追放の数、Vigor の数、Exorcism、13）の区間。OBS_DIM 5808、COBS_DIM 1218。
 - カードを表に足すと `NC` が増えて後ろの区間の位置がずれ、`OBS_DIM` が変わる（ID 順なので、新しいカードは各カードの区間の末尾に入る）。
   学習済みのネットを引き継ぐときは `obs_layout()` の区間の名前と ID 順で重みを写す。区間の種類・意味を変えたときは版を上げる。
 
