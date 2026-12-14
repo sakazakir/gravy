@@ -23,6 +23,7 @@ use crate::types::*;
 pub mod v11_k1; // 「次の攻撃」効果・命中時の誘発・wager・代替コスト・MAYCHOOSEHAND（Last Ditch、Loot ×2、Sink Below、Puppetry、Scoundrel）
 pub mod v11_k2; // OPT・墓地に置かれたときの誘発・ライフ回復・Jittery 系・色違い（色違い 6、Restless、Fiddler's、Sea Legs、Eye）
 pub mod v11_k3; // Ally 6 種（Oysten、Wailer、Swabbie、Chowder、Moray、Limpit）
+pub mod levia_k1; // v2 K1: IAR の Shadow Brute の攻撃 12 枚＋トークン（Blasmophet, the Insatiable Hunger・Gate to i'Arathael）
 pub mod levia; // v2: Levia の土台（武器・追放・Blood Debt・無作為）と基本のカード
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
@@ -839,6 +840,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 g.add_layer(Layer { kind: LK_TRIGGER, player: p, card: BLOOD_IN_THE_WATER_RED, ..Default::default() });
             }
             c if v11_k1::is_mine(c) => v11_k1::play_ability(g, l), // v1.1 K1
+            c if levia_k1::is_mine(c) => levia_k1::play_ability(g, l), // v2 K1
             c if v11_k2::is_mine_play(c) => v11_k2::play_ability(g, l),
             c if v11_k4::is_mine(c) => v11_k4::play_ability(g, l),
             c if levia::is_mine(c) => levia::play_ability(g, l), // v2
@@ -970,6 +972,7 @@ pub fn attack_power(g: &Game) -> i16 {
         pow += 1;
     }
     pow += v11_k3::attack_power_mod(g); // v1.1 K3: Ally の +1 力カウンター
+    pow += levia_k1::attack_power_mod(g); // v2 K1: Feasting Shadowbeast
     pow
 }
 
@@ -1014,6 +1017,7 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
         id if v11_k1::is_my_effect(id) => v11_k1::combat_effect_active(g, id), // v1.1 K1
         id if v11_k2::is_my_effect(id) => true,
         id if levia::is_my_effect(id) => levia::combat_effect_active(g, id), // v2
+        id if levia_k1::is_my_effect(id) => levia_k1::combat_effect_active(g, id), // v2 K1
         _ => false,
     }
 }
@@ -1040,6 +1044,7 @@ pub fn effect_name(id: u8) -> &'static str {
         id if v11_k2::is_my_effect(id) => v11_k2::effect_name(id),
         id if v11_k4::is_my_effect(id) => v11_k4::effect_name(id),
         id if levia::is_my_effect(id) => levia::effect_name(id), // v2
+        id if levia_k1::is_my_effect(id) => levia_k1::effect_name(id), // v2 K1
         _ => "?",
     }
 }
@@ -1074,6 +1079,7 @@ pub fn effect_card(id: u8) -> u8 {
         id if v11_k2::is_my_effect(id) => v11_k2::effect_card(id),
         id if v11_k4::is_my_effect(id) => v11_k4::effect_card(id),
         id if levia::is_my_effect(id) => levia::effect_card(id), // v2
+        id if levia_k1::is_my_effect(id) => levia_k1::effect_card(id), // v2 K1
         _ => 0,
     }
 }
@@ -1090,6 +1096,7 @@ pub fn attack_has_go_again(g: &Game) -> bool {
         return true;
     }
     if v11_k1::attack_go_again(g, a) { return true; } // v1.1 K1
+    if levia_k1::attack_go_again(g, a) { return true; } // v2 K1: Feeding Frenzy
     if v11_k3::attack_go_again(a) {
         return true;
     }
@@ -1098,6 +1105,7 @@ pub fn attack_has_go_again(g: &Game) -> bool {
 
 /// ヒット時の誘発（hero = ヒーローに当たった）。
 pub fn hit_effects(g: &mut Game, hero: bool) {
+    levia_k1::hit_effects(g); // v2 K1: ヒーローでも Ally でも誘発する（AnyHitTrigger）
     if !hero || g.n_chain == 0 {
         return;
     }
@@ -1146,6 +1154,7 @@ pub fn begin_end_phase_triggers(g: &mut Game) {
             g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: LOAN_SHARK_YELLOW, ..Default::default() });
         }
     }
+    levia_k1::end_step(g); // v2 K1: Blasmophet の終了フェイズ（AllyBeginEndPhaseTriggers。決定キューに積む）
     levia::begin_end_phase_triggers(g); // v2: Blood Debt（BeginEndPhaseEffectTriggers の末尾）
 }
 
@@ -1200,6 +1209,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             g.add_dq(OP_C_LOSE2, g.main, 0, true);
         }
         c if v11_k1::is_mine(c) => v11_k1::process_trigger(g, l), // v1.1 K1
+        c if levia_k1::is_mine(c) => levia_k1::process_trigger(g, l), // v2 K1
         AVAST_YE_BLUE => g.put_item(GOLD, g.main, 1),
         GOLD_BAITED_HOOK => {
             g.add_dq(OP_C_HOOK_OPTS, p, 0, false);
@@ -1618,6 +1628,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             Ret::Static(last)
         }
         op if v11_k1::is_my_op(op) => v11_k1::exec_op(g, f, last), // v1.1 K1
+        op if levia_k1::is_my_op(op) => levia_k1::exec_op(g, f, last), // v2 K1
         op if v11_k2::is_my_op(op) => v11_k2::exec_op(g, f, last),
         op if v11_k3::is_my_op(op) => v11_k3::exec_op(g, f, last),
         op if v11_k4::is_my_op(op) => v11_k4::exec_op(g, f, last),
