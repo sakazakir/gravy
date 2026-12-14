@@ -190,7 +190,7 @@ class Bridge:
             if t == "play" and a.get("from") == "arsenal":
                 places = [("ars",)]
             elif t == "play" and a.get("from") == "grave":
-                places = [("grave", k) for k, h in enumerate(me["grave"]) if h == c][-1:]
+                places = [("grave", k) for k, h in enumerate(me["grave"]) if h == c and not d["grave_down"][HUMAN][k]][-1:]
             elif t in ("ability", "block") and (a.get("zone") == "char" or a.get("from") == "char"):
                 places = [("char", k) for k, e in enumerate(me["char"]) if e[0] == c][:1]
             elif t == "item":
@@ -232,7 +232,9 @@ class Bridge:
             out[f"{pre}DeckCount"] = len(pl["deck"])
             out[f"{pre}DeckCard"] = {"cardNumber": BACK}
             out[f"{pre}CardBack"] = {"cardNumber": BACK}
-            out[f"{pre}Discard"] = [card(c, ctrl, ("grave", k) if mine_side else None) for k, c in enumerate(pl["grave"])]
+            gdn = d["grave_down"][p]   # 裏向き（公開情報）は灰色で出す
+            out[f"{pre}Discard"] = [card(c, ctrl, ("grave", k) if mine_side else None, **({"overlay": 1} if gdn[k] else {}))
+                                    for k, c in enumerate(pl["grave"])]
             out[f"{pre}Pitch"] = [card(c, ctrl, ("pitch", k) if mine_side else None) for k, c in enumerate(pl["pitch"])]
             out[f"{pre}PitchCount"] = pl.get("resources", 0)
             out[f"{pre}Banish"] = [card(c, ctrl) for c in pl["banish"]]

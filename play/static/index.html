@@ -91,8 +91,8 @@ function side(p, who) {
     <div class="row"><span class="lbl">アイテム</span>${chips(p.items)}</div>
     ${p.auras.length ? `<div class="row"><span class="lbl">オーラ</span>${chips(p.auras)}</div>` : ''}
     ${p.pitch.length ? `<div class="row"><span class="lbl">ピッチ</span>${chips(p.pitch)}</div>` : ''}
-    <details><summary>墓地 ${p.grave.length} 枚・追放 ${p.banish.length} 枚</summary>
-      <div class="row"><span class="lbl">墓地</span>${chips(p.grave)}</div>
+    <details><summary>墓地 ${p.grave.length} 枚${p.grave.some(c => c.down) ? `（裏向き ${p.grave.filter(c => c.down).length}）` : ''}・追放 ${p.banish.length} 枚</summary>
+      <div class="row"><span class="lbl">墓地</span>${p.grave.length ? p.grave.map(c => chip(c, c.down ? 'used' : '') + (c.down ? '<small>（裏向き）</small>' : '')).join(' ') : '<span class="waiting">なし</span>'}</div>
       <div class="row"><span class="lbl">追放</span>${chips(p.banish)}</div></details>`;
 }
 

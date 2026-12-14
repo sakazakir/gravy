@@ -221,6 +221,11 @@ def test_talishar_bridge_random_game(tmp_path, seed):
         for pre, side in (("player", full["p1"]), ("opponent", full["p2"])):   # タップの表示 = エンジン
             assert [e.get("tapped") for e in st[f"{pre}Equipment"]] == [int(c[3]) for c in side["char"]]
             assert [a.get("tapped") for a in st[f"{pre}Allies"]] == [int(a[3]) for a in side["ally_state"]]
+        gd = g._desc()["grave_down"]   # 墓地の裏向き = エンジンの観測の枚数（名前ごと）
+        for k, (pre, side) in enumerate((("player", full["p1"]), ("opponent", full["p2"]))):
+            assert [bool(c.get("overlay")) for c in st[f"{pre}Discard"]] == gd[k]
+            vv = (obs[_LAYOUT_OFF["me.n_grave_down"]], obs[_LAYOUT_OFF["op.n_grave_down"]])[k]
+            assert sum(gd[k]) == int(vv)
         for ev in st["newEvents"]["eventArray"]:   # PEEK は人の山札の本当の一番上だけ
             assert ev["eventType"] == "PEEK" and ev["eventValue"] == "1:" + full["p1"]["deck"][0]
         ins = _fe_inputs(st)
