@@ -117,9 +117,12 @@ const V2_EFF_NAMES: [&str; 7] = ["eff.endless_maw", "eff.dread_screamer_r", "eff
 /// v2 の区間（観測の末尾に足した。既存の区間の名前・並びは変えない）: 席ごとに追放・Blood Debt・6 以上のパワーの数（8）と効果（7）、
 /// 全体に Blood Debt の誘発の層（1）
 const V2_DIM: usize = 2 * (8 + V2_EFF_IDS.len()) + 1;
+/// v2 K2 の区間（さらに末尾に足した。cards/levia_k2.rs）: 席ごとに効果 6 つと「追放領域のプレイできるカードの数」・
+/// Gate to i'Arathael（オーラ）の数（8）、全体に複数選択のフェイズ・選んだ枚数・追放からのプレイ中・追放からの攻撃（4）
+const K2_DIM: usize = 2 * 8 + 4;
 
 /// 方策の観測の長さ。
-pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM + V2_DIM;
+pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM + V2_DIM + K2_DIM;
 /// critic 用の追加の長さ。
 pub const COBS_DIM: usize = NC * 3 + 2 * TOP_K * (NC + 1);
 
@@ -561,16 +564,53 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     }
     let bd = layers.iter().filter(|l| l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT).count();
     s.s("v2.", "blood_debt_trigger", bd as i32, 1);
+
+    // ---------------- v2 K2: Horror・Soul Harvest・追放からのプレイ（どれも公開情報）----------------
+    {
+        use crate::cards::levia_k2 as k2;
+        for (who, pre) in [(v, "k2.me."), (o, "k2.op.")] {
+            let mut eff = [0i32; 6];
+            for e in &g.eff[..g.n_eff as usize] {
+                if e.player == who {
+                    match e.id {
+                        k2::E_HORROR_BUFF => eff[0] += 1,
+                        k2::E_HORROR_GA => eff[1] += 1,
+                        k2::E_HORROR_PLAY => eff[2] += 1,
+                        k2::E_SOUL1..=k2::E_SOUL6 => eff[3] += (e.id - k2::E_SOUL1 + 1) as i32,
+                        k2::E_GATE => eff[4] += 1,
+                        k2::E_HUNGER => eff[5] += 1,
+                        _ => {}
+                    }
+                }
+            }
+            s.s(pre, "eff.horror_buff", eff[0], 2);
+            s.s(pre, "eff.horror_ga", eff[1], 2);
+            s.s(pre, "eff.horror_play", eff[2], 2);
+            s.s(pre, "eff.soul_harvest", eff[3], 6);
+            s.s(pre, "eff.gate", eff[4], 2);
+            s.s(pre, "eff.hunger", eff[5], 2);
+            let n = if g.n_eff == 0 && g.p[who as usize].ban_tt == 0 { 0 } else { (0..g.p[who as usize].banish.len()).filter(|&i| k2::banish_modes(g, who, i) != 0).count() };
+            s.s(pre, "banish_playable", n as i32, 3);
+            s.s(pre, "aura.gate", g.p[who as usize].auras.count(crate::cards_gen::GATE_TO_IARATHAEL) as i32, 3);
+        }
+        let multi = g.phase == k2::PH_K2_MULTI || g.turn2 == k2::PH_K2_MULTI;
+        s.s("k2.", "phase_multi", multi as i32, 1);
+        let picked = if multi { g.opts[..g.n_opts as usize].iter().filter(|x| x.zone >= 16).count() } else { 0 };
+        s.s("k2.", "multi_picked", picked as i32, 6);
+        s.s("k2.", "pend_from_banish", (g.pend_card != 0 && g.pend_from == F_BANISH) as i32, 1);
+        s.s("k2.", "attack_from_banish", atk.map_or(false, |c| c.from == F_BANISH) as i32, 1);
+    }
 }
 
 /// 観測の表に入らない値が局面にあれば、その説明を返す（フェイズ・効果 ID・Ally の数。one-hot は範囲外を黙って落とすので、
 /// 新しいフェイズ・効果を足したときに観測へ足し忘れたことを selfplay の不変量とテストで見つける）。対局の経路の外。
 pub fn uncovered(g: &Game) -> Option<String> {
-    if g.phase as usize >= N_PHASES || g.turn2 as usize >= N_PHASES {
+    let k2ph = |p: u8| p == crate::cards::levia_k2::PH_K2_MULTI; // v2 K2: 末尾の k2. の区間にある
+    if (g.phase as usize >= N_PHASES && !k2ph(g.phase)) || (g.turn2 as usize >= N_PHASES && !k2ph(g.turn2)) {
         return Some(format!("phase {} / turn2 {} が N_PHASES {} の外", g.phase, g.turn2, N_PHASES));
     }
     for e in &g.eff[..g.n_eff as usize] {
-        if EFF_SLOT[e.id as usize] == 0xFF && !V2_EFF_IDS.contains(&e.id) {
+        if EFF_SLOT[e.id as usize] == 0xFF && !V2_EFF_IDS.contains(&e.id) && !crate::cards::levia_k2::is_my_effect(e.id) {
             return Some(format!("効果 ID {} が EFF_IDS に無い", e.id));
         }
     }

@@ -41,6 +41,7 @@ fn zone_prefix(z: u8) -> &'static str {
         Z_EFFECT => "CURRENTTURNEFFECTS",
         crate::cards::v11_k1::Z_THEIRARS => "THEIRARS", // v1.1 K1
         Z_MYARS => "MYARS",
+        crate::cards::levia_k2::Z_MYBANISH => "MYBANISH", // v2 K2
         _ => "THEIRCHAR",
     }
 }
@@ -62,6 +63,7 @@ impl Game {
                         Z_MYITEMS | Z_THEIRITEMS => 14,
                         Z_MYALLY | Z_THEIRALLY => 15,
                         Z_EFFECT => 4, // CurrentTurnEffectPieces
+                        crate::cards::levia_k2::Z_MYBANISH => 3, // v2 K2: BanishPieces
                         _ => 1,
                     };
                     format!("{}-{}", zone_prefix(o.zone), o.idx as usize * k)
@@ -70,7 +72,7 @@ impl Game {
                 .join(","),
             PH_BUTTON => {
                 let ability = if self.pend_from == F_HAND { "Ability" } else { "Instant" };
-                opts.iter().map(|o| if o.idx == BTN_INSTANT { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
+                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if o.idx == BTN_INSTANT { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
             }
             _ => "-".to_string(),
         }
@@ -167,6 +169,7 @@ fn from_name(f: u8) -> &'static str {
         F_HAND => "HAND",
         F_ARS => "ARS",
         F_GY => "GY",
+        F_BANISH => "BANISH", // v2 K2
         F_EQUIP => "EQUIP",
         F_PLAY => "PLAY",
         F_DECK => "DECK",
@@ -330,6 +333,7 @@ pub fn normalize(&self, a: Action) -> Value {
                 json!({"t": "ability", "zone": "char", "card": id(c)})
             }
         }
+        A_ITEM if arg == crate::cards_gen::GATE_TO_IARATHAEL => json!({"t": "aura", "card": id(arg)}), // v2 K2: オーラの起動
         A_ITEM => json!({"t": "item", "card": id(arg)}),
         A_ALLY if crate::cards::v11_k3::is_ally_slot_prompt(g) => json!({"t": "choose", "zone": "myally", "card": id(g.p[p].allies[arg as usize].card), "slot": arg}), // v1.1 K3
         A_ALLY => json!({"t": "ally", "slot": arg, "card": id(g.p[p].allies[arg as usize].card)}),
@@ -341,6 +345,7 @@ pub fn normalize(&self, a: Action) -> Value {
         A_NO => json!({"t": "no"}),
         A_CHOOSE => {
             let (z, mut c) = (a.zone(), a.card());
+            if let Some(v) = crate::cards::levia_k2::normalize_choose(g, z, c) { return v; } // v2 K2
             // 裏向きで出る「デッキの上」は行動番号にカードを持たない（legal.rs opt_action_card）。Talishar の入力との照合には
             // 選択肢が指すカードの名前を使う（記録の正規化入力は MYDECK-0 のカード名）
             if let Some(o) = g.opts[..g.n_opts as usize].iter().find(|o| o.zone == z && g.is_hidden_deck_top(**o)) {

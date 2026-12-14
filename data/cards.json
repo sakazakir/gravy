@@ -1492,7 +1492,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "rockyard_rodeo_blue",
@@ -1584,7 +1584,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "blood_harvest",
@@ -1630,7 +1630,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "gauntlets_of_tyrannical_rex",
@@ -1791,7 +1791,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "beast_within_yellow",
@@ -1814,7 +1814,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "pull_from_beyond_blue",
@@ -1837,7 +1837,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "graveling_growl_red",
@@ -1975,7 +1975,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "engulfing_shadows_yellow",
@@ -2021,7 +2021,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "savage_sash",
@@ -2343,7 +2343,7 @@
         "ally_health": 6,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "circlet_of_eternal_end",
@@ -2459,5 +2459,51 @@
         "blood_debt": false,
         "pool": "v2",
         "implemented": false
+    },
+    {
+        "id": "blasmophet_the_insatiable_hunger",
+        "name": "Blasmophet, the Insatiable Hunger",
+        "type": "T",
+        "subtype": "Demon,Ally",
+        "class": "NONE",
+        "talent": "SHADOW",
+        "cost": -1,
+        "pitch": 0,
+        "power": 6,
+        "block": -1,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 6,
+        "blood_debt": false,
+        "pool": "v2",
+        "implemented": true
+    },
+    {
+        "id": "gate_to_iarathael",
+        "name": "Gate to i'Arathael",
+        "type": "T",
+        "subtype": "Aura",
+        "class": "NONE",
+        "talent": "SHADOW",
+        "cost": -1,
+        "pitch": 0,
+        "power": 0,
+        "block": -1,
+        "go_again": false,
+        "watery_grave": false,
+        "high_tide": false,
+        "blade_break": false,
+        "battleworn": false,
+        "temper": false,
+        "legendary": false,
+        "ally_health": 20,
+        "blood_debt": false,
+        "pool": "v2",
+        "implemented": true
     }
 ]

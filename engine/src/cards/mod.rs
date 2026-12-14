@@ -23,6 +23,7 @@ use crate::types::*;
 pub mod v11_k1; // 「次の攻撃」効果・命中時の誘発・wager・代替コスト・MAYCHOOSEHAND（Last Ditch、Loot ×2、Sink Below、Puppetry、Scoundrel）
 pub mod v11_k2; // OPT・墓地に置かれたときの誘発・ライフ回復・Jittery 系・色違い（色違い 6、Restless、Fiddler's、Sea Legs、Eye）
 pub mod v11_k3; // Ally 6 種（Oysten、Wailer、Swabbie、Chowder、Moray、Limpit）
+pub mod levia_k2; // v2 K2: 大きい効果（Horror・Soul Harvest・Doomsday＋Blasmophet・Deadwood・Beast Within・Pull・Rites・Goremass）
 pub mod levia; // v2: Levia の土台（武器・追放・Blood Debt・無作為）と基本のカード
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
@@ -246,6 +247,7 @@ fn ally_ability_names(g: &Game, p: u8, c: u8, afford: bool) -> u16 {
 /// 手札・アーセナル・墓地のカードをプレイできるか。
 pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
     if let Some(r) = v11_k1::hand_playable(g, p, c, phase, main_ok, from, strict) { return r; } // v1.1 K1
+    if let Some(r) = levia_k2::hand_playable(g, p, c, phase, main_ok, from, strict) { return r; } // v2 K2
     if let Some(r) = levia::hand_playable(g, p, c, phase, main_ok, from, strict) { return r; } // v2
     let info = ci(c);
     let excl = if from == F_HAND { c } else { 0 };
@@ -363,14 +365,14 @@ pub fn can_play_as_instant(g: &Game, card: u8, from: u8, _idx: u8) -> bool {
     match from {
         F_EQUIP => matches!(card, GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS) || v11_k4::equip_is_instant(card),
         F_PLAY => match card {
-            GOLDKISS_RUM => true,
+            GOLDKISS_RUM | GATE_TO_IARATHAEL => true, // v2 K2: Gate の起動は Instant
             SAWBONES_DOCK_HAND_YELLOW => true,
             c if v11_k3::modal(c) => true,
             CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW => hand_has_wg(g, g.current),
             _ => false,
         },
-        F_HAND => card == FEARLESS_CONFRONTATION_BLUE && fearless_ability_ok(g),
-        _ => false,
+        F_HAND => (card == FEARLESS_CONFRONTATION_BLUE && fearless_ability_ok(g)) || levia_k2::is_instant_card(card), // v2 K2: Instant のカード
+        _ => levia_k2::is_instant_card(card),
     }
 }
 
@@ -489,6 +491,7 @@ pub fn play_cost(_g: &Game, card: u8, from: u8, ability: u8) -> i8 {
         F_PLAY => match card {
             GOLD => 2,
             GOLDKISS_RUM => 0,
+            GATE_TO_IARATHAEL => 1, // v2 K2: AbilityCost（IARCards.php:936-938）
             _ => {
                 if ability == BTN_ATTACK || (matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) || v11_k3::attack_only(card)) {
                     ally_attack_cost(card)
@@ -511,6 +514,7 @@ pub fn play_cost(_g: &Game, card: u8, from: u8, ability: u8) -> i8 {
 /// AddPrePitchDecisionQueue: 能力の選択（BUTTONINPUT）。
 pub fn add_prepitch_dq(g: &mut Game, card: u8, from: u8, _idx: u8) {
     let p = g.current;
+    levia_k2::add_prepitch_dq(g, from, _idx); // v2 K2: 追放からプレイする許可
     match from {
         F_PLAY if matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW) || v11_k3::modal(card) => {
             let names = ally_ability_names(g, p, card, false);
@@ -579,7 +583,8 @@ pub fn pay_zone_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
         F_PLAY => {
             if is_ally_card(card) {
                 let i = idx as usize;
-                if i < g.p[pl].n_allies as usize {
+                // v2 K2: Blasmophet はタップしない（AllyPayAdditionalCosts の一覧に無い。status は mode 24 で 1 のまま）
+                if i < g.p[pl].n_allies as usize && !levia_k2::ally_attack_only(card) {
                     g.p[pl].allies[i].tapped = true;
                     g.p[pl].allies[i].status = 2;
                 }
@@ -609,6 +614,7 @@ pub fn pay_ability_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
 pub fn pay_additional_costs(_g: &mut Game, _card: u8, _from: u8, _idx: u8) {
     v11_k1::pay_additional_costs(_g, _card); // v1.1 K1
     levia::pay_additional_costs(_g, _card, _from); // v2: 無作為に捨てる・墓地から 3 枚追放
+    levia_k2::pay_additional_costs(_g, _card, _from, _idx); // v2 K2
 }
 
 pub fn card_play_triggers(_g: &mut Game, _card: u8, _from: u8) {}
@@ -674,6 +680,7 @@ pub fn on_attack(g: &mut Game, card: u8, from: u8, _idx: u8) {
     }
     v11_k1::on_attack(g, card, from); // v1.1 K1
     levia::on_attack(g, card, from); // v2
+    levia_k2::on_attack(g); // v2 K2
 }
 
 pub fn on_defense_reaction_resolve(_g: &mut Game, _card: u8, _player: u8) {}
@@ -752,6 +759,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 g.add_dq(OP_C_SCOOBA_DO, p, 0, true);
             }
             c if v11_k3::is_mine(c) => v11_k3::play_ability(g, l),
+            c if levia_k2::is_mine(c) => levia_k2::play_ability(g, l), // v2 K2
             _ => {}
         },
         _ => match l.card {
@@ -841,6 +849,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             c if v11_k1::is_mine(c) => v11_k1::play_ability(g, l), // v1.1 K1
             c if v11_k2::is_mine_play(c) => v11_k2::play_ability(g, l),
             c if v11_k4::is_mine(c) => v11_k4::play_ability(g, l),
+            c if levia_k2::is_mine(c) => levia_k2::play_ability(g, l), // v2 K2
             c if levia::is_mine(c) => levia::play_ability(g, l), // v2
             _ => {}
         },
@@ -1014,6 +1023,7 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
         id if v11_k1::is_my_effect(id) => v11_k1::combat_effect_active(g, id), // v1.1 K1
         id if v11_k2::is_my_effect(id) => true,
         id if levia::is_my_effect(id) => levia::combat_effect_active(g, id), // v2
+        id if levia_k2::is_my_effect(id) => levia_k2::combat_effect_active(id), // v2 K2
         _ => false,
     }
 }
@@ -1040,6 +1050,7 @@ pub fn effect_name(id: u8) -> &'static str {
         id if v11_k2::is_my_effect(id) => v11_k2::effect_name(id),
         id if v11_k4::is_my_effect(id) => v11_k4::effect_name(id),
         id if levia::is_my_effect(id) => levia::effect_name(id), // v2
+        id if levia_k2::is_my_effect(id) => levia_k2::effect_name(id), // v2 K2
         _ => "?",
     }
 }
@@ -1074,6 +1085,7 @@ pub fn effect_card(id: u8) -> u8 {
         id if v11_k2::is_my_effect(id) => v11_k2::effect_card(id),
         id if v11_k4::is_my_effect(id) => v11_k4::effect_card(id),
         id if levia::is_my_effect(id) => levia::effect_card(id), // v2
+        id if levia_k2::is_my_effect(id) => levia_k2::effect_card(id), // v2 K2
         _ => 0,
     }
 }
@@ -1108,6 +1120,7 @@ pub fn hit_effects(g: &mut Game, hero: bool) {
     }
     // 攻撃に付いた効果のヒット時の誘発は、今ターンの効果を後ろから見て積む（NetworkingLibraries.php:2044-2050）
     // v1.1 K1: Loot the Hold / Arsenal と並びを混ぜるため、cc_hit_seq ではなく今ターンの効果（active）を後ろから見る
+    levia_k2::hit_effects(g, a); // v2 K2: Soul Harvest
     v11_k1::effect_hit_triggers(g, m);
 }
 
@@ -1146,6 +1159,7 @@ pub fn begin_end_phase_triggers(g: &mut Game) {
             g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: LOAN_SHARK_YELLOW, ..Default::default() });
         }
     }
+    levia_k2::end_step(g); // v2 K2: Hunger の終了フェイズ（AllyBeginEndPhaseTriggers。決定キューに積む）
     levia::begin_end_phase_triggers(g); // v2: Blood Debt（BeginEndPhaseEffectTriggers の末尾）
 }
 
@@ -1216,7 +1230,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
                 g.p[dl].arsenal = 0;
                 g.p[dl].arsenal_up = false;
                 g.kn_hand_public(d, c);
-                g.add_graveyard(c, d, false);
+                g.add_graveyard_from(c, d, F_ARS, false); // DestroyArsenal は from "ARS"（CardSetters.php:552。v2 K2: Beast Within の誘発）
                 n = 1;
             }
             if n > 0 {
@@ -1226,6 +1240,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
         c if v11_k2::is_mine_trigger(c) => v11_k2::process_trigger(g, l),
         c if v11_k3::is_mine(c) => v11_k3::process_trigger(g, l),
         c if v11_k4::is_mine(c) => v11_k4::process_trigger(g, l),
+        c if levia_k2::is_mine(c) => levia_k2::process_trigger(g, l), // v2 K2
         _ => {}
     }
 }
@@ -1621,6 +1636,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if v11_k2::is_my_op(op) => v11_k2::exec_op(g, f, last),
         op if v11_k3::is_my_op(op) => v11_k3::exec_op(g, f, last),
         op if v11_k4::is_my_op(op) => v11_k4::exec_op(g, f, last),
+        op if levia_k2::is_my_op(op) => levia_k2::exec_op(g, f, last), // v2 K2
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)
@@ -1638,11 +1654,11 @@ pub fn in_transit(g: &Game, p: u8) -> (usize, usize) {
             f.player == p
                 && (f.op == OP_C_TIP_GOES
                     || (f.op == crate::flow::OP_GOESWHERE
-                        && matches!(((f.p >> 8) & 0xf) as u8, F_HAND | F_ARS | F_GY)
+                        && matches!(((f.p >> 8) & 0xf) as u8, F_HAND | F_ARS | F_GY | F_BANISH)
                         && (f.p & 0xff) as u8 != TIP_THE_BARKEEP_BLUE))
         })
         .count();
-    let gy = (g.pend_from == F_GY && g.current == p) as usize;
+    let gy = ((g.pend_from == F_GY || g.pend_from == F_BANISH) && g.current == p) as usize;
     let tip = tip + v11_k2::in_transit(g, p); // v1.1 K2: OPT で見ている間はデッキから取り除かれている
     (tip, gy)
 }

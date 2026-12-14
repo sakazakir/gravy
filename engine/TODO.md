@@ -60,6 +60,15 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - **装備の uses・アイテムの piece**: Talishar の値は traces で一定なので持たない（README「比べない項目」）。
 - **Ally の「相手ヒーローに与えたダメージ」「どこから出たか」**: このプールの規則で読まれないので持たない。
 - **NumActionsPlayed などのカウンター**: 規則で読まないものは照合のためだけに持つ。それ以外の class state（CardsEnteredGY など）は持たない。
+- **v2 K2: Soul Harvest の複数選択（MULTICHOOSEDISCARD）**: Talishar は 6 枚の組を 1 回の入力（mode 19）で選ぶが、エンジンは
+  `PH_K2_MULTI` で 1 枚ずつ 6 回、カード ID の昇順でだけ選ぶ（組は名前の多重集合と 1 対 1。同名のカードは墓地の前のものを取る）。
+  判断点が 1:1 でない。記録は `legal.php` が選べるカードの一覧（`multi_pool`）を返し、`record.py` が組を選ぶとき同名は前から取る
+  （墓地の並びをエンジンと揃えるため）。replay は一覧を名前の多重集合で比べる。
+- **v2 K2: FINDINDICES "GY" の空の選択肢**: Talishar は Discard::TotalCards（配列の要素数 = 枚数の 3 倍、Classes/Discard.php:40-42）まで
+  添字を並べる（GameLogic.php:319-325）ので、Soul Harvest の選択肢に墓地に無い添字が混ざり、ProcessInput はそれも受け付ける
+  （選ぶと "-" を追放する）。画面に出ないので `legal.php` で外し、エンジンは持たない。
+- **v2 K2: 追放領域のカードの選択は名前で**: `Action::choose(Z_MYBANISH, カード)` は同名の先頭の 1 枚を指す。Gate の対象で同名のカードの
+  状態（TT の印・効果の印）が違うと、後ろの 1 枚を選べない（InterchangeableChoices が偽になる筋）。記録ではまだ出ていない。
 
 ## 推測（runner での確認が足りないもの）
 

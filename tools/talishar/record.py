@@ -114,6 +114,7 @@ def weight(n):
 
 def check_point(t, legal, cands, phase):
     """(a)(b) の検査。結果の辞書を返す（問題が無ければ bad は空）。"""
+    legal = [x for x in legal if x["n"]["t"] != "multi_pool"]  # gravy（v2 K2）: 組を選ぶ前の一覧は試さない
     listed = {json.dumps(x["n"], sort_keys=True) for x in legal}
     listed_raw = {json.dumps(x["r"], sort_keys=True) for x in legal}
     others = []
@@ -199,7 +200,23 @@ def play_game(args_tuple):
             i = choose(rng, state["phase"], legal)
             rec["input"] = legal[i]["n"]
             rec["raw"] = legal[i]["r"]
-            res = t.send(legal[i]["r"])
+            if legal[i]["n"]["t"] == "multi_pool":
+                # gravy（v2 K2）: 複数選択は legal.php が選べるカードの一覧だけを返すので、ここで組を選ぶ
+                n, r = legal[i]["n"], legal[i]["r"]
+                size = rng.randint(n["min"], n["max"])
+                js = sorted(rng.sample(range(len(r["pool"])), size))
+                # 同じ正規化のカードは前のものから使う（エンジンは名前で選び、先頭の同名のカードを取る: levia_k2.rs OP_K2_SH_PICK）
+                key = lambda j: json.dumps(n["items"][j], sort_keys=True)
+                want = sorted(key(j) for j in js)
+                js = []
+                for j in range(len(r["pool"])):
+                    if key(j) in want:
+                        want.remove(key(j))
+                        js.append(j)
+                items = sorted((n["items"][j] for j in js), key=lambda x: json.dumps(x, separators=(",", ":"), ensure_ascii=False))
+                rec["input"] = {"t": "multi", "items": items}
+                rec["raw"] = {"p": r["p"], "mode": 19, "chk": [r["pool"][j] for j in js]}
+            res = t.send(rec["raw"])
             rec["log"] = res.get("log", [])
             # Talishar が乱数を使ったか（シャッフル・無作為の効果）。シャッフルはログの行で誰のデッキかを見る。
             sh = sorted({int(l.split("Player ")[1][0]) for l in rec["log"] if "deck was shuffled" in l and "Player " in l})
