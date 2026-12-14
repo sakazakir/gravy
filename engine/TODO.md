@@ -35,9 +35,8 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
     インベントリが空でないシナリオは Config が拒否する。
   - RandomBanish3GY（MONBrute.php:56-78）: 墓地の表向きが 3 枚未満で 3 枚以上あると Talishar は引き直しを続けて止まらない。エンジンは
     表向きが無くなったら止める（記録で起きたら Talishar 側で確かめる）。
-  - 追放の「このターンにプレイしてよい」（TT）・威圧（INT）は印の入れ物と照合（banish_tt）だけ。立てるカード・プレイできる合法手・
-    終了フェイズに手札へ戻す処理は後の担当（Shadowrealm Horror・Scowling Flesh Bag など）。
-  - Hooves of the Shadowbeast の 6 以上の追放の誘発（CardSetters.php:143-149）は入口（`levia::on_banish6`）だけ。
+  - （統合で済み）追放からプレイする合法手・TT の印の許可は K2（levia_k2.rs）、威圧（INT）と終了フェイズに手札へ戻す処理・
+    Hooves の誘発は K3（levia_k3.rs）が入れた。
   - 6 以上のパワーの判定（ModifiedPowerValue）は Diabolic Offering・Rockyard Rodeo の `*` だけ。チェインの上のカードを追放するときの
     「リンクの今のパワー」（CardSetters.php:128-139）は使っていない（基本のカードでチェインから追放するのは Engulfing Shadows・Carrion Husk
     だけで、どちらもパワー 0）。
@@ -69,6 +68,17 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
   （選ぶと "-" を追放する）。画面に出ないので `legal.php` で外し、エンジンは持たない。
 - **v2 K2: 追放領域のカードの選択は名前で**: `Action::choose(Z_MYBANISH, カード)` は同名の先頭の 1 枚を指す。Gate の対象で同名のカードの
   状態（TT の印・効果の印）が違うと、後ろの 1 枚を選べない（InterchangeableChoices が偽になる筋）。記録ではまだ出ていない。
+
+- **v2 の統合（2026-12-14、担当 統合）**:
+  - 追放からのプレイは K2 の形に一本化した: プレイは `A_CHOOSE(Z_MYBANISH=11, カード)`（mode 14、正規化入力 {"t":"play","from":"banish"}）、
+    許可が 2 つ以上のときのボタン（BUTTONINPUT、mode 17）は `A_CHOOSE(Z_K2_MISC=13, MODE_*)`（正規化入力 {"t":"button"}）。ボタンなのに
+    行動の種類が A_BUTTON でないのは、行動の種類・番号を増やさないため（N_ACTIONS 2876 のまま）。K1 の A_BANISH（種類 17）は入れていない。
+  - A_CHOOSE のゾーン（4 ビット、16 個）は 0〜15 が全部埋まった（11 MYBANISH、13 K2_MISC、15 K3）。次に選択のゾーンが要るときは
+    既存の番号の意味を変えずに、行動の種類を後ろに足す（ACTION_BLOCKS の末尾）。
+  - 許可のボタンは記録で "Blasmophet_the_Insatiable_Hunger" が 1 回出ただけ。"Gate_to_iArathael"・"Shadowrealm_Horror"・"Pay_resources"
+    の組み合わせは記録に無い（GetBanishPlayModes の並びはコードの読み: NetworkingLibraries.php:2615-2636）。
+  - replay の捨てるカードの推定（rig_from）は「次の行で手札の枚数が減ったカード」に絞り、候補が残らなければ絞らない。捨てた後に同名の
+    カードを引き、別の同名のカードが同じ手でプレイ中に墓地へ行く筋が重なると見分けられない（記録ではまだ出ていない）。
 
 ## 推測（runner での確認が足りないもの）
 
