@@ -948,8 +948,8 @@ impl Game {
             if !resolving_now {
                 // 攻撃の待ち行列（AttackQueue）: このプールでは起きない想定（TODO）
             }
-            if !is_block && info.ty != TY_DR {
-                // ApplyAttackTargets
+            if !is_block && info.ty != TY_DR && !cards::levia_k3::equip_is_instant(card) {
+                // ApplyAttackTargets（防御として乗る Quickdodge Flexors は対象を書かない: NetworkingLibraries.php:4813）
                 self.attack_target_ally = l.target;
                 // CCS_AttackTarget の文字列（THEIRALLY-<添字×15>）はこの時点の添字のまま残る（照合用）
                 let d = 1 - self.main as usize;

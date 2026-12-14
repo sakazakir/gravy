@@ -224,6 +224,9 @@ pub struct Player {
     pub ban_tt: u128,
     /// 追放の各位置の「威圧（mod "INT"）」の印。終了フェイズに手札に戻る（Scowling Flesh Bag の担当が使う。今は立たない）
     pub ban_int: u128,
+    /// v2 K3: 印（cards/levia_k3.rs の PF_*。Quickdodge Flexors の破壊予定）と、Base of the Mountain の誘発で追放した枚数（解決の間だけ）
+    pub k3_flags: u8,
+    pub k3_mountain: u8,
     pub arsenal: u8,
     pub arsenal_up: bool,
     pub chr: [Equip; 6],

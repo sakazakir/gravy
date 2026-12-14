@@ -149,6 +149,8 @@ pub fn order_key(l: &Layer) -> u8 {
         ORDER_KEY_WG
     } else if l.ability == super::levia::TRIG_BLOOD_DEBT && l.card == 0 {
         super::levia::ORDER_KEY_BD // v2: "BLOODDEBT"
+    } else if super::levia_k3::is_cardless_trigger(l) {
+        super::levia_k3::ORDER_KEY_INT // v2 K3: "INTIMIDATE"
     } else {
         l.card
     }
@@ -160,6 +162,8 @@ pub fn order_key_name(k: u8) -> &'static str {
         "WATERYGRAVE"
     } else if k == super::levia::ORDER_KEY_BD {
         "BLOODDEBT" // v2
+    } else if k == super::levia_k3::ORDER_KEY_INT {
+        "INTIMIDATE" // v2 K3
     } else {
         ci(k).id
     }
