@@ -16,7 +16,7 @@ import threading
 
 import numpy as np
 
-from .game import AI, HUMAN, Game, _LAYOUT_OFF, action_label, card_name, hidden_top
+from .game import AI, HUMAN, ZONE_JA, Game, _LAYOUT_OFF, action_label, card_name, hidden_top
 
 BACK = "CardBack"
 # Talishar の入力モード（FE の見た目と動き。値は Talishar と同じ番号。押された後はこちらの札で手を決める）
@@ -395,13 +395,32 @@ class Bridge:
         ctx = d["snapshot"].get("context", "-")
         if ctx and ctx != "-":
             title += f"（{card_name(ctx) if ctx.islower() else ctx}）"
+        zones = []
+        for _, _, z in cards:
+            if z not in zones:
+                zones.append(z)
+        multi_zone = len(zones) > 1
+        if multi_zone:
+            # 2 つ以上のゾーンから選ぶとき（Scooba の「墓地の黄色」など）: 自分のゾーンを先（左）に並べ、題にどこから何枚かを書き、
+            # 札ごとに「自分の墓地: 名前」のボタンも出す（Talishar の画面の札には持ち主の印が出ないため）
+            cards = sorted(cards, key=lambda x: (x[2].startswith("their"), zones.index(x[2])))
+            parts, k = [], 0
+            for z in sorted(zones, key=lambda z: (z.startswith("their"), zones.index(z))):
+                n = sum(1 for c in cards if c[2] == z)
+                parts.append(f"{ZONE_JA.get(z, z)} {n} 枚")
+                k += n
+            title += "　左から: " + "・".join(parts)
         pc = []
+        extra = []
         for cn, acts, zone in cards:
             o = {"cardNumber": cn, "action": MODE_CHOOSE, "actionDataOverride": self._tok(acts)}
             if zone.startswith("their"):
                 o["isOpponent"] = True
             pc.append(o)
-        bt = [_button(cap, MODE_BUTTON, self._tok([a])) for cap, a in buttons]
+            if multi_zone:
+                nm = "裏向き" if cn == BACK else card_name(cn)
+                extra.append(_button(f"{ZONE_JA.get(zone, zone)}: {nm}", MODE_BUTTON, self._tok(acts)))
+        bt = extra + [_button(cap, MODE_BUTTON, self._tok([a])) for cap, a in buttons]
         pid = code if code in ("YESNO", "BUTTONINPUT") else "CHOOSEMULTIZONE"
         return {"active": True, "popup": {"id": pid, "title": title, "canClose": 0, "cards": pc}, "buttons": bt}
 
