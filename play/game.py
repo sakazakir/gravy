@@ -32,6 +32,11 @@ for _name, _n, _mx in gravy_py.gravy_obs_layout():
     _LAYOUT_OFF[_name] = _o
     _o += _n
 OP_ARSENAL_UP = _LAYOUT_OFF["op.arsenal_up"]
+# 人（席 0）が知っている自分のデッキの上（Compass・Chart で見た、公開された）。観測の one-hot の番号 = カードの番号
+KNOWN_TOP = [(_LAYOUT_OFF[f"me.known_deck_top{k}"], _n) for k, (_nm, _n, _mx) in enumerate(
+    [x for x in gravy_py.gravy_obs_layout() if x[0].startswith("me.known_deck_top")])]
+_CARD_IDS = [c["id"] for c in gravy_py.gravy_card_table()]
+COMPASS = "compass_of_sunken_depths"
 
 ZONE_JA = {"hand": "手札", "arsenal": "アーセナル", "grave": "墓地", "char": "装備", "myhand": "自分の手札",
            "mydeck": "自分の山札", "mygrave": "自分の墓地", "theirgrave": "相手の墓地", "myitems": "自分のアイテム",
@@ -141,7 +146,12 @@ class Game:
         self.final = None         # 終局の直前の局面（VecEnv は終局で次の局を始めるため）
         self._last_turn = None
         self.last_played = None   # (カード, 席, ラウンド, ターンの持ち主)
+        self.known_top: list[str] = []   # 人が知っている自分のデッキの上（上から）。人の番の観測から読む
+        self.peek_seq = 0                # 知っている一番上が新しく分かった回数（Talishar の画面の PEEK の表示用）
+        self.peek_card = ""
+        self._peek_pending = False       # 人が Compass を起動した（同じカードをもう一度見たときも表示する）
         self._run_ai()
+        self._refresh_known(event=False)
 
     # ---- 内部 ----
     def _desc(self) -> dict:
@@ -159,6 +169,8 @@ class Game:
         self._turn_header(d)
         text = action_label(act, d["phase"], a) if who == HUMAN else ai_action_text(act, d["phase"], a)
         self.log.append(("あなた: " if who == HUMAN else "AI: ") + text)
+        if who == HUMAN and act.get("t") == "ability" and act.get("card") == COMPASS:
+            self._peek_pending = True
         if act.get("t") in ("play", "ability", "item", "ally"):   # Talishar の画面の「最後にプレイしたカード」（公開の手だけ）
             self.last_played = (act.get("card", ""), who, d["turn"], d["main"])
         self.env.step(np.array([a], np.int64))
@@ -167,6 +179,26 @@ class Game:
             self.final = d
             self.over = {"result": r, "rounds": int(self.env.last_turns()[0]), "decisions": int(self.env.ep_len[0])}
             self.log.append("── 終局: " + {1: "あなたの勝ち", -1: "AI の勝ち", 0: "引き分け"}[r])
+
+    def _refresh_known(self, event: bool = True):
+        """人の番なら、人の観測から「知っている自分のデッキの上」を読む（人の番でないときは前の値のまま）。
+        一番上が新しく分かったら（Compass を使った、など）記録に 1 行書き、PEEK の表示の番号を進める。"""
+        if self.over is not None or int(self.env.seat[0]) != HUMAN:
+            return
+        o = self.env.obs[0]
+        new = []
+        for off, n in KNOWN_TOP:
+            nz = np.flatnonzero(o[off:off + n])
+            if not len(nz):
+                break
+            new.append(_CARD_IDS[int(nz[0])])
+        if event and new and (self._peek_pending or not self.known_top or new[0] != self.known_top[0]):
+            self.peek_seq += 1
+            self.peek_card = new[0]
+            self.log.append("あなたが知っているデッキの上: " + "、".join(card_name(c) for c in new))
+        if event and new:
+            self._peek_pending = False
+        self.known_top = new
 
     def _ai_pick(self) -> int:
         mask = self.env.mask
@@ -204,6 +236,7 @@ class Game:
             del self.undo_stack[:-200]
             self._step(a, d, HUMAN)
             self._run_ai()
+            self._refresh_known()
             return None
 
     def undo(self) -> str | None:
@@ -221,6 +254,8 @@ class Game:
             self.undos += 1
             self.last_played = None
             self.log.append("（1 手戻した）")
+            self._peek_pending = False
+            self._refresh_known(event=False)
             return None
 
     def concede(self) -> str | None:
@@ -259,6 +294,7 @@ class Game:
                 "log": self.log[-300:],
                 "legal": [],
             }
+            v["me"]["known_top"] = [{"id": c, "name": card_name(c)} for c in self.known_top] if self.over is None else []
             if my_turn:
                 v["legal"] = [{"index": x["index"], "label": action_label(x["action"], d["phase"], x["index"]),
                                "card": "" if hidden_top(x["index"]) else x["action"].get("card", "")} for x in d["legal"]]
@@ -270,7 +306,7 @@ class Game:
         def cards(xs):
             return [{"id": x, "name": card_name(x)} for x in xs]
         out = {
-            "life": p["life"], "hero": {"id": p["hero"], "name": card_name(p["hero"])},
+            "life": p["life"], "hero": {"id": p["hero"], "name": card_name(p["hero"]), "tapped": p["char"][0][3] if p.get("char") else 0},
             "resources": p.get("resources", 0),
             "equip": [{"id": c, "name": card_name(c), "status": st, "counters": dc, "tapped": tp} for c, st, dc, tp in p["char"][1:]],
             "allies": [{"id": c, "name": card_name(c), "status": st, "life": lf, "tapped": tp} for c, st, lf, tp in p.get("ally_state", [])],

@@ -218,6 +218,11 @@ def test_talishar_bridge_random_game(tmp_path, seed):
         for k, rc in enumerate(st["activeChainLink"]["reactions"]):
             if k + 1 < len(owners):
                 assert rc["cardNumber"] == ch[k + 1] and rc["controller"] == owners[k + 1]
+        for pre, side in (("player", full["p1"]), ("opponent", full["p2"])):   # タップの表示 = エンジン
+            assert [e.get("tapped") for e in st[f"{pre}Equipment"]] == [int(c[3]) for c in side["char"]]
+            assert [a.get("tapped") for a in st[f"{pre}Allies"]] == [int(a[3]) for a in side["ally_state"]]
+        for ev in st["newEvents"]["eventArray"]:   # PEEK は人の山札の本当の一番上だけ
+            assert ev["eventType"] == "PEEK" and ev["eventValue"] == "1:" + full["p1"]["deck"][0]
         ins = _fe_inputs(st)
         assert ins, f"押せるものがない: {st['turnPhase']}"
         mode, cid, btn = ins[int(rng.integers(len(ins)))]
@@ -273,3 +278,47 @@ def test_fe_source_served(tmp_path):
             urllib.request.urlopen(base + "/fe-source/../r.jsonl")
     finally:
         srv.shutdown()
+
+
+def test_compass_peek_shown(tmp_path):
+    """人が Compass を使うと、見たデッキの上のカードが記録・簡易画面・Talishar の画面（PEEK、1 回だけ）に出る。"""
+    app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key=None)
+    ids = [d["id"] for d in app.decks]
+    rng = np.random.default_rng(3)
+    seen = 0
+    for gi in range(12):
+        gid = f"{gi:032d}"
+        assert app.new_game(gid, {"human_deck": ids[gi % len(ids)], "ai_deck": ids[(gi + 1) % len(ids)], "first": "human"}) is None
+        g, b = app.games[gid], app.bridge(gid)
+        b.state(initial=True)
+        used = False
+        for _ in range(3000):
+            if g.over is not None:
+                break
+            d = g._desc()
+            comp = [x["index"] for x in d["legal"] if x["action"].get("t") == "ability" and x["action"].get("card") == "compass_of_sunken_depths"]
+            passes = [x["index"] for x in d["legal"] if x["action"].get("t") in ("pass", "ok")]
+            if comp and not used:
+                a, used = comp[0], True
+                assert g.act(a) is None
+                for _ in range(20):   # 起動が解決するまで優先権を渡す
+                    if g.known_top or g.over is not None or int(g.env.seat[0]) != HUMAN:
+                        break
+                    d = g._desc()
+                    ps = [x["index"] for x in d["legal"] if x["action"].get("t") in ("pass", "ok")]
+                    assert g.act(ps[0] if ps else d["legal"][0]["index"]) is None
+                if g.over is None and g.known_top:
+                    top = json.loads(g.env.describe(0))["snapshot"]["p1"]["deck"][0]
+                    assert g.known_top[0] == top
+                    assert any(line.startswith("あなたが知っているデッキの上") for line in g.log)
+                    assert g.view()["me"]["known_top"][0]["id"] == top
+                    st = b.state()
+                    assert st["newEvents"]["eventArray"] == [{"eventType": "PEEK", "eventValue": "1:" + top}]
+                    assert b.state()["newEvents"]["eventArray"] == []   # 同じ版をもう一度送っても出さない
+                    seen += 1
+                break
+            a = int(rng.choice(passes)) if passes and rng.random() < 0.5 else int(rng.choice([x["index"] for x in d["legal"]]))
+            assert g.act(a) is None
+        if seen >= 2:
+            break
+    assert seen >= 1, "Compass を使う局面が来なかった"
