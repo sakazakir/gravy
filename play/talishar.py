@@ -251,7 +251,7 @@ class Bridge:
                                tapped=int(tp), overlay=1 if st != 2 else 0))
             out[f"{pre}Equipment"] = eq
             out[f"{pre}Allies"] = [card(c, ctrl, ("ally", k) if mine_side else None, lifeCounters=int(lf), type="A",
-                                        tapped=int(tp))
+                                        tapped=int(tp), overlay=1 if st != 2 else 0)
                                    for k, (c, st, lf, tp) in enumerate(pl.get("ally_state", []))]
             out[f"{pre}Items"] = [card(c, ctrl, ("item", k) if mine_side else None, type="T") for k, c in enumerate(pl["items"])]
             out[f"{pre}Auras"] = [card(c, ctrl, type="T") for c in pl["auras"]]
