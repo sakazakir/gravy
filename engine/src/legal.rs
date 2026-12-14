@@ -665,7 +665,7 @@ impl Game {
         let grave = me.grave.as_slice().iter().filter(|&&c| !matches!(ci(c).ty, TY_EQUIP | TY_HERO | TY_TOKEN | TY_WEAPON)).count();
         let banish = me.banish.as_slice().iter().filter(|&&c| !matches!(ci(c).ty, TY_EQUIP | TY_HERO | TY_TOKEN | TY_WEAPON)).count();
         let mut n = me.hand.len() + me.deck.len() + grave + me.pitch.len() + banish + (me.arsenal != 0) as usize;
-        n += me.allies().len();
+        n += me.allies().iter().filter(|a| ci(a.card).ty != TY_TOKEN).count(); // v2 K1: トークンの Ally（Blasmophet）は数えない
         n += me.auras.as_slice().iter().filter(|&&c| ci(c).ty != TY_TOKEN).count();
         // チェインの上
         for i in 0..self.n_chain as usize {

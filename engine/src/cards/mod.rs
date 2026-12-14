@@ -1666,7 +1666,7 @@ pub fn in_transit(g: &Game, p: u8) -> (usize, usize) {
                         && (f.p & 0xff) as u8 != TIP_THE_BARKEEP_BLUE))
         })
         .count();
-    let gy = (g.pend_from == F_GY && g.current == p) as usize;
+    let gy = ((g.pend_from == F_GY || g.pend_from == F_BANISH) && g.current == p) as usize; // v2 K1: 追放からのプレイも支払いまで追放に残る
     let tip = tip + v11_k2::in_transit(g, p); // v1.1 K2: OPT で見ている間はデッキから取り除かれている
     (tip, gy)
 }

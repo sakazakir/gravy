@@ -1377,7 +1377,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "feeding_frenzy_red",
@@ -1607,7 +1607,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "soul_harvest_blue",
@@ -1676,7 +1676,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "cleave_the_heavens_blue",
@@ -1699,7 +1699,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "diabolic_offering_blue",
@@ -2320,7 +2320,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "blasmophet_the_soul_harvester",
@@ -2504,6 +2504,6 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     }
 ]
