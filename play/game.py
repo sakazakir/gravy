@@ -133,6 +133,7 @@ class Game:
                 break
         assert env is not None and int(env.first[0]) == want, "先攻を決められなかった"
         self.env = env
+        self.rng = np.random.default_rng(seed)   # 無作為の AI（チェックポイントなし）用。テストを再現できるように
         self.log: list[str] = []
         self.undo_stack: list[tuple[bytes, int, tuple | None]] = []
         self.undos = 0
@@ -168,7 +169,7 @@ class Game:
         mask = self.env.mask
         if self.agent is None:
             idx = np.flatnonzero(mask[0])
-            return int(np.random.default_rng().choice(idx))
+            return int(self.rng.choice(idx))
         return int(self.agent(self.env.obs.copy(), mask.copy()))
 
     def _run_ai(self, limit: int = 5000):
