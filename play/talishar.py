@@ -65,6 +65,9 @@ class Bridge:
         self.tokens: dict[str, list[int]] = {}
         self.multi: list[int] | None = None       # 1 か所に 2 つ以上の手: どれかを聞く窓
         self.peek_sent = None                     # 画面へ PEEK（デッキの上を見た）を送った (Game, peek_seq)
+        self._hint_p: dict[int, float] = {}       # 「AI の手」の確率（_state のたびに作り直す）
+        self._hint_top: int | None = None
+        self._hint_on_board = False
         self.cond = threading.Condition()
         self.lock = threading.Lock()
 
@@ -367,8 +370,7 @@ class Bridge:
         if mine and not over and self.app.probs is not None:
             if hint:
                 top = hint[0]
-                help_text = help_text + ("　｜　AI: パス" if top["index"] == pass_idx else "　｜　AI: 青く光る札" if self._hint_on_board
-                                         else f"　｜　AI: ★ {top['label']}")
+                help_text = help_text + ("　｜　AI: 青く光る札" if self._hint_on_board else f"　｜　AI: ★ {top['label']}")
             elif not auto:
                 btns = btns + [_button("AI の手", HINT_MODE)]
             btns = btns + [_button("毎回を止める" if auto else "AI の手を毎回", AUTO_HINT_MODE)]
@@ -416,6 +418,9 @@ class Bridge:
             o["label"] = f"AI {max(ps) * 100:.0f}%"
 
     def _star(self, cap: str, acts: list[int]) -> str:
+        ps = [self._hint_p[a] for a in acts if a in self._hint_p]
+        if ps and max(ps) >= 0.05:
+            cap = f"{cap}（AI {max(ps) * 100:.0f}%）"
         return ("★ " + cap) if self._hint_top in acts else cap
 
     def _popup(self, mine, d, cards, buttons, pass_idx) -> dict:
