@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravy ミラー: AI と対戦</title>
+<style>
+  :root { --bg:#14181d; --panel:#1d232a; --line:#2e3742; --fg:#e6e9ee; --dim:#9aa5b1; --acc:#e0b04a; --me:#3d7bd9; --op:#c9544d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; background:var(--bg); color:var(--fg); font-size:14px; }
+  header { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
+  select, button { font:inherit; background:#262e37; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+  button { cursor:pointer; } button:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); color:#1a1a1a; border-color:var(--acc); font-weight:600; }
+  main { display:grid; grid-template-columns: minmax(0,1fr) 320px; gap:10px; padding:10px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .side { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:10px; }
+  .side.op { border-left:4px solid var(--op); } .side.me { border-left:4px solid var(--me); }
+  .row { display:flex; flex-wrap:wrap; gap:6px; align-items:baseline; margin:3px 0; }
+  .lbl { color:var(--dim); min-width:72px; font-size:12px; }
+  .life { font-size:22px; font-weight:700; margin-right:10px; }
+  .chip { display:inline-block; padding:2px 7px; border-radius:5px; background:#28313b; border:1px solid var(--line); font-size:13px; }
+  .chip.used { opacity:.5; } .chip.red { border-color:#a8433c; } .chip.yellow { border-color:#b39a2e; } .chip.blue { border-color:#3a6fb5; }
+  .center { background:#1a2027; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:10px; }
+  .actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .actions button { text-align:left; }
+  .actions button.pass { border-style:dashed; }
+  #log { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px; height: calc(100vh - 90px); overflow:auto; font-size:12.5px; line-height:1.5; }
+  #log div.h { color:var(--acc); margin-top:4px; } #log div.ai { color:#f0b8b3; } #log div.me { color:#b5cdf5; }
+  .msg { color:var(--acc); margin:4px 0; min-height:1.2em; }
+  .over { font-size:20px; font-weight:700; color:var(--acc); }
+  #tip { position:fixed; pointer-events:none; display:none; z-index:10; width:250px; border-radius:10px; box-shadow:0 4px 20px #000a; }
+  details summary { cursor:pointer; color:var(--dim); font-size:12px; }
+  #results { display:none; position:fixed; inset:60px 10% auto 10%; background:var(--panel); border:1px solid var(--acc); border-radius:10px; padding:14px; z-index:5; max-height:80vh; overflow:auto; }
+  table { border-collapse:collapse; font-size:13px; } td, th { border:1px solid var(--line); padding:3px 7px; }
+  .waiting { color:var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gravy ミラー: AI と対戦</h1>
+  <label>あなた <select id="hd"></select></label>
+  <label>AI <select id="ad"></select></label>
+  <label>先攻 <select id="first"><option value="random">ランダム</option><option value="human">あなた</option><option value="ai">AI</option></select></label>
+  <label>AI の選び方 <select id="greedy"><option value="0">確率どおり（学習と同じ）</option><option value="1">最大確率</option></select></label>
+  <button class="primary" id="newbtn">新しい対局</button>
+  <button id="undobtn" title="あなたの直前の手の前へ戻す（戻した対局は集計で分けて数える）">1 手戻す</button>
+  <button id="resbtn">戦績</button>
+  <span id="ckpt" class="waiting"></span>
+</header>
+<main>
+  <section>
+    <div id="op" class="side op"></div>
+    <div id="center" class="center"><span class="waiting">上で新しい対局を始めてください。</span></div>
+    <div id="me" class="side me"></div>
+  </section>
+  <aside><div id="log"></div></aside>
+</main>
+<div id="results"></div>
+<img id="tip" alt="">
+<script>
+const $ = (id) => document.getElementById(id);
+let state = null, busy = false;
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const colorOf = (id) => /_red$/.test(id) ? 'red' : /_yellow$/.test(id) ? 'yellow' : /_blue$/.test(id) ? 'blue' : '';
+function chip(c, extra='') { return `<span class="chip ${colorOf(c.id)} ${extra}" data-card="${esc(c.id)}">${esc(c.name)}</span>`; }
+function chips(list) { return list && list.length ? list.map(c => chip(c)).join(' ') : '<span class="waiting">なし</span>'; }
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  if (r.status === 403) throw new Error('鍵が違う（URL の ?k= を確かめる）');
+  return r.json();
+}
+
+function side(p, who) {
+  const eq = p.equip.map(e => chip(e, (e.status !== 2 || e.tapped) ? 'used' : '') + (e.counters ? `<small>（防御 ${e.counters > 0 ? '+' : ''}${e.counters}）</small>` : '')).join(' ');
+  const al = p.allies.length ? p.allies.map(a => chip(a, a.tapped ? 'used' : '') + `<small> ライフ${a.life}${a.tapped ? '・タップ' : ''}</small>`).join(' ') : '<span class="waiting">なし</span>';
+  const hand = who === 'op' ? `<span class="chip">${p.hand_count} 枚</span>` : chips(p.hand);
+  const ars = p.arsenal.length ? chips(p.arsenal) : (p.arsenal_down ? '<span class="chip">裏向き 1 枚</span>' : '<span class="waiting">なし</span>');
+  return `<div class="row"><span class="life">${p.life}</span>${chip(p.hero)} <b>${who === 'op' ? 'AI' : 'あなた'}</b>
+      <span class="lbl" style="margin-left:auto">山札 ${p.deck_count} 枚・リソース ${p.resources}</span></div>
+    <div class="row"><span class="lbl">手札</span>${hand}</div>
+    <div class="row"><span class="lbl">アーセナル</span>${ars}</div>
+    <div class="row"><span class="lbl">装備</span>${eq || '<span class="waiting">なし</span>'}</div>
+    <div class="row"><span class="lbl">Ally</span>${al}</div>
+    <div class="row"><span class="lbl">アイテム</span>${chips(p.items)}</div>
+    ${p.auras.length ? `<div class="row"><span class="lbl">オーラ</span>${chips(p.auras)}</div>` : ''}
+    ${p.pitch.length ? `<div class="row"><span class="lbl">ピッチ</span>${chips(p.pitch)}</div>` : ''}
+    <details><summary>墓地 ${p.grave.length} 枚・追放 ${p.banish.length} 枚</summary>
+      <div class="row"><span class="lbl">墓地</span>${chips(p.grave)}</div>
+      <div class="row"><span class="lbl">追放</span>${chips(p.banish)}</div></details>`;
+}
+
+const PHASE = {M:'メインフェイズ', P:'ピッチ（支払い）', B:'ブロック', A:'攻撃', D:'ダメージ', INSTANT:'優先権（応答）', ARS:'アーセナル',
+  PDECK:'山札の下へ入れる札', YESNO:'はい/いいえ', OK:'確認', CHOOSEMULTIZONE:'対象を選ぶ', MAYCHOOSEMULTIZONE:'対象を選ぶ（任意）',
+  CHOOSEHAND:'手札から選ぶ', MAYCHOOSEHAND:'手札から選ぶ（任意）', BUTTONINPUT:'使い方を選ぶ', CHOOSEDECK:'山札から選ぶ',
+  MAYCHOOSEDECK:'山札から選ぶ（任意）', ORDERTRIGGERS:'誘発の順番', CHOOSETRIGGERS:'誘発を選ぶ', ENDPHASE:'エンドフェイズ'};
+
+function render() {
+  const g = state;
+  if (!g) return;
+  $('op').innerHTML = side(g.op, 'op');
+  $('me').innerHTML = side(g.me, 'me');
+  let c = `<div class="row"><b>ラウンド ${g.round}・${esc(g.turn_player)}のターン</b><span class="lbl">${esc(PHASE[g.phase] || g.phase)}</span>`;
+  if (g.context && g.context !== '-') c += `<span class="lbl">（${esc(g.context)}）</span>`;
+  c += `<span class="lbl" style="margin-left:auto">${g.meta.human_first ? 'あなたが先攻' : 'AI が先攻'}${g.undos ? `・戻した ${g.undos} 回` : ''}</span></div>`;
+  if (g.layers && g.layers.length) c += `<div class="row"><span class="lbl">スタック</span>${g.layers.map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</div>`;
+  if (g.chain && g.chain.length) c += `<div class="row"><span class="lbl">チェーン</span>${g.chain.map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</div>`;
+  if (g.options && g.options.length) c += `<div class="row"><span class="lbl">候補</span>${g.options.map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</div>`;
+  if (g.over) {
+    c += `<div class="over">${g.over.result === 1 ? 'あなたの勝ち' : g.over.result === -1 ? 'AI の勝ち' : '引き分け'}（${g.over.rounds} ラウンド）</div>`;
+  } else if (g.my_turn) {
+    c += `<div class="actions">` + g.legal.map(a => `<button data-i="${a.index}" ${a.card ? `data-card="${esc(a.card)}"` : ''} class="${a.card ? '' : 'pass'}">${esc(a.label)}</button>`).join('') + `</div>`;
+  } else {
+    c += `<div class="waiting">AI が考えています…</div>`;
+  }
+  c += `<div class="msg" id="msg"></div>`;
+  $('center').innerHTML = c;
+  const log = $('log');
+  log.innerHTML = g.log.map(l => `<div class="${l.startsWith('──') ? 'h' : l.startsWith('AI') ? 'ai' : l.startsWith('あなた') ? 'me' : ''}">${esc(l)}</div>`).join('');
+  log.scrollTop = log.scrollHeight;
+}
+
+function flash(t) { const m = $('msg'); if (m) m.textContent = t || ''; }
+
+async function act(i) {
+  if (busy || !state) return;
+  busy = true;
+  try {
+    const r = await api('/api/act', {index: i, decisions: state.decisions});
+    if (r.game) state = r.game;
+    render();
+    if (r.error) flash(r.error);
+  } catch (e) { flash(e.message); }
+  busy = false;
+}
+
+$('center').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-i]'); if (b) act(+b.dataset.i); });
+$('newbtn').onclick = async () => {
+  if (state && !state.over && !confirm('今の対局をやめて新しく始めますか（途中でやめた対局として数えます）')) return;
+  busy = true;
+  try {
+    const r = await api('/api/new', {human_deck: $('hd').value, ai_deck: $('ad').value, first: $('first').value, greedy: $('greedy').value === '1'});
+    if (r.error) alert(r.error);
+    state = r.game; render();
+  } catch (e) { alert(e.message); }
+  busy = false;
+};
+$('undobtn').onclick = async () => {
+  if (busy || !state) return; busy = true;
+  try { const r = await api('/api/undo', {}); if (r.game) state = r.game; render(); if (r.error) flash(r.error); } catch (e) { flash(e.message); }
+  busy = false;
+};
+$('resbtn').onclick = async () => {
+  const box = $('results');
+  if (box.style.display === 'block') { box.style.display = 'none'; return; }
+  const r = await api('/api/results');
+  const row = (n, t) => `<tr><td>${n}</td><td>${t.games}</td><td>${t.win}</td><td>${t.loss}</td><td>${t.draw}</td><td>${t.games ? (100 * (t.win + 0.5 * t.draw) / t.games).toFixed(1) + '%' : '-'}</td></tr>`;
+  box.innerHTML = `<b>このサーバーでの戦績（人の側から。Space を作り直すと消える）</b> <button onclick="this.parentNode.style.display='none'">閉じる</button>
+    <table><tr><th></th><th>局</th><th>勝</th><th>負</th><th>分</th><th>勝率</th></tr>
+    ${row('全部', r.all)}${row('先攻', r.first)}${row('後攻', r.second)}${row('戻さなかった局', r.no_undo)}</table>
+    <p class="waiting">途中でやめた対局 ${r.abandoned} 局（勝敗に入れない）</p>
+    <table><tr><th>結果</th><th>先攻</th><th>あなた</th><th>AI</th><th>ラウンド</th><th>戻した</th></tr>
+    ${r.recent.map(x => `<tr><td>${x.abandoned ? 'やめた' : x.result === 1 ? '勝ち' : x.result === -1 ? '負け' : '分け'}</td><td>${x.human_first ? 'あなた' : 'AI'}</td><td>${esc(x.human_deck)}</td><td>${esc(x.ai_deck)}</td><td>${x.rounds ?? '-'}</td><td>${x.undos}</td></tr>`).join('')}</table>`;
+  box.style.display = 'block';
+};
+
+// カードの画像（Talishar の画像。マウスを載せたとき）
+const tip = $('tip');
+document.addEventListener('mouseover', (ev) => {
+  const el = ev.target.closest('[data-card]');
+  if (!el || !el.dataset.card) { tip.style.display = 'none'; return; }
+  tip.src = `https://images.talishar.net/public/cardimages/english/${encodeURIComponent(el.dataset.card)}.webp`;
+  tip.style.display = 'block';
+});
+document.addEventListener('mousemove', (ev) => {
+  if (tip.style.display !== 'block') return;
+  const x = ev.clientX + 18, y = ev.clientY + 12;
+  tip.style.left = Math.min(x, innerWidth - 260) + 'px';
+  tip.style.top = Math.min(y, innerHeight - 360) + 'px';
+});
+tip.onerror = () => { tip.style.display = 'none'; };
+
+(async () => {
+  try {
+    const d = await api('/api/decks');
+    $('ckpt').textContent = 'AI: ' + d.ckpt;
+    const opts = d.decks.map(x => `<option value="${esc(x.id)}" title="${esc(x.desc)}">${esc(x.group === 'mirror_1207' ? '人間 ' : x.group === 'decks' ? '推奨 ' : '')}${esc(x.name)}</option>`).join('');
+    $('hd').innerHTML = opts; $('ad').innerHTML = opts;
+    const rec = d.decks.find(x => /67/.test(x.name) && x.group !== 'mirror_1207');
+    if (rec) { $('ad').value = rec.id; $('hd').value = rec.id; }
+    const s = await api('/api/state');
+    state = s.game; render();
+  } catch (e) { $('center').textContent = e.message; }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,95 @@
+"""Hugging Face Spaces に Gravy の対戦サーバー（play/）を立てる・入れ替える。
+
+    pip install 'huggingface_hub>=0.25'
+    HF_TOKEN=... RUNPOD_GITHUB_TOKEN=... PLAY_KEY=... \\
+      python3 -m scripts.hf_space.deploy --user sakazaki-r --ckpt /path/ckpt_037000.pt --label "lrlow1 it37000" [--space gravy-play]
+
+- 重みは非公開のモデルのリポジトリ <user>/iar-ckpt の <space>/ に上げる。Space は公開の Docker Space（中身は Dockerfile と
+  README.md だけ。非公開のコードと重みは起動のたびに実行時の secret で取り、エンジンをその場でビルドする）。
+- secret: GITHUB_TOKEN（非公開の GitHub を読むだけのトークン）、HF_TOKEN（iar-ckpt を読む）、PLAY_KEY（遊ぶ人の鍵、16 文字以上）。
+  PLAY_KEY を渡さなければ、初回だけ作って 1 回表示する（HF の secret は後から読めない）。トークンの値は表示しない。
+- もう一度打つと作り直す（進行中の対局と戦績は消える）。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import secrets
+import subprocess
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def space_files(commit: str, ckpt_repo: str, ckpt_file: str, label: str, title: str) -> dict[str, str]:
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError(f"コミットは 40 桁の sha: {commit!r}")
+    if not re.fullmatch(r"[A-Za-z0-9 ._()+/-]{0,60}", label):
+        raise ValueError(f"ラベルに使えない文字: {label!r}")
+    for v in (ckpt_repo, ckpt_file):
+        if not re.fullmatch(r"[A-Za-z0-9._/-]+", v):
+            raise ValueError(f"使えない文字: {v!r}")
+    with open(os.path.join(HERE, "Dockerfile")) as f:
+        docker = f.read()
+    for k, v in {"__COMMIT__": commit, "__CKPT_REPO__": ckpt_repo, "__CKPT_FILE__": ckpt_file, "__CKPT_LABEL__": label}.items():
+        docker = docker.replace(k, v)
+    assert "__COMMIT__" not in docker and "__CKPT" not in docker
+    readme = (f"---\ntitle: {json.dumps(title)}\nemoji: 🏴‍☠️\ncolorFrom: yellow\ncolorTo: gray\nsdk: docker\napp_port: 7860\nstartup_duration_timeout: 1h\n"
+              f"pinned: false\n---\n\n{title} の AI と対戦するサーバー。\n")
+    return {"Dockerfile": docker, "README.md": readme}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--user", required=True)
+    ap.add_argument("--space", default="gravy-play")
+    ap.add_argument("--commit", default="HEAD", help="GitHub に push 済みのコミット")
+    ap.add_argument("--ckpt", required=True, help="AI の重み（train.run の .pt）")
+    ap.add_argument("--label", default="", help="画面に出す AI の名前（既定: ファイル名）")
+    ap.add_argument("--title", default="Gravy Mirror")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    commit = subprocess.check_output(["git", "rev-parse", a.commit], text=True).strip()
+    if not os.path.exists(a.ckpt):
+        raise SystemExit(f"重みが見つからない: {a.ckpt}")
+    ckpt_repo = f"{a.user}/iar-ckpt"
+    ckpt_file = f"{a.space}/{os.path.basename(a.ckpt)}"
+    files = space_files(commit, ckpt_repo, ckpt_file, a.label or os.path.basename(a.ckpt), a.title)
+    if a.dry_run:
+        for n, b in files.items():
+            print(f"==== {n}\n{b}")
+        return
+    from huggingface_hub import CommitOperationAdd, HfApi
+    hf, gh = os.environ.get("HF_TOKEN"), os.environ.get("RUNPOD_GITHUB_TOKEN")
+    if not hf or not gh:
+        raise SystemExit("環境変数 HF_TOKEN と RUNPOD_GITHUB_TOKEN が要る")
+    api = HfApi(token=hf)
+    space = f"{a.user}/{a.space}"
+    exists = api.repo_exists(space, repo_type="space")
+    key, made = os.environ.get("PLAY_KEY"), False
+    if not key and not exists:
+        key, made = secrets.token_urlsafe(18), True
+    if key and len(key) < 16:
+        raise SystemExit("PLAY_KEY は 16 文字以上")
+    api.create_repo(ckpt_repo, repo_type="model", private=True, exist_ok=True)
+    api.upload_file(path_or_fileobj=a.ckpt, path_in_repo=ckpt_file, repo_id=ckpt_repo, repo_type="model")
+    print(f"重みを上げた: {ckpt_repo}/{ckpt_file}")
+    api.create_repo(space, repo_type="space", space_sdk="docker", private=False, exist_ok=True)
+    for k, v in {"GITHUB_TOKEN": gh, "HF_TOKEN": os.environ.get("HF_SPACE_TOKEN") or hf, "PLAY_KEY": key}.items():
+        if v:
+            api.add_space_secret(space, k, v)
+    before = api.space_info(space).sha if exists else None
+    ops = [CommitOperationAdd(path_in_repo=n, path_or_fileobj=b.encode()) for n, b in files.items()]
+    info = api.create_commit(space, repo_type="space", operations=ops, commit_message=f"play {commit[:7]}")
+    if exists and getattr(info, "oid", None) in (None, before):
+        api.restart_space(space, factory_reboot=True)
+    host = f"{a.user}-{a.space}".lower().replace("_", "-")
+    print(f"ビルドを始めた: https://huggingface.co/spaces/{space}")
+    print(f"遊ぶ URL: https://{host}.hf.space/" + ("?k=<PLAY_KEY>" if key else ""))
+    if made:
+        print(f"PLAY_KEY を新しく作った（控えておく）: {key}")
+
+
+if __name__ == "__main__":
+    main()
