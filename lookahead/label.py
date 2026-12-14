@@ -83,6 +83,8 @@ def collect(agent, decks, c_idx, o_idx, seed: int, cfg: SearchConfig, threads: i
         done_n += env.done.astype(bool) & active
         if log and step % 300 == 0:
             log(f"step {step} done {int((done_n >= 1).sum())}/{n} searched {len(out['obs'])} {time.time() - t0:.0f}s")
+    if not out["obs"] or not anc["obs"]:
+        raise RuntimeError("先読みした局面か anchor が 0 件")
     res = {k: np.stack(v) for k, v in out.items()}
     res["anchor_obs"] = np.stack(anc["obs"])
     res["anchor_mask"] = np.stack(anc["mask"])
@@ -108,7 +110,7 @@ def main(argv=None):
     r = collect(agent, decks, c, o, 500_000 + a.seed, cfg)
     st = r.pop("stats")
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    np.savez_compressed(a.out, c_q=a.c_q, **{k: v for k, v in r.items() if isinstance(v, np.ndarray)})
+    np.savez_compressed(a.out, c_q=a.c_q, ckpt=a.ckpt, **{k: v for k, v in r.items() if isinstance(v, np.ndarray)})
     print(f"searched {len(r['obs'])} anchors {len(r['anchor_obs'])} {r['sec']:.0f}s {st}")
 
 

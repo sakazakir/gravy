@@ -65,7 +65,12 @@ class App:
         self.pol_old = {}   # 選べる古いチェックポイント（--ckpt-old）。先読みなし
         self.old_label = ""
         if ckpt_old:
-            self.pol_old[False] = load_policy(ckpt_old, greedy=False)
+            try:
+                self.pol_old[False] = load_policy(ckpt_old, greedy=False)
+            except SystemExit as e:   # 観測の版が違う古い重みでもサーバーは止めない（古い AI を出さないだけ）
+                print(f"古い重みを使わない: {e}", flush=True)
+                ckpt_old = None
+        if ckpt_old:
             self.pol_old[True] = lambda o, m, _p=self.pol_old[False]: _p(o, m, True)
             self.old_label = old_label or os.path.basename(ckpt_old)
         self.ai_lock = threading.Lock()
@@ -450,7 +455,7 @@ def main(argv=None):
                     help="AI が迷った局面で今のターンの終わりまで先読みする（lookahead/。「最大確率」の対局では使わない）")
     ap.add_argument("--ckpt-old", default=os.environ.get("GRAVY_CKPT_OLD") or None,
                     help="対局ごとに選べる古いチェックポイント（先読みなし）")
-    ap.add_argument("--ckpt-old-label", default=os.environ.get("GRAVY_CKPT_OLD_LABEL", ""), help="古いチェックポイントの画面の名前")
+    ap.add_argument("--ckpt-old-label", "--label-old", dest="ckpt_old_label", default=os.environ.get("GRAVY_CKPT_OLD_LABEL", ""), help="古いチェックポイントの画面の名前")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 7860)))
     ap.add_argument("--decks-extra", action="append", default=[], help="足すデッキのディレクトリ（推奨リストなど）")

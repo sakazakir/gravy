@@ -168,3 +168,17 @@ def test_play_app_old_checkpoint(tmp_path):
     assert m["old"] is True and m["ckpt"] == "old it1" and m["lookahead"] is False
     assert app.new_game("h", {"human_deck": d, "ai_deck": d, "first": "ai"}) is None
     assert app.games["h"].meta["old"] is False and app.games["h"].meta["lookahead"] is True
+
+
+def test_distill_targets_do_not_overwrite_action_zero():
+    from lookahead.distill import targets
+
+    class Net:
+        def logits(self, o, m):
+            return torch.zeros(1, 5).masked_fill(m == 0, -1e9)
+
+    cands = torch.tensor([[3, 0, -1, -1]])
+    q = torch.tensor([[0.9, 0.1, 0.0, 0.0]])
+    t, p = targets(Net(), None, torch.ones(1, 5, dtype=torch.uint8), cands, q, 10.0)
+    # 行動 0（パス）は自分の q（0.1）で、詰めの −1 の qbar に上書きされない → 3 > 0 で、0 は候補でない手（qbar = 0.5）より低い
+    assert t[0, 3] > t[0, 1] > t[0, 0]

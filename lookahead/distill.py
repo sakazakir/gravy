@@ -37,8 +37,11 @@ def targets(net, obs, mask, cands, q, c_q):
     cc = cands.clamp(min=0)
     pc = torch.gather(p, 1, cc) * valid
     qbar = (pc * q).sum(-1) / pc.sum(-1).clamp(min=1e-9)
-    qhat = qbar[:, None].expand_as(lg).clone()
-    qhat.scatter_(1, cc, torch.where(valid, q, qbar[:, None].expand_as(q)))
+    # 候補でない手は qbar。詰めの −1 は捨て場の列（A 番目）に書いて切る（行動 0 = パスに重ね書きしない）
+    A = lg.shape[1]
+    qhat = qbar[:, None].expand(-1, A + 1).clone()
+    qhat.scatter_(1, torch.where(valid, cands, torch.full_like(cands, A)), q)
+    qhat = qhat[:, :A]
     t = torch.softmax(lg + c_q * qhat, -1)
     return t, p
 
@@ -66,6 +69,9 @@ def main(argv=None):
     torch.manual_seed(a.seed)
     paths = sorted(x for p in a.labels for x in glob.glob(p))
     L, c_q = load_labels(paths)
+    srcs = {str(np.load(p)["ckpt"]) for p in paths if "ckpt" in np.load(p).files}
+    if srcs and srcs != {a.ckpt}:
+        raise SystemExit(f"ラベルを作ったチェックポイント {srcs} と違う: {a.ckpt}")
     agent = load_agent(a.ckpt)
     old = agent.net
     A = old.n_actions
@@ -78,8 +84,9 @@ def main(argv=None):
         T.append(t)
         P.append(p)
     T, P = torch.cat(T), torch.cat(P)
-    AT = torch.cat([torch.softmax(old.logits(aobs[i:i + 2048], amask[i:i + 2048]).float(), -1).detach()
-                    for i in range(0, len(aobs), 2048)])
+    with torch.no_grad():
+        AT = torch.cat([torch.softmax(old.logits(aobs[i:i + 2048], amask[i:i + 2048]).float(), -1)
+                        for i in range(0, len(aobs), 2048)])
     n = len(obs)
     perm = torch.randperm(n)
     nh = int(n * a.holdout_frac)
