@@ -526,7 +526,7 @@ impl EnvCore for GravyEnv {
         let g = &self.g;
         let p = g.to_act() as usize;
         format!(
-            "{{\"seat\":{},\"phase\":\"{}\",\"turn\":{},\"main\":{},\"life\":[{},{}],\"hand\":[{},{}],\"deck\":[{},{}],\"res\":[{},{}],\"ap\":{},\"decisions\":{},\"winner\":{},\"truncated\":{},\"snapshot\":{},\"legal\":{}}}",
+            "{{\"seat\":{},\"phase\":\"{}\",\"turn\":{},\"main\":{},\"life\":[{},{}],\"hand\":[{},{}],\"deck\":[{},{}],\"res\":[{},{}],\"ap\":{},\"decisions\":{},\"winner\":{},\"truncated\":{},\"grave_down\":[{},{}],\"snapshot\":{},\"legal\":{}}}",
             p,
             phase_name(g.phase),
             g.turn_no,
@@ -546,10 +546,18 @@ impl EnvCore for GravyEnv {
                 None => "null".to_string(),
             },
             self.truncated,
+            // 席ごとの墓地の各カードが裏向きか（snapshot の grave と同じ並び。公開情報。表示用）
+            grave_down_json(&g.p[0]),
+            grave_down_json(&g.p[1]),
             g.snapshot(),
             self.legal_json()
         )
     }
+}
+
+fn grave_down_json(p: &Player) -> String {
+    let v: Vec<&str> = p.grave.as_slice().iter().map(|&c| if c & gravy_engine::game::FACE_DOWN != 0 { "true" } else { "false" }).collect();
+    format!("[{}]", v.join(","))
 }
 
 #[cfg(test)]

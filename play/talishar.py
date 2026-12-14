@@ -190,7 +190,7 @@ class Bridge:
             if t == "play" and a.get("from") == "arsenal":
                 places = [("ars",)]
             elif t == "play" and a.get("from") == "grave":
-                places = [("grave", k) for k, h in enumerate(me["grave"]) if h == c and not d["grave_down"][HUMAN][k]][-1:]
+                places = [("grave", k) for k, h in enumerate(me["grave"]) if h == c and not d["grave_down"][HUMAN][k]][:1]   # エンジンは最初の表向きの同名カードを使う
             elif t in ("ability", "block") and (a.get("zone") == "char" or a.get("from") == "char"):
                 places = [("char", k) for k, e in enumerate(me["char"]) if e[0] == c][:1]
             elif t == "item":

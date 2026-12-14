@@ -37,9 +37,6 @@ KNOWN_TOP = [(_LAYOUT_OFF[f"me.known_deck_top{k}"], _n) for k, (_nm, _n, _mx) in
     [x for x in gravy_py.gravy_obs_layout() if x[0].startswith("me.known_deck_top")])]
 _CARD_IDS = [c["id"] for c in gravy_py.gravy_card_table()]
 COMPASS = "compass_of_sunken_depths"
-# 墓地の裏向きのカード（公開情報。エンジンの describe には無いので、手番の席の観測の名前ごとの枚数から読む）
-_GD_ME, _GD_OP = _LAYOUT_OFF["me.cards.grave_down"], _LAYOUT_OFF["op.cards.grave_down"]
-_GD_N = next(n for name, n, _ in gravy_py.gravy_obs_layout() if name == "me.cards.grave_down")
 
 ZONE_JA = {"hand": "手札", "arsenal": "アーセナル", "grave": "墓地", "char": "装備", "myhand": "自分の手札",
            "mydeck": "自分の山札", "mygrave": "自分の墓地", "theirgrave": "相手の墓地", "myitems": "自分のアイテム",
@@ -160,29 +157,8 @@ class Game:
 
     # ---- 内部 ----
     def _desc(self) -> dict:
-        d = json.loads(self.env.describe(0))
-        d["grave_down"] = self._grave_flags(d)
-        return d
-
-    def _grave_flags(self, d: dict) -> list[list[bool]]:
-        """[席 0 の墓地, 席 1 の墓地] の各カードが裏向きか。観測は名前ごとの枚数しか持たないので、
-        同じ名前の中では古い方（墓地の前の方）から裏向きとして印を付ける（表向きの同名カードは後ろに残り、墓地からプレイする手の場所になる）。"""
-        o = self.env.obs[0]
-        cnt = []
-        for off in (_GD_ME, _GD_OP):
-            cnt.append({_CARD_IDS[i + 1]: int(v) for i, v in enumerate(o[off:off + _GD_N]) if v})
-        if int(self.env.seat[0]) != HUMAN:   # 観測は手番の席から見たもの
-            cnt.reverse()
-        out = []
-        for k, c in enumerate(cnt):
-            left = dict(c)
-            fl = []
-            for x in d["snapshot"][f"p{k + 1}"]["grave"]:
-                fl.append(left.get(x, 0) > 0)
-                if fl[-1]:
-                    left[x] -= 1
-            out.append(fl)
-        return out
+        # grave_down: 席ごとの墓地の各カードが裏向きか（describe が snapshot の grave と同じ並びで出す。公開情報）
+        return json.loads(self.env.describe(0))
 
     def _turn_header(self, d):
         key = (d["turn"], d["main"])
