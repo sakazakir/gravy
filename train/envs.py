@@ -106,6 +106,31 @@ def obs_scale_vector(kind: str, default: float = 0.125):
     return out
 
 
+def card_segments(kind: str) -> dict:
+    """カードの種類ごとの区間（model.CardAttention の `segs`）。gravy だけ。戻り値は dict(n_cards, segs, v_segs):
+    segs は方策の入力（観測）の中、v_segs は価値の入力（観測＋critic の追加）の中の [(開始位置, 種類), …]。
+    種類 0 = 長さ n_cards の枚数の区間（obs.rs の `cards`。カード c は 開始 + c − 1）、
+    種類 1 = 長さ n_cards + 1 の one-hot（obs.rs の `oh(…, NC + 1, …)`。カード c は 開始 + c）。
+    n_cards はカード表の ID 1.. の数。区間は長さ（と one-hot は最大値 1）で見分ける。"""
+    if kind != "gravy":
+        raise ValueError("カードの区間は gravy だけ")
+    g = _import_gravy_py()
+    nc = len(g.gravy_card_table()) - 1
+    out, off = [], 0
+    n_obs = None
+    for lay in (g.gravy_obs_layout(), g.gravy_critic_layout()):
+        for _name, n, mx in lay:
+            if n == nc:
+                out.append([off, 0])
+            elif n == nc + 1 and int(mx) == 1:
+                out.append([off, 1])
+            off += n
+        if n_obs is None:
+            n_obs = off
+    segs = [s for s in out if s[0] < n_obs]
+    return dict(n_cards=nc, segs=segs, v_segs=out)
+
+
 def obs_names(kind: str):
     """観測の各次元の名前（解析用）。gravy 以外は None。"""
     if kind != "gravy":
