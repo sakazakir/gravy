@@ -2,6 +2,7 @@
 import os
 
 import numpy as np
+import pytest
 import torch
 
 from lookahead import compare as C
@@ -84,6 +85,7 @@ def test_choose_returns_legal_and_does_not_touch_real_game():
     assert s.stats.leaves_value + s.stats.leaves_terminal + s.stats.leaves_cap == len(s.stats.depth_hist)
 
 
+@pytest.mark.slow
 def test_compare_counts_both_seats():
     decks, c, o, _, _ = deck_pairs(META, 2, 5, "holdout")
     ag = _agent()

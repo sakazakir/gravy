@@ -88,6 +88,9 @@ class TurnSearcher:
 
     # ---- 作業用の VecEnv ----
     def _env(self, n: int):
+        """n 局以上の作業用 VecEnv（大きさは 2 の冪に丸めて使い回す。余りの局は数えない）。"""
+        if n > 1:
+            n = 1 << (n - 1).bit_length()
         if n not in self._envs:
             from train.envs import cap_env_kwargs
 
@@ -171,14 +174,18 @@ class TurnSearcher:
 
     def _rollout(self, lanes: list[bytes], meta: list[tuple], roots: list[dict]) -> np.ndarray:
         cfg = self.cfg
-        L = len(lanes)
-        env = self._env(L)
+        L0 = len(lanes)
+        env = self._env(L0)
+        L = env.n_envs
+        lanes = lanes + [lanes[0]] * (L - L0)  # 余りの局は最初の道の写し（結果は捨てる）
+        meta = meta + [meta[0]] * (L - L0)
         env.set_state(self._blob(lanes, roots[0]["base_seed"]))
         me = np.array([roots[m[0]]["me"] for m in meta], dtype=np.int64)
         owner = np.array([roots[m[0]]["me"] if roots[m[0]]["my_turn"] else 1 - roots[m[0]]["me"] for m in meta], dtype=np.int64)
         acts = np.array([m[2] for m in meta], dtype=np.int64)
         vals = np.zeros(L)
-        active = np.ones(L, dtype=bool)
+        active = np.zeros(L, dtype=bool)
+        active[:L0] = True
         depth = np.zeros(L, dtype=np.int64)
         rnd = np.zeros(L, dtype=np.int64)
         step = 0
@@ -216,8 +223,8 @@ class TurnSearcher:
             idx = np.flatnonzero(active)
             lg = self._logits(env.obs[idx], env.mask[idx])
             acts[idx] = self._sample(lg)
-        self.stats.depth_hist.extend(depth.tolist())
-        return vals
+        self.stats.depth_hist.extend(depth[:L0].tolist())
+        return vals[:L0]
 
 
 def split_records(blob: bytes) -> tuple[bytes, list[bytes]]:

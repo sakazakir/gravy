@@ -59,7 +59,8 @@ def play(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg: Sea
     tr_prev = env.truncated_counts().copy()
     step = 0
     t0 = time.time()
-    while counted.min() < G:
+    max_steps = 1_000_000
+    while counted.min() < G and step < max_steps:
         active = counted < G
         env.random_actions(rnd, seed * 1_000_003 + step)
         acts[:] = rnd
@@ -101,6 +102,8 @@ def play(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg: Sea
             tr = env.truncated_counts()
             idx = np.flatnonzero(d & active)
             if len(idx):
+                did = env.deck_id[idx]
+                assert (did[:, 0] == ci[idx]).all() and (did[:, 1] == oi[idx]).all(), "deck_id が固定と違う"
                 rows["env"].append(idx)
                 rows["ep"].append(counted[idx].copy())
                 rows["pair"].append(pair[idx])
@@ -115,6 +118,8 @@ def play(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg: Sea
         if log and step % 200 == 0:
             st = {a: s.stats.searches for a, s in searchers.items()}
             log(f"step {step} done {int((counted >= G).sum())}/{n} searches {st} {time.time() - t0:.0f}s")
+    if counted.min() < G:
+        raise RuntimeError(f"{max_steps} 手で終わらない局がある")
     out = {k: np.concatenate(x) if x else np.zeros(0, np.int64) for k, x in rows.items()}
     out["steps"] = step
     out["sec"] = time.time() - t0

@@ -233,3 +233,21 @@ fn determinize_keeps_public_top_and_known_hand() {
     }
     assert!(moved);
 }
+
+#[test]
+fn determinize_redraws_game_rng() {
+    // ゲームの中の乱数（Call to the Grave の後の切り混ぜ）も引き直す。本当の局の乱数のままだと先読みの中の切り混ぜが本当と同じになる
+    let g = setup(&[], &[RIGGERMORTIS_YELLOW, CHUM_FRIENDLY_FIRST_MATE_YELLOW, SCOOBA_SALTY_SEA_DOG_YELLOW]);
+    let mut seen = std::collections::HashSet::new();
+    for s in 0..8 {
+        let mut h = g;
+        h.determinize(0, s);
+        assert_ne!(h.rng.0, g.rng.0);
+        seen.insert(h.rng.0);
+        // 同じ種なら同じ（再現できる）
+        let mut h2 = g;
+        h2.determinize(0, s);
+        assert_eq!(h2.rng.0, h.rng.0);
+    }
+    assert_eq!(seen.len(), 8);
+}
