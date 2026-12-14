@@ -200,7 +200,7 @@ def test_talishar_bridge_random_game(tmp_path, seed):
     b = app.bridge("g" * 32)
     g = app.games["g" * 32]
     rng = np.random.default_rng(seed)
-    for _ in range(4000):
+    for _ in range(6000):
         st = b.state(initial=True)
         if g.over is not None:
             assert st["turnPhase"]["turnPhase"] == "OVER"
@@ -221,6 +221,18 @@ def test_talishar_bridge_random_game(tmp_path, seed):
         for pre, side in (("player", full["p1"]), ("opponent", full["p2"])):   # タップの表示 = エンジン
             assert [e.get("tapped") for e in st[f"{pre}Equipment"]] == [int(c[3]) for c in side["char"]]
             assert [a.get("tapped") for a in st[f"{pre}Allies"]] == [int(a[3]) for a in side["ally_state"]]
+        gd = g._desc()["grave_down"]   # 墓地の裏向き（describe）。画面の灰色と、観測の名前ごとの枚数と照合する
+        ids = [c["id"] for c in __import__("gravy_py").gravy_card_table()]
+        for k, (pre, side) in enumerate((("player", full["p1"]), ("opponent", full["p2"]))):
+            assert len(gd[k]) == len(side["grave"])
+            assert [bool(c.get("overlay")) for c in st[f"{pre}Discard"]] == gd[k]
+            off = _LAYOUT_OFF[("me." if k == 0 else "op.") + "cards.grave_down"]
+            want = {ids[i + 1]: int(n) for i, n in enumerate(obs[off:off + len(ids) - 1]) if n}
+            got = {}
+            for c, f in zip(side["grave"], gd[k]):
+                if f:
+                    got[c] = got.get(c, 0) + 1
+            assert got == want
         for ev in st["newEvents"]["eventArray"]:   # PEEK は人の山札の本当の一番上だけ
             assert ev["eventType"] == "PEEK" and ev["eventValue"] == "1:" + full["p1"]["deck"][0]
         ins = _fe_inputs(st)
@@ -228,6 +240,10 @@ def test_talishar_bridge_random_game(tmp_path, seed):
         mode, cid, btn = ins[int(rng.integers(len(ins)))]
         r = b.input(mode, cid, btn)
         assert r == "OK", (r, mode, cid, btn, st["turnPhase"])
+    if g.over is None:   # 無作為どうしはダメージを与えずに何百ラウンドも続くことがある（対局の種は毎回無作為）。投了で終える
+        assert g._desc()["turn"] > 100
+        from play.talishar import CONCEDE_MODE
+        assert b.input(CONCEDE_MODE, "", "") == "OK"
     assert g.over is not None
     assert app.summary()["all"]["games"] == 1
     st = b.state()
@@ -360,7 +376,7 @@ def test_ai_hint(tmp_path):
     if True:
         assert g.hint(probs)[1] is None and g.hints == 2
         assert g.undo() is None and g.current_hint() is None and g.view()["hint"] is None   # 戻したら消える
-    play_out(g, seed=5, max_moves=20000)
+    assert g.concede() is None   # 無作為どうしは長くなりうるので投了で終える
     app.after_move(g)
     s = app.summary()
     assert s["all"]["games"] == 1 and s["clean"]["games"] == 0 and s["no_undo"]["games"] == (0 if g.undos else 1)

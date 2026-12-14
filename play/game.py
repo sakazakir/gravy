@@ -157,6 +157,7 @@ class Game:
 
     # ---- 内部 ----
     def _desc(self) -> dict:
+        # grave_down: 席ごとの墓地の各カードが裏向きか（describe が snapshot の grave と同じ並びで出す。公開情報）
         return json.loads(self.env.describe(0))
 
     def _turn_header(self, d):
@@ -324,7 +325,8 @@ class Game:
                 "context": card_name(s["context"]) if str(s.get("context", "-")).islower() else s.get("context", "-"), "undos": self.undos, "hints": self.hints, "meta": self.meta,
                 "layers": [card_name(x) if x and x.islower() else x for x in s.get("layers", [])],
                 "chain": [card_name(x) for x in s.get("chain", [])] if isinstance(s.get("chain"), list) else [],
-                "me": self._side(me, hidden=False), "op": self._side(op, hidden=True, ars_up=op_ars_up),
+                "me": self._side(me, hidden=False, down=d["grave_down"][HUMAN]),
+                "op": self._side(op, hidden=True, ars_up=op_ars_up, down=d["grave_down"][AI]),
                 "log": self.log[-300:],
                 "legal": [],
             }
@@ -339,7 +341,7 @@ class Game:
             return v
 
     @staticmethod
-    def _side(p: dict, hidden: bool, ars_up: bool = False) -> dict:
+    def _side(p: dict, hidden: bool, ars_up: bool = False, down: list | None = None) -> dict:
         def cards(xs):
             return [{"id": x, "name": card_name(x)} for x in xs]
         out = {
@@ -348,7 +350,8 @@ class Game:
             "equip": [{"id": c, "name": card_name(c), "status": st, "counters": dc, "tapped": tp} for c, st, dc, tp in p["char"][1:]],
             "allies": [{"id": c, "name": card_name(c), "status": st, "life": lf, "tapped": tp} for c, st, lf, tp in p.get("ally_state", [])],
             "items": cards(p.get("items", [])), "auras": cards(p.get("auras", [])),
-            "grave": cards(p.get("grave", [])), "banish": cards(p.get("banish", [])), "pitch": cards(p.get("pitch", [])),
+            "grave": [dict(c, down=bool(f)) for c, f in zip(cards(p.get("grave", [])), down or [False] * len(p.get("grave", [])))],
+            "banish": cards(p.get("banish", [])), "pitch": cards(p.get("pitch", [])),
             "deck_count": len(p.get("deck", [])), "hand_count": len(p.get("hand", [])),
         }
         if hidden:
