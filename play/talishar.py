@@ -181,6 +181,19 @@ class Bridge:
         if self.multi is not None and not all(any(x["index"] == a for x in legal) for a in self.multi):
             self.multi = None
 
+        # 「AI の手」: 人の番で、出していれば（または毎回の設定なら）方策の上位の手。一番の手の札は青く光らせ、札に確率を出す
+        auto = self.gid in self.app.auto_hint
+        hint = None
+        if mine and g.over is None and self.app.probs is not None:
+            hint = g.current_hint()
+            if hint is None and auto:
+                try:
+                    hint, _ = g.hint(self.app.probs, log=False)
+                except Exception:   # 方策の失敗で画面の流れ（SSE）を切らない。案内を出さないだけにする
+                    hint = None
+        self._hint_p = {h["index"]: h["p"] for h in hint} if hint else {}
+        self._hint_top = hint[0]["index"] if hint else None
+
         # 盤面の場所ごとに手をまとめる。場所: ("hand", i) ("ars",) ("char", i) ("item", i) ("ally", i) ("grave", i) ("pitch", i)
         me, op = s["p1"], s["p2"]
         at: dict[tuple, list[int]] = {}
@@ -218,6 +231,9 @@ class Bridge:
             else:
                 popup_buttons.append((action_label(a, d["phase"], i), i))
 
+        on_board = [a for v in at.values() for a in v] + [a for _, acts, _ in popup_cards for a in acts]
+        self._hint_on_board = self.multi is None and self._hint_top is not None and self._hint_top in on_board
+
         def card(cid, ctrl, where=None, **kw):
             o = {"cardNumber": cid or BACK, "controller": ctrl, **kw}
             acts = at.get(where) if where is not None and mine and self.multi is None else None
@@ -226,6 +242,7 @@ class Bridge:
                                "grave": MODE_EQUIP, "pitch": MODE_PITCHZONE}[where[0]]
                 o["actionDataOverride"] = self._tok(acts)
                 o["borderColor"] = "8" if d["phase"] in ("P", "B", "ARS") else "6"
+                self._mark(o, acts)
             return o
 
         out: dict = {"playerID": 1, "otherPlayer": 2}
@@ -348,15 +365,10 @@ class Bridge:
             r = g.over["result"]
             help_text = {1: "あなたの勝ち", -1: "AI の勝ち", 0: "引き分け"}[r]
         if mine and not over and self.app.probs is not None:
-            auto = self.gid in self.app.auto_hint
-            hint = g.current_hint()
-            if hint is None and auto:
-                try:
-                    hint, _ = g.hint(self.app.probs, log=False)
-                except Exception:   # 方策の失敗で画面の流れ（SSE）を切らない。案内を出さないだけにする
-                    hint = None
             if hint:
-                help_text = help_text + "　｜　AI なら: " + " / ".join(f"{h['label']} {h['p'] * 100:.0f}%" for h in hint)
+                top = hint[0]
+                help_text = help_text + ("　｜　AI: パス" if top["index"] == pass_idx else "　｜　AI: 青く光る札" if self._hint_on_board
+                                         else f"　｜　AI: ★ {top['label']}")
             elif not auto:
                 btns = btns + [_button("AI の手", HINT_MODE)]
             btns = btns + [_button("毎回を止める" if auto else "AI の手を毎回", AUTO_HINT_MODE)]
@@ -393,13 +405,26 @@ class Bridge:
                 ev.append({"eventType": "PEEK", "eventValue": f"1:{g.peek_card}"})
         return ev
 
+    def _mark(self, o: dict, acts: list[int]):
+        """札 o（その場所の手 acts）に「AI の手」の印を付ける: 一番の手なら青く光らせ、上位の手なら札に確率を出す。"""
+        ps = [self._hint_p[a] for a in acts if a in self._hint_p]
+        if not ps:
+            return
+        if self._hint_top in acts:
+            o["borderColor"] = "1"
+        if max(ps) >= 0.05:   # ほとんど選ばない手（5% 未満）には出さない（0% の札が並ぶと見づらい）
+            o["label"] = f"AI {max(ps) * 100:.0f}%"
+
+    def _star(self, cap: str, acts: list[int]) -> str:
+        return ("★ " + cap) if self._hint_top in acts else cap
+
     def _popup(self, mine, d, cards, buttons, pass_idx) -> dict:
         if not mine:
             return {"active": False}
         if self.multi is not None:   # 同じ場所の 2 つ以上の手
             labs = {x["index"]: x["action"] for x in d["legal"]}
             return {"active": True, "popup": {"id": "BUTTONINPUT", "title": "Choose a button", "canClose": 1, "cards": []},
-                    "buttons": [_button(action_label(labs[a], d["phase"], a), MODE_BUTTON, self._tok([a])) for a in self.multi
+                    "buttons": [_button(self._star(action_label(labs[a], d["phase"], a), [a]), MODE_BUTTON, self._tok([a])) for a in self.multi
                                 if a in labs]}
         if not cards and not buttons:
             return {"active": False}
@@ -426,13 +451,14 @@ class Bridge:
         extra = []
         for cn, acts, zone in cards:
             o = {"cardNumber": cn, "action": MODE_CHOOSE, "actionDataOverride": self._tok(acts)}
+            self._mark(o, acts)
             if zone.startswith("their"):
                 o["isOpponent"] = True
             pc.append(o)
             if multi_zone:
                 nm = "裏向き" if cn == BACK else card_name(cn)
                 extra.append(_button(f"{ZONE_JA.get(zone, zone)}: {nm}", MODE_BUTTON, self._tok(acts)))
-        bt = extra + [_button(cap, MODE_BUTTON, self._tok([a])) for cap, a in buttons]
+        bt = extra + [_button(self._star(cap, [a]), MODE_BUTTON, self._tok([a])) for cap, a in buttons]
         pid = code if code in ("YESNO", "BUTTONINPUT") else "CHOOSEMULTIZONE"
         return {"active": True, "popup": {"id": pid, "title": title, "canClose": 0, "cards": pc}, "buttons": bt}
 
