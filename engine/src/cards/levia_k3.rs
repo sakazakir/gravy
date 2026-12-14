@@ -677,14 +677,18 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             Ret::Static(last)
         }
         OP_K3_CIRCLET_OPTS => {
-            // THEIRBANISH の全部（裏向きも選べる）。空なら PASS で後が飛ぶ
-            let n = g.p[o as usize].banish.len();
-            if n == 0 {
-                return Ret::Static(Lr::Pass);
-            }
+            // MultiZoneIndices "THEIRBANISH": 表向きのカードだけ（SearchMultizone は追放の isFaceDownMod（DOWN・INT など）を飛ばす:
+            // Search.php:215。統合の記録 /tmp/integ/rec/levia_all_a_vs_gravy_k3_mountain/g80507 #100 で確認）。無ければ PASS で後が飛ぶ
+            let ob = g.p[o as usize].banish;
+            let int = g.p[o as usize].ban_int;
             g.n_opts = 0;
-            for i in 0..n {
-                push_opt(g, Z_K3, i);
+            for i in 0..ob.len() {
+                if ob.c[i] & FACE_DOWN == 0 && !(i < 128 && int >> i & 1 != 0) {
+                    push_opt(g, Z_K3, i);
+                }
+            }
+            if g.n_opts == 0 {
+                return Ret::Static(Lr::Pass);
             }
             prompt(g, PH_MAYCHOOSEMZ, CIRCLET_OF_ETERNAL_END)
         }

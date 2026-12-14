@@ -207,8 +207,10 @@ fn ability_names(g: &Game, p: u8, c: u8, from: u8) -> u16 {
     if super::ally_can_attack(g, p) {
         names |= 2;
     }
-    if c == CONSUMING_LASH_YELLOW && names == 3 && !controls_blasmo(g, p) {
-        names = 1;
+    // GetEasyAbilityNames は名前を必ず 2 つ（"-" を含む）返すので、Blasmophet がいなければ先頭（Ability か "-"）だけになる:
+    // 手札以外（アーセナル・追放）からは出せない（統合の記録 /tmp/integ/rec/gravy_k3_flexors_vs_levia_all_a/g80206 #82）
+    if c == CONSUMING_LASH_YELLOW && !controls_blasmo(g, p) {
+        names &= 1;
     }
     names
 }
@@ -223,7 +225,8 @@ pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8,
     let afford = |cost: i8| !strict || super::affordable(g, p, cost, excl);
     let attack_cost = ci(c).cost - levia::cost_reduction(g, p, c, from);
     if from != F_HAND {
-        return Some(main_ok && afford(attack_cost));
+        // Consuming Lash は Blasmophet がいないと手札以外からは名前が "-" だけになり出せない（ability_names）
+        return Some(main_ok && !(c == CONSUMING_LASH_YELLOW && !controls_blasmo(g, p)) && afford(attack_cost));
     }
     if !super::instant_phase(phase) {
         return Some(false);

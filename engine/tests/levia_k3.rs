@@ -361,6 +361,37 @@ fn circlet_turns_banished_card_face_down() {
     assert_eq!(g.blood_debt_count(1), 0, "裏向きは Blood Debt に数えない");
 }
 
+/// 選択肢は相手の追放の表向きのカードだけ（MultiZoneIndices "THEIRBANISH" は裏向きを飛ばす: Search.php:215。
+/// 統合の記録 /tmp/integ/rec/levia_all_a_vs_gravy_k3_mountain/g80507 #100）。表向きが無ければ聞かれない。
+#[test]
+fn circlet_skips_face_down_banish() {
+    for face_up in [true, false] {
+        let mut l = levia(&[BONESEER_SKULLCAP], &[WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE], &fill(WRECKER_ROMP_BLUE));
+        l.banish = vec![(DREAD_SCREAMER_RED, true), (ENDLESS_MAW_RED, !face_up)];
+        let mut eq = vec![CIRCLET_OF_ETERNAL_END];
+        eq.extend(GRAVY_EQ);
+        let mut g = game(gravy(&eq, &[], &fill(MURDEROUS_RABBLE_BLUE)), l, 1);
+        play(&mut g, WRECKER_ROMP_BLUE);
+        block_equip(&mut g, 0, CIRCLET_OF_ETERNAL_END);
+        if face_up {
+            pass_until(&mut g, PH_MAYCHOOSEMZ, 0);
+            assert_eq!(g.n_opts, 1, "{}", where_(&g));
+            assert_eq!(g.opts[0].idx, 1, "表向きの Endless Maw だけ");
+            only_choice(&mut g);
+            assert_ne!(g.p[1].banish.c[1] & FACE_DOWN, 0);
+        } else {
+            for _ in 0..50 {
+                assert_ne!(g.phase, PH_MAYCHOOSEMZ, "表向きが無ければ聞かれない（{}）", where_(&g));
+                if g.n_chain == 0 || g.is_over() {
+                    break;
+                }
+                let l = legal(&g);
+                g.step(if l.contains(&PASS) { PASS } else { l[0] });
+            }
+        }
+    }
+}
+
 // ======================= Quickdodge Flexors =======================
 
 /// 防御リアクションの窓で {r} を払って起動するとチェインに乗り、防御値 2。ターンの終わりに破壊（HNTShared.php:28,53,653-688、
