@@ -308,7 +308,8 @@ impl Game {
 
     /// 決定化（探索用）: viewer から見えないカードを、既知情報（know.rs）を保ったまま無作為に並べ直す。
     ///
-    /// - 相手: 手札・裏向きのアーセナル・デッキの「全員が知っている上と下」以外の位置のカードを 1 つの山にして配り直す。
+    /// - 相手: 手札・裏向きのアーセナル・威圧で裏向きに追放された手札（v2）・デッキの「全員が知っている上と下」以外の位置のカードを
+    ///   1 つの山にして配り直す。
     ///   「手札にあると知られている」カード（`kn.khand`）は手札（か裏向きのアーセナル）に、「デッキにあると知られている」カード
     ///   （`kn.kdeck`）はデッキに残す。全員が知っているデッキの上（`top_pub`）と下（`bot_pub`）は動かさない。
     ///   相手だけが知っている上（`top_own`）は viewer には分からないので並べ直し、相手の `ktop` を新しい並びに付け直す。
@@ -333,9 +334,25 @@ impl Game {
             let hi = (len - (k.bot_pub as usize).min(len)).max(lo);
             let nh = pl.hand.len();
             let ars = pl.arsenal != 0 && !pl.arsenal_up;
-            let n_hs = nh + ars as usize; // 手札側の枠
+            let n_hs = nh + ars as usize; // 手札側の枠（既知の手札を置ける枠）
             let n_ds = hi - lo; // デッキ側の枠
-            const NB: usize = MAX_HAND + 1 + MAX_DECK;
+            // v2 K3: 威圧で裏向きに追放された相手の手札（ban_int）も viewer には何か分からない（obs.rs も数だけ）ので、手札側の山に入れて
+            // 配り直す（PR #22 レビュー 軽微6）。既知の手札（khand）は手札・アーセナルに残すので、威圧の枠には山の札だけを置く
+            // （intimidate は kn_hand_private_left で既知を khid へ移している）
+            const MAX_INT: usize = 32;
+            let mut int_pos = [0u8; MAX_INT];
+            let mut n_int = 0;
+            let mut bits = pl.ban_int;
+            while bits != 0 && n_int < MAX_INT {
+                let i = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                if i < pl.banish.len() {
+                    int_pos[n_int] = i as u8;
+                    n_int += 1;
+                }
+            }
+            debug_assert!(bits == 0, "determinize: 威圧の追放が {MAX_INT} 枚を超える");
+            const NB: usize = MAX_HAND + 1 + MAX_INT + MAX_DECK;
             let mut pool = [0u8; NB];
             let mut np = 0;
             for &c in pl.hand.as_slice() {
@@ -344,6 +361,10 @@ impl Game {
             }
             if ars {
                 pool[np] = pl.arsenal;
+                np += 1;
+            }
+            for &i in &int_pos[..n_int] {
+                pool[np] = pl.banish.c[i as usize] & 0x7f;
                 np += 1;
             }
             for j in lo..hi {
@@ -381,6 +402,11 @@ impl Game {
             hs[..nrh].copy_from_slice(&rh[..nrh]);
             let take_h = n_hs - nrh;
             hs[nrh..n_hs].copy_from_slice(&pool[..take_h]);
+            // 威圧の枠 = 山の続き
+            for (j, &i) in int_pos[..n_int].iter().enumerate() {
+                pl.banish.c[i as usize] = pool[take_h + j] | FACE_DOWN;
+            }
+            let take_h = take_h + n_int;
             let mut ds = [0u8; MAX_DECK];
             ds[..nrd].copy_from_slice(&rd[..nrd]);
             ds[nrd..n_ds].copy_from_slice(&pool[take_h..np]);

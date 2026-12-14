@@ -251,3 +251,40 @@ fn determinize_redraws_game_rng() {
     }
     assert_eq!(seen.len(), 8);
 }
+
+#[test]
+fn determinize_redeals_intimidated_hand() {
+    // v2 K3（PR #22 レビュー 軽微6）: 威圧で裏向きに追放された相手の手札（ban_int）は viewer には何か分からないので、
+    // 手札側の山に入れて配り直す。観測（obs.rs は威圧の札を数だけ出す）・既知情報の不変量・カードの総数は変わらない
+    let mut g = setup(
+        &[RIGGERMORTIS_YELLOW, CHUM_FRIENDLY_FIRST_MATE_YELLOW, SCOOBA_SALTY_SEA_DOG_YELLOW],
+        &[MURDEROUS_RABBLE_BLUE, MURDEROUS_RABBLE_BLUE, MURDEROUS_RABBLE_BLUE],
+    );
+    // 威圧（levia_k3::intimidate と同じ手順）: 手札の 1 枚を取り除き、相手に分からない形で INT として追放する
+    let c = g.p[0].hand.remove(0);
+    g.kn_hand_private_left(0);
+    g.banish_card(c, 0, F_HAND, BM_INT, 0, 0);
+    assert!(g.kn_check().is_ok());
+    let count = |h: &Game| {
+        let mut v: Vec<u8> = h.p[0].hand.as_slice().iter().chain(h.p[0].deck.as_slice()).copied().collect();
+        v.extend(h.p[0].banish.as_slice().iter().map(|&x| x & 0x7f));
+        v.sort_unstable();
+        v
+    };
+    let mut changed = false;
+    for s in 0..40 {
+        let mut h = g;
+        h.determinize(1, s);
+        assert_eq!(pobs(&g, 1), pobs(&h, 1));
+        assert!(h.kn_check().is_ok(), "{:?}", h.kn_check());
+        assert_eq!(count(&g), count(&h));
+        assert_eq!(h.p[0].ban_int, g.p[0].ban_int);
+        assert!(h.p[0].banish.c[0] & FACE_DOWN != 0);
+        changed |= h.p[0].banish.c[0] != g.p[0].banish.c[0];
+        // 持ち主から見た決定化では動かない
+        let mut h = g;
+        h.determinize(0, s);
+        assert_eq!(h.p[0].banish.c[0], g.p[0].banish.c[0]);
+    }
+    assert!(changed, "威圧で追放された札が配り直されていない");
+}
