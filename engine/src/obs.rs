@@ -28,7 +28,9 @@ use crate::types::*;
 /// Ally のスロット 24・力カウンター、今ターンに引いた枚数、OPT で見ているカード、攻撃対象の区間 25。
 /// 版 4（v2: Levia）: カードの表が 107 種に（NC）、末尾に v2 の区間（追放の裏向き・TT、Blood Debt、6 以上のパワーの数、ダイス、
 /// Levia のカードの効果 7 種、Blood Debt の誘発）。
-pub const OBS_VERSION: u32 = 4;
+/// 版 5（v2 の 47 枚の統合）: カードの表が 110 種に（Hunger・Gate・Vigor のトークン）、Ally の種類に Hunger、v2 の区間の後ろに
+/// K1（k1.*）・K2（k2.*）・K3（v2k3.*）の区間。
+pub const OBS_VERSION: u32 = 5;
 
 /// カードの種類の数（ID 1..N_CARDS-1。0 は「なし」なので入れない）。
 pub const NC: usize = N_CARDS - 1;
