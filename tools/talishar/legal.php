@@ -346,11 +346,21 @@ function LegalPrompt($p)
         $list = ($params[1] ?? "") === "" ? [] : explode(",", $params[1]);
         $min = count($params) > 2 ? intval($params[2]) : 0;
         $min = min($min, count($list));
-        foreach (LegalSubsets(count($list), $min, min($max, count($list))) as $s) {
-          $items = array_map(fn($j) => LegalMultiItem($p, $phase, $list[$j]), $s);
-          usort($items, fn($a, $b) => strcmp(json_encode($a), json_encode($b)));
-          $out[] = ["n" => ["t" => "multi", "items" => $items], "r" => ["p" => $p, "mode" => 19, "chk" => array_map("strval", $s)]];
+        // gravy（v2 K2）: 組をすべて並べると C(k, 6) 個になる（墓地 30 枚の Soul Harvest で 2^30 の走査が終わらなかった）ので、
+        // 選べるカードの一覧（pool）と枚数の範囲だけを 1 つの入力として返す。組は record.py が seed つきで選び（"multi" の入力に直す）、
+        // replay はエンジンの選べるカードの一覧と比べる。行き止まりの判定はしない（LegalInputs・LegalStateAlive で生きているとみなす）
+        // FINDINDICES "GY"（GameLogic.php:319-325）は Discard::TotalCards（配列の要素数 = 枚数の 3 倍、Classes/Discard.php:40-42）まで
+        // 回すので、墓地に無い添字（カードの無い選択肢）が並ぶ。画面には出ない（選べない）ので一覧から外す（engine/TODO.md）
+        $items = [];
+        $keys = [];
+        foreach ($list as $j => $o) {
+          $it = LegalMultiItem($p, $phase, $o);
+          if (is_numeric($it["card"])) continue;
+          $items[] = $it;
+          $keys[] = strval($j);
         }
+        $out[] = ["n" => ["t" => "multi_pool", "items" => $items, "min" => $min, "max" => min($max, count($items))],
+          "r" => ["p" => $p, "mode" => 19, "pool" => $keys, "min" => $min, "max" => min($max, count($items))]];
         break;
       }
       // 知らないプロンプト: 生の選択肢をそのまま mode 16 で出す（record.py が "unknown_prompt" として数える）
@@ -427,7 +437,7 @@ function LegalInputs()
   $out = [];
   $saved = $GLOBALS["lastWrittenGamestate"];
   foreach ($acc as $x) {
-    if ($x["n"]["t"] == "pass" || LegalLeadsAlive($saved, $x["r"], 0)) $out[] = $x;
+    if ($x["n"]["t"] == "pass" || $x["n"]["t"] == "multi_pool" || LegalLeadsAlive($saved, $x["r"], 0)) $out[] = $x;
   }
   LegalRestore($saved);
   PuzzleBeginStep(1);
@@ -468,6 +478,7 @@ function LegalStateAlive($depth)
   if ($depth >= 4) return true;   // 深いプロンプトの連鎖は進められるとみなす（推測。record.py の "no legal input" で確かめる）
   $acc = LegalAccepted();
   if (!$acc) return false;
+  if ($acc[0]["n"]["t"] == "multi_pool") return $acc[0]["n"]["max"] >= $acc[0]["n"]["min"] && $acc[0]["n"]["min"] <= count($acc[0]["n"]["items"]); // gravy（v2 K2）
   $here = $GLOBALS["lastWrittenGamestate"];
   foreach ($acc as $x) if (LegalLeadsAlive($here, $x["r"], $depth)) return true;
   return false;

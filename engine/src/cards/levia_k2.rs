@@ -198,11 +198,10 @@ pub fn is_instant_card(c: u8) -> bool {
 pub fn play_restricted(g: &Game, p: u8, c: u8) -> bool {
     match c {
         DOOMSDAY_BLUE => g.blood_debt_count(p) < 6,
-        // MONCards.php:3641-3644 は墓地の枚数（裏向きも数える）。表向きが 6 枚未満だと追加コストの VALIDATECOUNT で
-        // 巻き戻る（行き止まり）ので、合法手には表向き 6 枚以上を求める
+        // MONCards.php:3641-3644（Discard::NumCards は表向きだけ数える。Classes/Discard.php:26-34）
         SOUL_HARVEST_BLUE => grave_face_up(g, p) < 6,
-        // MSTCards.php:2089-2091
-        SHADOWREALM_HORROR_RED => g.p[p as usize].grave.len() < 3,
+        // MSTCards.php:2089-2091（Discard::NumCards は表向きだけ数える）
+        SHADOWREALM_HORROR_RED => grave_face_up(g, p) < 3,
         _ => false,
     }
 }

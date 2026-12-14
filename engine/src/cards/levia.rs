@@ -226,7 +226,8 @@ pub fn play_restricted(g: &Game, p: u8, c: u8, from: u8) -> bool {
     let me = &g.p[p as usize];
     match c {
         GRAVELING_GROWL_RED | GRAVELING_GROWL_YELLOW => me.num6_put == 0,
-        ENDLESS_MAW_RED | BONEYARD_MARAUDER_RED | DREAD_SCREAMER_RED | DREAD_SCREAMER_BLUE => me.grave.len() < 3,
+        // Discard::NumCards は表向きだけ数える（CardDictionary.php:2601、Classes/Discard.php:26-34。v2 K2 が直した: 記録 g61016）
+        ENDLESS_MAW_RED | BONEYARD_MARAUDER_RED | DREAD_SCREAMER_RED | DREAD_SCREAMER_BLUE => me.grave.as_slice().iter().filter(|&&c| c & FACE_DOWN == 0).count() < 3,
         WRECKER_ROMP_BLUE | BLOODRUSH_BELLOW_YELLOW => {
             // 手札からは自分を含めて 2 枚以上、それ以外は 1 枚以上
             if from == F_HAND {

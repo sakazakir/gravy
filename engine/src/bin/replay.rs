@@ -230,11 +230,23 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
         }
         // v2 K2: 複数選択（MULTICHOOSEDISCARD）。エンジンは 1 枚ずつ 6 手に分けるので、組の集合を比べてから順に与える
         if row["input"]["t"] == "multi" {
-            let tk: BTreeSet<String> = row["legal"].as_array().map(|a| a.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
-            let mut ek = BTreeSet::new();
-            multi_sets(&g, &mut Vec::new(), &mut ek);
-            if ek != tk {
-                return (matched, format!("合法手 #{} (複数選択): engine {} 組 / talishar {} 組", row["k"], ek.len(), tk.len()));
+            let pool = &row["legal"][0];
+            if pool["t"] == "multi_pool" {
+                // 記録は選べるカードの一覧と枚数の範囲だけを持つ（legal.php）。エンジンの選択肢（墓地の表向きのカード）と名前の多重集合で比べる
+                let mut tn: Vec<String> = pool["items"].as_array().map(|a| a.iter().map(|x| x["card"].as_str().unwrap_or("").to_string() + if x["down"] == true { "(down)" } else { "" }).collect()).unwrap_or_default();
+                let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone == Z_MYGRAVE).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize & 0x7f].id.to_string()).collect();
+                tn.sort();
+                en.sort();
+                if tn != en || pool["min"] != 6 || pool["max"] != 6 {
+                    return (matched, format!("合法手 #{} (複数選択の一覧): engine {:?} / talishar {:?} min {} max {}", row["k"], en, tn, pool["min"], pool["max"]));
+                }
+            } else {
+                let tk: BTreeSet<String> = row["legal"].as_array().map(|a| a.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
+                let mut ek = BTreeSet::new();
+                multi_sets(&g, &mut Vec::new(), &mut ek);
+                if ek != tk {
+                    return (matched, format!("合法手 #{} (複数選択): engine {} 組 / talishar {} 組", row["k"], ek.len(), tk.len()));
+                }
             }
             let mut ids: Vec<u8> = row["input"]["items"].as_array().map(|a| a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x["card"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
             ids.sort();
