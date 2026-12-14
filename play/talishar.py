@@ -351,7 +351,10 @@ class Bridge:
             auto = self.gid in self.app.auto_hint
             hint = g.current_hint()
             if hint is None and auto:
-                hint, _ = g.hint(self.app.probs, log=False)
+                try:
+                    hint, _ = g.hint(self.app.probs, log=False)
+                except Exception:   # 方策の失敗で画面の流れ（SSE）を切らない。案内を出さないだけにする
+                    hint = None
             if hint:
                 help_text = help_text + "　｜　AI なら: " + " / ".join(f"{h['label']} {h['p'] * 100:.0f}%" for h in hint)
             elif not auto:

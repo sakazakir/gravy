@@ -511,9 +511,12 @@ def test_auto_hint(tmp_path):
         v = g.view()
         assert v["hint"] is not None
         assert g.act(int(rng.choice([x["index"] for x in v["legal"]]))) is None
-    assert seen >= 5 and g.hints >= seen
+    assert seen >= 5 and g.hints == seen   # 同じ判断点で何度読んでも 1 回
     assert not any(line.startswith("（AI なら") for line in g.log[n_log:])
-    assert app.view(gid, g)["auto_hint"] is True
+    if g.over is None:
+        st = b.state()   # 2 回読んでも数えない
+        v = app.view(gid, g)
+        assert v["auto_hint"] is True and v["hint"] is not None   # 簡易画面の経路も先に出す
     assert app.rematch(gid) is None and gid in app.auto_hint   # 次の対局にも引き継ぐ
     assert b.input(AUTO_HINT_MODE, "", "") == "OK"
     st = b.state()

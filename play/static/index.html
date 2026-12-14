@@ -164,7 +164,9 @@ $('undobtn').onclick = async () => {
   busy = false;
 };
 $('autohint').onchange = async () => {
+  if (busy) return; busy = true;
   try { const r = await api('/api/hint', {auto: $('autohint').checked}); if (r.game) state = r.game; render(); if (r.error) flash(r.error); } catch (e) { flash(e.message); }
+  busy = false;
 };
 $('hintbtn').onclick = async () => {
   if (busy || !state) return; busy = true;
