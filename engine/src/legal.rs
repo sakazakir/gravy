@@ -80,7 +80,7 @@ impl Game {
                     if self.opts[i].idx == BTN_ATTACK && !cards::button_attack_affordable(self) {
                         continue;
                     }
-                    if self.opts[i].idx == BTN_INSTANT && !cards::v11_k3::button_instant_affordable(self) {
+                    if self.opts[i].idx == BTN_INSTANT && !(cards::v11_k3::button_instant_affordable(self) && cards::levia_k1::button_instant_affordable(self)) {
                         continue;
                     }
                     out.push(Action::new(A_BUTTON, self.opts[i].idx));
@@ -116,10 +116,12 @@ impl Game {
         }
         for i in 0..self.n_opts as usize {
             let o = self.opts[i];
-            if o.zone == 8 {
+            if o.zone == cards::levia_k1::Z_MYBANISH {
+                out.push(Action::new(A_BANISH, self.opt_card(o))); // v2 K1: 追放領域のカードの選択
+            } else if o.zone == 8 {
                 out.push(Action::new(A_TARGET, 0));
             } else if o.zone == Z_EFFECT {
-                out.push(Action::new(A_EFFECT, self.eff[o.idx as usize].id));
+                out.push(Action::new(A_EFFECT, self.eff[o.idx as usize].id & 63)); // v2 K1: 区間は 64（Fallen Herald 102 → 38）
             } else if self.phase == PH_CHOOSEMZ && self.is_target_prompt() {
                 out.push(Action::new(A_TARGET, 1 + o.idx));
             } else {
@@ -172,6 +174,7 @@ impl Game {
             crate::cards::v11_k1::Z_THEIRARS => self.p[th].arsenal, // v1.1 K1
             crate::cards::v11_k2::Z_OPT => o.idx, // v1.1 K2: OPT で見ているカード（ID そのもの）
             Z_MYARS => self.p[me].arsenal,
+            crate::cards::levia_k1::Z_MYBANISH => self.p[me].banish.c[i] & 0x7f, // v2 K1
             _ => 0,
         }
     }
@@ -244,6 +247,7 @@ impl Game {
                         let _ = gi;
                     }
                 }
+                cards::levia_k1::gen_banish_moves(self, p, phase, main_ok, shortcut, strict, out); // v2 K1: 追放からのプレイ
                 if instant_ok {
                     // ヒーロー・装備
                     for i in 0..me.n_chr as usize {
@@ -262,6 +266,7 @@ impl Game {
                             out.push(Action::new(A_ITEM, c));
                         }
                     }
+                    cards::levia_k1::gen_aura_moves(self, p, phase, strict, out); // v2 K1: オーラの起動（Gate to i'Arathael）
                     // Ally
                     for i in 0..me.n_allies as usize {
                         if cards::ally_playable(self, p, i, phase, main_ok, strict) {
@@ -411,6 +416,11 @@ impl Game {
                 }
                 self.play_card(c, F_EQUIP, arg);
             }
+            A_ITEM if arg == GATE_TO_IARATHAEL => {
+                // v2 K1: オーラの起動（mode 22）。最初の Gate
+                let Some(i) = self.p[pl].auras.find(arg) else { return };
+                self.play_card(arg, F_PLAY, i as u8);
+            }
             A_ITEM => {
                 let Some(i) = self.p[pl].items.find(arg) else { return };
                 self.play_card(arg, F_PLAY, i as u8);
@@ -470,10 +480,11 @@ impl Game {
             A_BUTTON => self.continue_dq(Lr::Num(arg as i16)),
             A_ORDER => self.continue_dq(Lr::Num(arg as i16)),
             A_OPT => self.continue_dq(Lr::Num(arg as i16)), // v1.1 K2
+            A_BANISH => cards::levia_k1::apply_banish(self, arg), // v2 K1
             A_EFFECT => {
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
-                    if o.zone == Z_EFFECT && self.eff[o.idx as usize].id == arg {
+                    if o.zone == Z_EFFECT && self.eff[o.idx as usize].id & 63 == arg {
                         self.continue_dq(Lr::Mz(Z_EFFECT, o.idx));
                         return;
                     }
@@ -586,7 +597,13 @@ impl Game {
 
     /// InterchangeableChoices: 同じゾーンで同じ状態のカードだけなら選ぶ意味がない。
     fn interchangeable(&self) -> bool {
+        if cards::levia_k1::is_unique_prompt(self) {
+            return false; // v2 K1: 固有 ID が今ターンの効果から指されている Ally は自動で選ばれない（AI/PlayerMacros.php:281-287）
+        }
         let z = self.opts[0].zone;
+        if z == cards::levia_k1::Z_MYBANISH {
+            return cards::levia_k1::banish_interchangeable(self); // v2 K1
+        }
         if !matches!(z, Z_MYHAND | Z_MYGRAVE | Z_MYITEMS | Z_MYALLY) {
             return false;
         }
@@ -664,7 +681,7 @@ impl Game {
             }
         }
         for l in self.layers() {
-            if l.kind == LK_CARD && l.player as usize == p && (l.from == F_HAND || l.from == F_GY || l.from == F_ARS) {
+            if l.kind == LK_CARD && l.player as usize == p && (l.from == F_HAND || l.from == F_GY || l.from == F_ARS || l.from == F_BANISH) {
                 // 墓地からプレイした層はまだ墓地に残っている（支払い後に取り除く）
                 n += 1;
             }

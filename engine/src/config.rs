@@ -227,6 +227,7 @@ impl Game {
             ab_idx: [AB_NONE, AB_NONE],
             pending_naa: [0, 0],
             ctx: 0,
+            ban_mode: 0,
             rng: Rng::new(seed),
             rig: Rig::default(),
             steps: 0,

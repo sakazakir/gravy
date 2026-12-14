@@ -101,10 +101,24 @@ fn rig_from(g: &Game, log: &Value, next: &Value) -> gravy_engine::game::Rig {
                 card_by_id(n).map(|c| (c, down))
             })
             .collect();
-        let new_ban: Vec<(u8, bool)> = if ban_next.len() > ban_now { ban_next[ban_now..].to_vec() } else { vec![] };
+        // K1: 追放からプレイしたカードは同じ手で追放領域から抜ける（NetworkingLibraries.php:3139-3141）ので、今の追放を次の追放の先頭と
+        // 前から突き合わせ（次に無いカードは抜けたとみなす）、合わなかった残りを「増えたカード」とする
+        let _ = ban_now;
+        let mut bi = 0;
+        for &c in pl.banish.as_slice() {
+            if bi < ban_next.len() && ban_next[bi].0 == c & 0x7f {
+                bi += 1;
+            }
+        }
+        let new_ban: Vec<(u8, bool)> = ban_next[bi..].to_vec();
         // 捨てるカードの候補
+        // K1: 次の行で手札の枚数が減っていないカードは候補にしない（同じ手でプレイ中の同名のカードが墓地へ置かれ、手札の別のカードが
+        // 捨てられて追放へ行った g21132 #162: Bloodrush Bellow の解決と Engulfing Shadows）。引き直しで枚数が戻る筋だけは区別できない
+        let hand_next: Vec<u8> = ids_of(&next[*p]["hand"]).iter().filter_map(|s| card_by_id(s)).collect();
+        let left_hand = |c: u8| hand_next.iter().filter(|&&x| x == c).count() < pl.hand.count(c);
+        let any_left = pl.hand.as_slice().iter().any(|&c| left_hand(c));
         let push_hand = |c: u8, r: &mut gravy_engine::game::Rig| {
-            if pl.hand.find(c).is_some() && (r.n_hand as usize) < r.hand.len() {
+            if pl.hand.find(c).is_some() && (!any_left || left_hand(c)) && (r.n_hand as usize) < r.hand.len() {
                 r.hand[r.n_hand as usize] = c;
                 r.n_hand += 1;
             }

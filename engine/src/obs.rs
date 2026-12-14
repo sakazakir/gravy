@@ -117,9 +117,14 @@ const V2_EFF_NAMES: [&str; 7] = ["eff.endless_maw", "eff.dread_screamer_r", "eff
 /// v2 の区間（観測の末尾に足した。既存の区間の名前・並びは変えない）: 席ごとに追放・Blood Debt・6 以上のパワーの数（8）と効果（7）、
 /// 全体に Blood Debt の誘発の層（1）
 const V2_DIM: usize = 2 * (8 + V2_EFF_IDS.len()) + 1;
+/// v2 K1 の今ターンの効果（cards/levia_k1.rs。V2 の区間のさらに後ろに足す。この並びが区間の並び）
+const K1_EFF_IDS: [u8; 4] = [crate::cards::levia_k1::E_BLASMO, crate::cards::levia_k1::E_LASH, crate::cards::levia_k1::E_HERALD, crate::cards::levia_k1::E_GATE];
+const K1_EFF_NAMES: [&str; 4] = ["eff.blasmophet_hunger", "eff.consuming_lash", "eff.fallen_herald", "eff.gate_to_iarathael"];
+/// v2 K1 の区間: 席ごとに効果 4 種の数と Fallen Herald の残りの軽減量（1）
+const K1_DIM: usize = 2 * (K1_EFF_IDS.len() + 1);
 
 /// 方策の観測の長さ。
-pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM + V2_DIM;
+pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM + V2_DIM + K1_DIM;
 /// critic 用の追加の長さ。
 pub const COBS_DIM: usize = NC * 3 + 2 * TOP_K * (NC + 1);
 
@@ -561,6 +566,22 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     }
     let bd = layers.iter().filter(|l| l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT).count();
     s.s("v2.", "blood_debt_trigger", bd as i32, 1);
+
+    // ---------------- v2 K1: Blasmophet・Consuming Lash・Fallen Herald・Gate の効果 ----------------
+    for (who, pre) in [(v, "k1.me."), (o, "k1.op.")] {
+        let mut eff = [0i32; 4];
+        for e in &g.eff[..g.n_eff as usize] {
+            if e.player == who {
+                if let Some(k) = K1_EFF_IDS.iter().position(|&x| x == e.id) {
+                    eff[k] += 1;
+                }
+            }
+        }
+        for k in 0..K1_EFF_IDS.len() {
+            s.s(pre, K1_EFF_NAMES[k], eff[k], 2);
+        }
+        s.s(pre, "fallen_herald_left", crate::cards::levia_k1::herald_left(g, who) as i32, 4);
+    }
 }
 
 /// 観測の表に入らない値が局面にあれば、その説明を返す（フェイズ・効果 ID・Ally の数。one-hot は範囲外を黙って落とすので、
@@ -570,7 +591,7 @@ pub fn uncovered(g: &Game) -> Option<String> {
         return Some(format!("phase {} / turn2 {} が N_PHASES {} の外", g.phase, g.turn2, N_PHASES));
     }
     for e in &g.eff[..g.n_eff as usize] {
-        if EFF_SLOT[e.id as usize] == 0xFF && !V2_EFF_IDS.contains(&e.id) {
+        if EFF_SLOT[e.id as usize] == 0xFF && !V2_EFF_IDS.contains(&e.id) && !K1_EFF_IDS.contains(&e.id) {
             return Some(format!("効果 ID {} が EFF_IDS に無い", e.id));
         }
     }

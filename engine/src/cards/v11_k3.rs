@@ -169,7 +169,7 @@ pub fn order_key_name(k: u8) -> &'static str {
 /// 同じカードの Ally が 2 体いても別の入力になる（Talishar の正規化入力は slot つき）。
 #[inline]
 pub fn is_ally_slot_prompt(g: &Game) -> bool {
-    g.phase == PH_CHOOSEMZ && g.n_dq > 0 && g.dq[0].op == OP_C_MORAY_SET
+    g.phase == PH_CHOOSEMZ && g.n_dq > 0 && (g.dq[0].op == OP_C_MORAY_SET || g.dq[0].op == super::levia_k1::OP_K1_UNIQUE_DO) // v2 K1: Unique の規則の選択もスロットで区別
 }
 
 /// Moray の選択の合法手。

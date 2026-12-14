@@ -41,6 +41,7 @@ fn zone_prefix(z: u8) -> &'static str {
         Z_EFFECT => "CURRENTTURNEFFECTS",
         crate::cards::v11_k1::Z_THEIRARS => "THEIRARS", // v1.1 K1
         Z_MYARS => "MYARS",
+        crate::cards::levia_k1::Z_MYBANISH => "MYBANISH", // v2 K1
         _ => "THEIRCHAR",
     }
 }
@@ -62,6 +63,7 @@ impl Game {
                         Z_MYITEMS | Z_THEIRITEMS => 14,
                         Z_MYALLY | Z_THEIRALLY => 15,
                         Z_EFFECT => 4, // CurrentTurnEffectPieces
+                        crate::cards::levia_k1::Z_MYBANISH => 3, // v2 K1: BanishPieces
                         _ => 1,
                     };
                     format!("{}-{}", zone_prefix(o.zone), o.idx as usize * k)
@@ -70,7 +72,7 @@ impl Game {
                 .join(","),
             PH_BUTTON => {
                 let ability = if self.pend_from == F_HAND { "Ability" } else { "Instant" };
-                opts.iter().map(|o| if o.idx == BTN_INSTANT { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
+                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k1::button_label(o.idx) { l } else if o.idx == BTN_INSTANT { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
             }
             _ => "-".to_string(),
         }
@@ -170,6 +172,7 @@ fn from_name(f: u8) -> &'static str {
         F_EQUIP => "EQUIP",
         F_PLAY => "PLAY",
         F_DECK => "DECK",
+        F_BANISH => "BANISH", // v2 K1
         _ => "NA",
     }
 }
@@ -298,6 +301,7 @@ fn zone_name(z: u8) -> &'static str {
         Z_THEIRALLY => "theirally",
         crate::cards::v11_k1::Z_THEIRARS => "theirarsenal", // v1.1 K1（推測: 自動で選ばれるので記録には出ない見込み）
         Z_MYARS => "myarsenal",
+        crate::cards::levia_k1::Z_MYBANISH => "mybanish", // v2 K1
         _ => "theirchar",
     }
 }
@@ -330,10 +334,13 @@ pub fn normalize(&self, a: Action) -> Value {
                 json!({"t": "ability", "zone": "char", "card": id(c)})
             }
         }
+        A_ITEM if arg == crate::cards_gen::GATE_TO_IARATHAEL => json!({"t": "aura", "card": id(arg)}), // v2 K1: オーラの起動
         A_ITEM => json!({"t": "item", "card": id(arg)}),
         A_ALLY if crate::cards::v11_k3::is_ally_slot_prompt(g) => json!({"t": "choose", "zone": "myally", "card": id(g.p[p].allies[arg as usize].card), "slot": arg}), // v1.1 K3
         A_ALLY => json!({"t": "ally", "slot": arg, "card": id(g.p[p].allies[arg as usize].card)}),
         A_GRAVE => json!({"t": "play", "from": "grave", "card": id(arg)}),
+        A_BANISH if matches!(g.phase, PH_CHOOSEMZ | PH_MAYCHOOSEMZ) => json!({"t": "choose", "zone": "mybanish", "card": id(arg)}), // v2 K1
+        A_BANISH => json!({"t": "play", "from": "banish", "card": id(arg)}), // v2 K1
         A_ARS_PLAY => json!({"t": "play", "from": "arsenal", "card": id(g.p[p].arsenal)}),
         A_TO_ARS => json!({"t": "arsenal", "card": id(arg)}),
         A_PDECK => json!({"t": "bottom", "card": id(arg)}),
@@ -378,10 +385,16 @@ pub fn normalize(&self, a: Action) -> Value {
             let perm = crate::flow::order_permutation(&cards[..n], arg as usize).unwrap_or([0; 8]);
             json!({"t": "order", "cards": perm[..n].iter().map(|&c| crate::cards::v11_k3::order_key_name(c)).collect::<Vec<_>>()})
         }
-        A_EFFECT => json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(arg))}),
+        A_EFFECT => {
+            // v2 K1: 引数は効果 ID の下 6 ビット。選択肢から元の効果を引く
+            let e = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone == Z_EFFECT).map(|o| g.eff[o.idx as usize].id).find(|&e| e & 63 == arg).unwrap_or(arg);
+            json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(e))})
+        }
         A_OPT => crate::cards::v11_k2::normalize_opt(g, arg), // v1.1 K2
         A_BUTTON => {
-            let label = if arg == BTN_ATTACK {
+            let label = if let Some(l) = crate::cards::levia_k1::button_label(arg) {
+                l // v2 K1: 追放からのプレイの方法
+            } else if arg == BTN_ATTACK {
                 "Attack"
             } else if arg == crate::cards::v11_k1::BTN_MINE {
                 "Mine" // v1.1 K1: CHOOSETRIGGERS

@@ -31,6 +31,7 @@ pub const F_GY: u8 = 3;
 pub const F_EQUIP: u8 = 4; // ヒーロー・装備（idx = スロット）
 pub const F_PLAY: u8 = 5; // 場の Ally・アイテム（idx = スロット）
 pub const F_DECK: u8 = 6;
+pub const F_BANISH: u8 = 7; // v2 K1: 追放領域からプレイ（idx = 追放領域の添字。OP_GOAGAIN の from は 3 ビット）
 
 /// 装備（ヒーロー含む）1 枠。Talishar の CharacterPieces の一部。
 #[derive(Clone, Copy, Default)]
@@ -331,6 +332,8 @@ pub struct Game {
     /// $EffectContext（効果の元）。0 = "-"、1..=127 カード、CTX_EFFECT|効果 ID = 今ターンの効果の名前、CTX_WATERYGRAVE。
     /// 自動選択の判定（AI/PlayerMacros.php:351-380 の「Gravy Bones が元で選択肢が全部同じカード」）に使う
     pub ctx: u8,
+    /// v2 K1: 追放からのプレイの方法（CS_BanishPlayMode。cards/levia_k1.rs の BTN_MODE_*、0 = "-"）
+    pub ban_mode: u8,
     pub rng: Rng,
     /// v2: 無作為の結果の上書き（再生で Talishar の結果に合わせる入口。`Rig`）。空なら状態の中の rng で選ぶ
     pub rig: Rig,
@@ -571,6 +574,7 @@ impl Game {
 
     /// 追放領域の添字 i のカードを取り除く（印の bitset も詰める）。戻り値は FACE_DOWN を落としたカード。
     pub fn banish_remove(&mut self, player: u8, i: usize) -> u8 {
+        crate::cards::levia_k1::on_banish_remove(self, player, i); // v2 K1: 追放の位置に付いた効果（Gate）の添字を詰める
         let p = &mut self.p[player as usize];
         let c = p.banish.remove(i);
         p.ban_tt = bits_remove(p.ban_tt, i);

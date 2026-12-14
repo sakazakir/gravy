@@ -472,7 +472,7 @@ impl EnvCore for GravyEnv {
         let me = self.g.to_act() as usize;
         let arg = a.arg() as usize;
         let c = match a.kind() {
-            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => arg as u8,
+            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK | A_BANISH => arg as u8,
             A_EQUIP => self.g.p[me].chr.get(arg).map(|e| e.card).unwrap_or(0),
             A_ALLY => self.g.p[me].allies.get(arg).map(|x| x.card).unwrap_or(0),
             A_ARS_PLAY => self.g.p[me].arsenal & 0x7f,

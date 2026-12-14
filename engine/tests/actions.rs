@@ -6,7 +6,7 @@ use gravy_engine::{Config, Game};
 
 #[test]
 fn index_roundtrip_and_fixed_layout() {
-    assert_eq!(N_ACTIONS, 2876); // v1.1 K2: A_OPT（8）を足した
+    assert_eq!(N_ACTIONS, 3004); // v1.1 K2: A_OPT（8）、v2 K1: A_BANISH（128）を足した
     for i in 0..N_ACTIONS {
         let a = Action::from_index(i);
         assert_eq!(a.index(), i, "番号 {i}");
@@ -47,7 +47,7 @@ fn action_table_matches_index() {
         let a = Action::from_index(i);
         assert_eq!(k, a.kind());
         match k {
-            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => {
+            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK | A_BANISH => {
                 assert_eq!((z, c as u16, x), (-1, a.arg(), -1));
             }
             A_CHOOSE => assert_eq!((z, c, x), (a.zone() as i16, a.card() as i16, -1)),

@@ -367,7 +367,7 @@ impl Game {
                 self.n_opts = 0;
                 for i in 0..self.n_eff as usize {
                     let e = self.eff[i];
-                    if e.id == E_SAWBONES && e.player == f.player {
+                    if (e.id == E_SAWBONES || cards::levia_k1::is_prevention(e.id)) && e.player == f.player {
                         self.opts[self.n_opts as usize] = Opt { zone: Z_EFFECT, idx: i as u8 };
                         self.n_opts += 1;
                     }
@@ -376,7 +376,7 @@ impl Game {
                     return Ret::Static(Lr::Pass);
                 }
                 self.phase = PH_CHOOSEMZ;
-                self.prompt_card = SAWBONES_DOCK_HAND_YELLOW;
+                self.prompt_card = cards::effect_card(self.eff[self.opts[0].idx as usize].id);
                 Ret::Prompt
             }
             OP_DMGPREV_DO => {
@@ -384,8 +384,12 @@ impl Game {
                 let mut dmg = f.p as i16;
                 if let Lr::Mz(Z_EFFECT, i) = last {
                     if (i as usize) < self.n_eff as usize {
-                        self.remove_effect_at(i as usize);
-                        dmg -= 1; // Sawbones: 次のダメージを 1 防ぐ
+                        if cards::levia_k1::is_prevention(self.eff[i as usize].id) {
+                            dmg -= cards::levia_k1::prevent(self, i as usize, dmg); // v2 K1: Fallen Herald（残りの量まで）
+                        } else {
+                            self.remove_effect_at(i as usize);
+                            dmg -= 1; // Sawbones: 次のダメージを 1 防ぐ
+                        }
                     }
                 }
                 let dmg = dmg.max(0);
@@ -823,6 +827,7 @@ impl Game {
             if self.p[cur].need < 0 {
                 self.p[cur].need = 0;
             }
+            cards::levia_k1::apply_banish_mode(self); // v2 K1: ApplyBanishPlayMode（PlayCard の 2 回目）
         }
         self.pend_paid = self.p[cur].need;
         self.after_pitch_check();
@@ -907,7 +912,7 @@ impl Game {
                 }
                 // CS_NumActionsPlayed は「解決した能力の種類」が I でないとき（NetworkingLibraries.php:3097）。手札から出した
                 // （墓地からも）Chum・Anka・Sawbones は GetResolvedAbilityType が "I" を返す（runner で確認: 種類 "" から GetAbilityType に落ちる）
-                let ally_hand_i = from != F_PLAY && cards::is_modal(card) && card != FEARLESS_CONFRONTATION_BLUE;
+                let ally_hand_i = from != F_PLAY && cards::is_modal(card) && card != FEARLESS_CONFRONTATION_BLUE && !cards::levia_k1::modal(card);
                 if at != AT_I && !ally_hand_i {
                     self.p[pl].actions_played += 1;
                 }
@@ -923,6 +928,7 @@ impl Game {
                     self.p[pl].grave.remove(i);
                 }
             }
+            cards::levia_k1::pay_banish(self, card, from, idx); // v2 K1: 追放からプレイしたら取り除く
             if self.phase != PH_B || self.n_layers > 0 {
                 cards::card_play_triggers(self, card, from);
             }
