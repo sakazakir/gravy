@@ -73,6 +73,14 @@ def build_parser():
     ap.add_argument("--head", choices=["linear", "shared"], default="linear",
                     help="方策の頭: linear（Linear(width, N_ACTIONS)）か shared（種類ごとのベクトル · カードの埋め込み）")
     ap.add_argument("--card-dim", type=int, default=32, help="--head shared のカードの埋め込みの次元")
+    # 足す部品（既定は無し。学習済みのチェックポイントに後から足すのは train/surgery.py。再開のときはチェックポイントの型が使われる）
+    ap.add_argument("--res-blocks", type=int, default=0, help="方策に足す残差 + LayerNorm のブロックの数（--v-res-blocks が無ければ価値にも同じ数）")
+    ap.add_argument("--v-res-blocks", type=int, default=None)
+    ap.add_argument("--res-expand", type=int, default=2, help="残差ブロックの中の幅の倍率")
+    ap.add_argument("--attn-dim", type=int, default=0, help="カードのトークンの attention の枝の次元（0 = 足さない。gravy だけ）")
+    ap.add_argument("--attn-heads", type=int, default=4)
+    ap.add_argument("--attn-layers", type=int, default=1)
+    ap.add_argument("--attn-expand", type=int, default=2)
     ap.add_argument("--amp", action="store_true")
     ap.add_argument("--compile", action="store_true")
     # PPO
@@ -185,7 +193,7 @@ class Timer:
         return _C()
 
 
-def save_ckpt(path, it, agent, opt, env, league, args, net_config, deck_dist=None):
+def save_ckpt(path, it, agent, opt, env, league, args, net_config, deck_dist=None, surgery=None):
     ck = {
         "iter": it,
         "model": agent.net.state_dict(),
@@ -200,6 +208,8 @@ def save_ckpt(path, it, agent, opt, env, league, args, net_config, deck_dist=Non
         "rng_py": random.getstate(),
         "deck_dist": deck_dist,  # 学習用デッキの分布の設定（デッキの中身ごと）。無ければ None
     }
+    if surgery:  # 型を作り替えた記録（train/surgery.py）。続きのチェックポイントにも残す
+        ck["surgery"] = surgery
     tmp = path + ".tmp"
     torch.save(ck, tmp)
     os.replace(tmp, path)
@@ -296,6 +306,13 @@ def train(args) -> dict:
                       v_width=args.v_width, v_depth=args.v_depth, obs_scale=args.obs_scale,
                       scale=obs_scale_vector(args.env), obs_version=obs_version(args.env), head=args.head,
                       action_table=action_table(args.env).tolist() if args.head == "shared" else None, card_dim=args.card_dim)
+    # 足す部品の設定は、使うときだけ入れる（無ければ今までと同じ設定の dict。部品を知らないコードでも読める）
+    if args.res_blocks or args.v_res_blocks:
+        net_config.update(res_blocks=args.res_blocks, v_res_blocks=args.v_res_blocks, res_expand=args.res_expand)
+    if args.attn_dim:
+        from .surgery import attn_config
+
+        net_config["attn"] = attn_config(args.env, args.attn_dim, args.attn_heads, args.attn_layers, args.attn_expand)
     if ck:
         check_compat(ck["net_config"], net_config)
         net_config = ck["net_config"]
@@ -337,7 +354,8 @@ def train(args) -> dict:
     start = 1
     if ck:
         agent.net.load_state_dict(ck["model"])
-        opt.load_state_dict(ck["opt"])
+        if ck.get("opt") is not None:  # 無ければ最適化の状態は空から（train/surgery.py は元のパラメーターの分を引き継いで入れる）
+            opt.load_state_dict(ck["opt"])
         if not args.fresh_env:
             env.set_state(ck["env_state"])
         if ck.get("league") is not None:  # --ckpt-no-league で保存したものは空から溜め直す
@@ -452,7 +470,7 @@ def train(args) -> dict:
         if args.ckpt_every > 0 and (it % args.ckpt_every == 0 or it == args.iters or stop_now):
             c0 = time.perf_counter()
             save_ckpt(os.path.join(args.out, f"ckpt_{it:06d}.pt"), it, agent, opt, env, league, args, net_config,
-                      dist.config() if dist is not None else None)
+                      dist.config() if dist is not None else None, ck.get("surgery") if ck else None)
             prune(args.out, args.keep, args.keep_age)
             t_ck = time.perf_counter() - c0
         rec["t_ckpt"] = t_ck
