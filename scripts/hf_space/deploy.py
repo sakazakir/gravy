@@ -23,7 +23,8 @@ import subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def space_files(commit: str, src_file: str, ckpt_repo: str, ckpt_file: str, label: str, title: str, fe_file: str = "-") -> dict[str, str]:
+def space_files(commit: str, src_file: str, ckpt_repo: str, ckpt_file: str, label: str, title: str, fe_file: str = "-",
+                lookahead: bool = False) -> dict[str, str]:
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError(f"コミットは 40 桁の sha: {commit!r}")
     if not re.fullmatch(r"[A-Za-z0-9 ._()+/-]{0,60}", label):
@@ -33,9 +34,10 @@ def space_files(commit: str, src_file: str, ckpt_repo: str, ckpt_file: str, labe
             raise ValueError(f"使えない文字: {v!r}")
     with open(os.path.join(HERE, "Dockerfile")) as f:
         docker = f.read()
-    for k, v in {"__COMMIT__": commit, "__SRC_FILE__": src_file, "__FE_FILE__": fe_file, "__CKPT_REPO__": ckpt_repo, "__CKPT_FILE__": ckpt_file, "__CKPT_LABEL__": label}.items():
+    for k, v in {"__COMMIT__": commit, "__SRC_FILE__": src_file, "__FE_FILE__": fe_file, "__CKPT_REPO__": ckpt_repo, "__CKPT_FILE__": ckpt_file, "__CKPT_LABEL__": label,
+                 "__LOOKAHEAD__": "1" if lookahead else "0"}.items():
         docker = docker.replace(k, v)
-    assert "__COMMIT__" not in docker and "__CKPT" not in docker and "__SRC" not in docker and "__FE" not in docker
+    assert "__COMMIT__" not in docker and "__CKPT" not in docker and "__SRC" not in docker and "__FE" not in docker and "__LOOK" not in docker
     readme = (f"---\ntitle: {json.dumps(title)}\nemoji: 🏴‍☠️\ncolorFrom: yellow\ncolorTo: gray\nsdk: docker\napp_port: 7860\nstartup_duration_timeout: 1h\n"
               f"pinned: false\n---\n\n{title} の AI と対戦するサーバー。\n")
     return {"Dockerfile": docker, "README.md": readme}
@@ -50,6 +52,7 @@ def main(argv=None):
     ap.add_argument("--label", default="", help="画面に出す AI の名前（既定: ファイル名）")
     ap.add_argument("--title", default="Gravy Mirror")
     ap.add_argument("--fe", default=None, help="Talishar の画面（sakazakir/iar-simu の play/talishar_fe。dist/ と LICENSE など）")
+    ap.add_argument("--lookahead", action="store_true", help="AI が今のターンの終わりまで先読みする（lookahead/）")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     root = os.path.dirname(os.path.dirname(HERE))   # リポジトリの根（git archive をサブディレクトリだけにしない）
@@ -64,7 +67,8 @@ def main(argv=None):
         for n in ("dist/index.html", "LICENSE", "UPSTREAM", "build.sh", "patches"):   # GPL-3.0 の告知とソースの入手方法も要る
             if not os.path.exists(os.path.join(a.fe, n)):
                 raise SystemExit(f"Talishar の画面のファイルがない: {a.fe}/{n}")
-    files = space_files(commit, src_file, ckpt_repo, ckpt_file, a.label or os.path.basename(a.ckpt), a.title, fe_file)
+    files = space_files(commit, src_file, ckpt_repo, ckpt_file, a.label or os.path.basename(a.ckpt), a.title, fe_file,
+                        lookahead=a.lookahead)
     if a.dry_run:
         for n, b in files.items():
             print(f"==== {n}\n{b}")
