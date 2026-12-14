@@ -254,6 +254,9 @@ fn twin_all(g: &Game, v: u8, seed: u64) -> Game {
     let mut h = *g;
     h.determinize(v, seed);
     h.p[v as usize].deck = g.p[v as usize].deck;
+    // determinize はゲーム内の乱数も引き直すが、この確かめは「隠れた札の違いだけ」で既知情報が変わらないことを見るので、
+    // 切り混ぜの乱数は 2 つの世界で揃える（揃えないと見る人のデッキの切り混ぜの結果が違い、公開と無関係に分かれる）
+    h.rng = g.rng;
     h
 }
 
