@@ -139,7 +139,7 @@ def main(argv=None):
     ap.add_argument("--k", type=int, default=6)
     ap.add_argument("--n", type=int, default=8)
     ap.add_argument("--p-min", type=float, default=0.03)
-    ap.add_argument("--c-q", type=float, default=6.0)
+    ap.add_argument("--c-q", type=float, default=25.0)
     ap.add_argument("--rollout-greedy", action="store_true")
     ap.add_argument("--max-steps", type=int, default=200)
     ap.add_argument("--threads", type=int, default=1, help="エンジンのスレッド")

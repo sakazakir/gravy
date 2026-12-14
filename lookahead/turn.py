@@ -39,7 +39,7 @@ class SearchConfig:
     k: int = 6  # 試す手の数（方策の上位）
     n: int = 8  # 世界の数（手ごとに同じ世界）
     p_min: float = 0.03  # 候補に入れる確率の下限（上位 1 手は必ず入る）
-    c_q: float = 6.0  # log π に足す q の重み（q は −1..1）
+    c_q: float = 25.0  # log π に足す q の重み（q は −1..1）。6 → 57%、25 → 68%（対 温度 0、12-15）
     rollout_greedy: bool = False  # 試し打ちの中の手: False = 方策の分布から引く（温度 1）、True = 最大確率
     max_steps: int = 200  # 1 本の試し打ちの手の上限（超えたら葉として価値ネット）
     seed: int = 0
