@@ -7,7 +7,7 @@ import urllib.request
 import numpy as np
 import pytest
 
-from play.game import AI, HUMAN, Game, action_label, ai_action_text
+from play.game import AI, HUMAN, Game, action_label, ai_action_text, card_name
 from play.server import App, make_handler
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -437,3 +437,43 @@ def test_real_policy_hint_and_eval():
     assert pol.value is not None
     e, err = g.evaluate(pol.value)
     assert err is None and 0 <= e["lo"] <= e["p"] <= e["hi"] <= 1
+
+
+def test_choose_from_both_graveyards_is_labeled(tmp_path):
+    """Scooba など自分と相手の墓地の両方から選ぶ窓: 自分の墓地のカードが先（左）、題にどこから何枚か、札ごとに
+    「自分の墓地: 名前」「相手の墓地: 名前」のボタン（押すとその札を選ぶ）。"""
+    app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key=None)
+    ids = [d["id"] for d in app.decks]
+    rng = np.random.default_rng(5)
+    for gi in range(60):
+        gid = f"{gi:032d}"
+        assert app.new_game(gid, {"human_deck": ids[gi % len(ids)], "ai_deck": ids[(gi + 1) % len(ids)], "first": "human"}) is None
+        g, b = app.games[gid], app.bridge(gid)
+        for _ in range(3000):
+            if g.over is not None:
+                break
+            d = g._desc()
+            ch = [x for x in d["legal"] if x["action"].get("t") == "choose"]
+            zs = {x["action"].get("zone") for x in ch}
+            if {"mygrave", "theirgrave"} <= zs:
+                pop = b.state()["playerInputPopUp"]
+                cards, btns = pop["popup"]["cards"], pop["buttons"]
+                assert "左から: 自分の墓地" in pop["popup"]["title"] and "相手の墓地" in pop["popup"]["title"]
+                opp = [bool(c.get("isOpponent")) for c in cards]
+                assert opp == sorted(opp)   # 自分の墓地が先
+                zb = [x["caption"].split(":")[0] for x in btns if ":" in x["caption"]]
+                assert zb.count("自分の墓地") == opp.count(False) and zb.count("相手の墓地") == opp.count(True)
+                named = [x for x in btns if ":" in x["caption"]]
+                assert len(named) == len(cards)
+                for c, x in zip(cards, named):   # i 番目のボタンと i 番目の札は同じ手で、見出しは札の名前とゾーン
+                    assert b.tokens[c["actionDataOverride"]] == b.tokens[x["buttonInput"]]
+                    assert x["caption"].endswith(card_name(c["cardNumber"]))
+                    assert x["caption"].startswith("相手の墓地" if c.get("isOpponent") else "自分の墓地")
+                k = next(j for j, c in enumerate(cards) if c.get("isOpponent"))
+                act = b.tokens[cards[k]["actionDataOverride"]][0]
+                assert next(x["action"] for x in ch if x["index"] == act)["zone"] == "theirgrave"
+                assert b.input(named[k]["mode"], "", named[k]["buttonInput"]) == "OK"
+                assert any(line.endswith("（相手の墓地）") for line in g.log[-30:]), g.log[-5:]
+                return
+            g.act(int(rng.choice([x["index"] for x in d["legal"]])))
+    pytest.skip("両方の墓地から選ぶ局面が来なかった")
