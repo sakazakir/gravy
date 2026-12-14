@@ -45,13 +45,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--user", required=True)
     ap.add_argument("--space", default="gravy-play")
-    ap.add_argument("--commit", default="HEAD", help="GitHub に push 済みのコミット")
+    ap.add_argument("--commit", default="HEAD", help="上げるコミット（手元の git archive なので push していなくてよい）")
     ap.add_argument("--ckpt", required=True, help="AI の重み（train.run の .pt）")
     ap.add_argument("--label", default="", help="画面に出す AI の名前（既定: ファイル名）")
     ap.add_argument("--title", default="Gravy Mirror")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
-    commit = subprocess.check_output(["git", "rev-parse", a.commit], text=True).strip()
+    root = os.path.dirname(os.path.dirname(HERE))   # リポジトリの根（git archive をサブディレクトリだけにしない）
+    commit = subprocess.check_output(["git", "-C", root, "rev-parse", a.commit], text=True).strip()
     if not os.path.exists(a.ckpt):
         raise SystemExit(f"重みが見つからない: {a.ckpt}")
     ckpt_repo = f"{a.user}/iar-ckpt"
@@ -75,9 +76,11 @@ def main(argv=None):
     if key and len(key) < 16:
         raise SystemExit("PLAY_KEY は 16 文字以上")
     api.create_repo(ckpt_repo, repo_type="model", private=True, exist_ok=True)
+    if not api.model_info(ckpt_repo).private:   # 非公開のコードを上げるので、公開のリポジトリなら止める
+        raise SystemExit(f"{ckpt_repo} が公開になっている（非公開にしてからやり直す）")
     api.upload_file(path_or_fileobj=a.ckpt, path_in_repo=ckpt_file, repo_id=ckpt_repo, repo_type="model")
     print(f"重みを上げた: {ckpt_repo}/{ckpt_file}")
-    src = subprocess.check_output(["git", "archive", "--format=tar.gz", commit])   # 非公開のコード（.git なし）
+    src = subprocess.check_output(["git", "-C", root, "archive", "--format=tar.gz", commit])   # 非公開のコード（.git なし）
     api.upload_file(path_or_fileobj=src, path_in_repo=src_file, repo_id=ckpt_repo, repo_type="model")
     print(f"コードを上げた: {ckpt_repo}/{src_file}（{len(src) // 1024} KB）")
     api.create_repo(space, repo_type="space", space_sdk="docker", private=False, exist_ok=True)
