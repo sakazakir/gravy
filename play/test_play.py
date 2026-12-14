@@ -257,6 +257,7 @@ def test_fe_source_served(tmp_path):
     (fe / "dist").mkdir(parents=True)
     (fe / "dist" / "index.html").write_text("<html></html>")
     (fe / "LICENSE").write_text("GPL")
+    (fe / "UPSTREAM").write_text("url")
     (fe / "patches").mkdir()
     (fe / "patches" / "local.patch").write_text("diff")
     app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key="k" * 16, fe_dist=str(fe / "dist"))

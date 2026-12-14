@@ -111,6 +111,8 @@ class Bridge:
         if not mine:
             return "Invalid: not your turn"
         legal = {x["index"]: x["action"] for x in d["legal"]}
+        if mode == 101 and d["phase"] != "B":
+            mode = 99   # Pass Block and Reactions はブロックの段だけ（Talishar と同じ）。ほかではただのパス
         if mode in PASS_MODES:
             if self.multi is not None:   # 窓を閉じる（Talishar の窓のパス）
                 self.multi = None
@@ -262,8 +264,20 @@ class Bridge:
             att = int(s.get("main", 1))
             owners = s.get("chain_owner") or []
             # chain_owner[k] は chain[k] の持ち主（engine/src/snapshot.rs）。無ければ守る側
-            reacts = [{"cardNumber": c, "controller": int(owners[k + 1]) if k + 1 < len(owners) else 3 - att}
-                      for k, c in enumerate(ch[1:])]
+            # 最後の 1 枚は chain_owner に無い（snapshot.rs）: 人の番の観測の chain.attacker_extra（攻撃側の札の枚数）から決める
+            reacts = []
+            for k, c in enumerate(ch[1:]):
+                if k + 1 < len(owners):
+                    ctl = int(owners[k + 1])
+                else:
+                    ctl = 3 - att
+                    idx = _card_table().get(c, {}).get("index")
+                    if obs is not None and idx is not None:
+                        n_att = int(obs[_LAYOUT_OFF["chain.attacker_extra"] + idx - 1]) if idx >= 1 else 0
+                        seen = sum(1 for r in reacts if r["cardNumber"] == c and r["controller"] == att)
+                        if n_att > seen:
+                            ctl = att
+                reacts.append({"cardNumber": c, "controller": ctl})
             tgt = _obs_onehot(obs, "chain.target", 25)
             dside = op if att == 1 else me
             if tgt > 0 and tgt - 1 < len(dside.get("allies", [])):

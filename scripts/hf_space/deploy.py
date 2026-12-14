@@ -60,8 +60,10 @@ def main(argv=None):
     ckpt_file = f"{a.space}/{os.path.basename(a.ckpt)}"
     src_file = f"{a.space}/src_{commit[:12]}.tar.gz"
     fe_file = f"{a.space}/talishar_fe.tar.gz" if a.fe else "-"
-    if a.fe and not os.path.isfile(os.path.join(a.fe, "dist", "index.html")):
-        raise SystemExit(f"Talishar の画面のビルドがない: {a.fe}/dist/index.html")
+    if a.fe:
+        for n in ("dist/index.html", "LICENSE", "UPSTREAM", "build.sh", "patches"):   # GPL-3.0 の告知とソースの入手方法も要る
+            if not os.path.exists(os.path.join(a.fe, n)):
+                raise SystemExit(f"Talishar の画面のファイルがない: {a.fe}/{n}")
     files = space_files(commit, src_file, ckpt_repo, ckpt_file, a.label or os.path.basename(a.ckpt), a.title, fe_file)
     if a.dry_run:
         for n, b in files.items():

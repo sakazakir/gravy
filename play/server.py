@@ -318,7 +318,9 @@ def make_handler(app: App):
             """--fe-dist の親ディレクトリの LICENSE・UPSTREAM・README.md・build.sh・patches/*（GPL-3.0 の告知とソースの入手方法）。"""
             if not app.fe_dist:
                 return False
-            base = os.path.realpath(os.path.dirname(app.fe_dist.rstrip("/")))
+            base = os.path.realpath(os.path.join(app.fe_dist, ".."))
+            if not os.path.isfile(os.path.join(base, "UPSTREAM")):   # talishar_fe/ 以外（リポジトリの直下など）のファイルは返さない
+                return False
             if name in ("", "index.html"):
                 items = [n for n in ("LICENSE", "UPSTREAM", "README.md", "build.sh") if os.path.isfile(os.path.join(base, n))]
                 pd = os.path.join(base, "patches")
