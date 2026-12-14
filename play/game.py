@@ -142,6 +142,8 @@ class Game:
         self.log: list[str] = []
         self.undo_stack: list[tuple[bytes, int, tuple | None]] = []
         self.undos = 0
+        self.hints = 0            # 「AI の手」を見た回数（集計で分ける）
+        self.last_hint = None     # (判断点の番号, [{"index", "label", "p"}]) いまの局面で見たもの
         self.over = None          # 終局後: {"result": +1 人の勝ち / -1 AI の勝ち / 0, "rounds": ...}
         self.final = None         # 終局の直前の局面（VecEnv は終局で次の局を始めるため）
         self._last_turn = None
@@ -234,6 +236,7 @@ class Game:
                 return "その手は今は選べない"
             self.undo_stack.append((bytes(self.env.get_state()), len(self.log), self._last_turn))
             del self.undo_stack[:-200]
+            self.last_hint = None
             self._step(a, d, HUMAN)
             self._run_ai()
             self._refresh_known()
@@ -248,6 +251,7 @@ class Game:
                 return "戻せる手がない"
             state, n, lt = self.undo_stack.pop()
             self.env.set_state(state)
+            self.last_hint = None   # 判断点の番号が同じでも中身の違う局面になりうる
             del self.log[n:]
             self._last_turn = lt
             self.over, self.final = None, None
@@ -257,6 +261,36 @@ class Game:
             self._peek_pending = False
             self._refresh_known(event=False)
             return None
+
+    def hint(self, probs, k: int = 3) -> tuple[list | None, str | None]:
+        """人の局面で、AI が人の席に座ったらどう打つか（方策の確率の上位 k 手）。probs(obs, mask) -> (1, A) の確率。
+        AI に渡すのは人の席から見た観測とマスクだけ（AI 自身の手番と同じ入力。相手の隠れ情報は入らない）。"""
+        with self.lock:
+            if probs is None:
+                return None, "AI のチェックポイントが無い（無作為の AI では出せない）"
+            if self.over is not None:
+                return None, "対局は終わっている"
+            if int(self.env.seat[0]) != HUMAN:
+                return None, "あなたの番ではない"
+            d = self._desc()
+            if self.last_hint is not None and self.last_hint[0] == d["decisions"]:
+                return self.last_hint[1], None
+            pr = np.asarray(probs(self.env.obs.copy(), self.env.mask.copy()))[0]
+            acts = {x["index"]: x["action"] for x in d["legal"]}
+            top = sorted(acts, key=lambda i: -float(pr[i]))[:k]
+            out = [{"index": int(i), "label": action_label(acts[i], d["phase"], i), "p": round(float(pr[i]), 3)} for i in top]
+            self.hints += 1
+            self.last_hint = (d["decisions"], out)
+            self.log.append("（AI なら: " + "、".join(f"{h['label']} {h['p'] * 100:.0f}%" for h in out) + "）")
+            return out, None
+
+    def current_hint(self) -> list | None:
+        """いまの局面で見た「AI の手」（局面が進んだら None）。"""
+        with self.lock:
+            h = self.last_hint
+            if h is None or self.over is not None or int(self.env.seat[0]) != HUMAN:
+                return None
+            return h[1] if h[0] == self._desc()["decisions"] else None
 
     def concede(self) -> str | None:
         """投了（AI の勝ち）。"""
@@ -287,7 +321,7 @@ class Game:
             v = {
                 "over": self.over, "my_turn": my_turn, "phase": d["phase"], "round": d["turn"] + 1,
                 "turn_player": "あなた" if d["main"] == HUMAN else "AI", "decisions": d["decisions"],
-                "context": card_name(s["context"]) if str(s.get("context", "-")).islower() else s.get("context", "-"), "undos": self.undos, "meta": self.meta,
+                "context": card_name(s["context"]) if str(s.get("context", "-")).islower() else s.get("context", "-"), "undos": self.undos, "hints": self.hints, "meta": self.meta,
                 "layers": [card_name(x) if x and x.islower() else x for x in s.get("layers", [])],
                 "chain": [card_name(x) for x in s.get("chain", [])] if isinstance(s.get("chain"), list) else [],
                 "me": self._side(me, hidden=False), "op": self._side(op, hidden=True, ars_up=op_ars_up),
@@ -295,7 +329,10 @@ class Game:
                 "legal": [],
             }
             v["me"]["known_top"] = [{"id": c, "name": card_name(c)} for c in self.known_top] if self.over is None else []
+            v["hint"] = None
             if my_turn:
+                lh = self.last_hint
+                v["hint"] = lh[1] if lh is not None and lh[0] == d["decisions"] else None
                 v["legal"] = [{"index": x["index"], "label": action_label(x["action"], d["phase"], x["index"]),
                                "card": "" if hidden_top(x["index"]) else x["action"].get("card", "")} for x in d["legal"]]
                 # 候補の札の一覧は出さない（裏向きの山札の一番上が本当の名前で入るため）。ボタンの説明で足りる
@@ -345,4 +382,11 @@ def load_policy(path: str, greedy: bool = False, threads: int = 2):
         a, _ = sample_masked(lg, greedy if greedy_ is None else greedy_)
         return int(a[0])
 
+    @torch.inference_mode()
+    def probs(obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
+        """方策の確率（マスク済み。確率どおりに打つ AI はこの確率で手を選ぶ）。"""
+        lg = agent.logits(torch.from_numpy(obs), torch.from_numpy(mask))
+        return torch.softmax(lg.float(), dim=-1).numpy()
+
+    pick.probs = probs
     return pick

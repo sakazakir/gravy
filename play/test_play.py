@@ -322,3 +322,45 @@ def test_compass_peek_shown(tmp_path):
         if seen >= 2:
             break
     assert seen >= 1, "Compass を使う局面が来なかった"
+
+
+def test_ai_hint(tmp_path):
+    """「AI の手」: 人の局面で、人の席の観測とマスクだけを方策に渡し、確率の上位 3 手を合法手から出す。
+    同じ局面で何度押しても 1 回と数え、使った局は集計の clean から外す。チェックポイントが無ければボタンを出さない。"""
+    from play.talishar import HINT_MODE
+    app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key=None)
+    ids = [d["id"] for d in app.decks]
+    assert app.new_game("h" * 32, {"human_deck": ids[0], "ai_deck": ids[1], "first": "human"}) is None
+    g, b = app.games["h" * 32], app.bridge("h" * 32)
+    assert all(x["caption"] != "AI の手" for x in b.state()["playerPrompt"]["buttons"])
+    assert g.hint(None)[1] is not None
+    seen = []
+
+    def probs(obs, mask):
+        assert int(g.env.seat[0]) == HUMAN
+        assert np.array_equal(obs, g.env.obs) and np.array_equal(mask, g.env.mask)
+        seen.append(1)
+        w = mask.astype(np.float64) * (np.arange(mask.shape[1]) + 1)
+        return w / w.sum()
+    app.probs = probs
+    st = b.state()
+    assert any(x["caption"] == "AI の手" and x["mode"] == HINT_MODE for x in st["playerPrompt"]["buttons"])
+    assert b.input(HINT_MODE, "", "") == "OK"
+    st = b.state()
+    assert "AI なら: " in st["playerPrompt"]["helpText"]
+    assert all(x["caption"] != "AI の手" for x in st["playerPrompt"]["buttons"])
+    v = g.view()
+    legal = sorted(x["index"] for x in v["legal"])
+    assert [h["index"] for h in v["hint"]] == legal[::-1][:3]
+    assert v["hints"] == 1 and any(line.startswith("（AI なら: ") for line in g.log)
+    assert g.hint(probs)[1] is None and g.hints == 1 and len(seen) == 1   # 同じ局面は数えない
+    a0 = v["legal"][0]["index"]
+    assert g.act(a0) is None and g.current_hint() is None   # 打ったら消える
+    assert g.over is None
+    if True:
+        assert g.hint(probs)[1] is None and g.hints == 2
+        assert g.undo() is None and g.current_hint() is None and g.view()["hint"] is None   # 戻したら消える
+    play_out(g, seed=5, max_moves=20000)
+    app.after_move(g)
+    s = app.summary()
+    assert s["all"]["games"] == 1 and s["clean"]["games"] == 0 and s["no_undo"]["games"] == (0 if g.undos else 1)
