@@ -184,8 +184,19 @@ impl Game {
         let me = &self.p[pl];
         match phase {
             PH_P => {
+                // v2: 追加コストで手札を 1 枚捨てるカードの支払い中は、払い終えた後に手札が 1 枚残るピッチだけ
+                // （残らない筋は Talishar が巻き戻す = 行き止まり。tools/talishar/legal.php LegalStateAlive）
+                let keep = (strict && self.pend_from != F_EQUIP && self.pend_from != F_PLAY && cards::levia::requires_discard(self.pend_card)) as usize;
                 for &c in me.hand.as_slice() {
-                    if ci(c).pitch > 0 {
+                    let pv = ci(c).pitch;
+                    if pv > 0 {
+                        if keep > 0 {
+                            let rest = me.need as i32 - me.res as i32 - pv as i32;
+                            let ok = if rest <= 0 { me.hand.len() >= 2 } else { cards::affordable_keep(self, p, me.need - pv, c, keep) };
+                            if !ok {
+                                continue;
+                            }
+                        }
                         out.push(Action::new(A_HAND, c));
                     }
                 }

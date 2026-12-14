@@ -455,7 +455,14 @@ function LegalStateAlive($depth)
     $res = GetResources($p);
     $have = intval($res[0] ?? 0);
     foreach (GetHand($p) as $i => $c) if (IsPlayable($c, "P", "HAND", $i, $r, $p, $turn[3] ?? "")) $have += intval(PitchValue($c));
-    return $have >= intval($res[1] ?? 0);
+    if ($have < intval($res[1] ?? 0)) return false;
+    // gravy（v2）: 払い終えた後に追加コストで巻き戻る（RunStep の "reverted"）ピッチしか無ければ行き止まり。ピッチを 1 枚ずつ試す
+    // （4 段まで。それより深い連鎖は進められるとみなす）。
+    if ($depth >= 4) return true;
+    $acc = LegalAccepted();
+    $here = $GLOBALS["lastWrittenGamestate"];
+    foreach ($acc as $x) if ($x["n"]["t"] != "pass" && LegalLeadsAlive($here, $x["r"], $depth)) return true;
+    return false;
   }
   if (in_array($phase, LEGAL_PRIORITY_PHASES, true)) return true;
   if ($depth >= 4) return true;   // 深いプロンプトの連鎖は進められるとみなす（推測。record.py の "no legal input" で確かめる）

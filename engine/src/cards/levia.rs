@@ -239,6 +239,12 @@ pub fn play_restricted(g: &Game, p: u8, c: u8, from: u8) -> bool {
     }
 }
 
+/// RequiresDiscard（CardDictionary.php:3557-）: 追加コストで手札を無作為に 1 枚捨てるカード。
+#[inline]
+pub fn requires_discard(c: u8) -> bool {
+    matches!(c, WRECKER_ROMP_BLUE | BLOODRUSH_BELLOW_YELLOW)
+}
+
 /// 手札・アーセナルのカード（この担当のカード）をプレイできるか。他のカードは None。
 pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
     if !is_mine(c) {
@@ -246,7 +252,9 @@ pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8,
     }
     let info = ci(c);
     let excl = if from == F_HAND { c } else { 0 };
-    let afford = |cost: i8| !strict || super::affordable(g, p, cost, excl);
+    // 手札を無作為に 1 枚捨てる追加コスト: 払った後に手札が 1 枚残ること（残らない筋は巻き戻し = 行き止まり）
+    let keep = requires_discard(c) as usize;
+    let afford = |cost: i8| !strict || super::affordable_keep(g, p, cost, excl, keep);
     Some(match info.ty {
         TY_ATTACK | TY_ACTION => {
             main_ok && !play_restricted(g, p, c, from) && afford(info.cost - cost_reduction(g, p, c, from))
@@ -310,10 +318,13 @@ pub fn equip_go_again(c: u8) -> bool {
 pub fn pay_zone_costs_equip(g: &mut Game, c: u8, p: u8, i: usize) {
     let pl = p as usize;
     match c {
-        GAUNTLETS_OF_TYRANNICAL_REX => g.p[pl].chr[i].tapped = true,
         SAVAGE_SASH => g.destroy_character(p, i),
         _ => {
             let e = &mut g.p[pl].chr[i];
+            // Gauntlets: タップに加えて既定の処理も走る（記録で確認: 起動後 status 1・タップ 1。g12013 #30）
+            if c == GAUNTLETS_OF_TYRANNICAL_REX {
+                e.tapped = true;
+            }
             e.uses = e.uses.saturating_sub(1);
             if e.uses == 0 {
                 e.status = 1;
@@ -528,9 +539,13 @@ pub fn equip_leaves_chain(g: &mut Game, c: ChainCard) -> bool {
     if c.card != CARRION_HUSK {
         return false;
     }
+    // 状態を 0 にしてから BanishCardForPlayer(…, "EQUIP")。BanishCard の FindCharacterIndex（Search.php:681-690）は状態 0 の
+    // 装備を見つけないので DestroyCharacter(-1, skipDestroy) は何もせず（CardSetters.php:163-166、CoreLogic.php:2869）、
+    // キャラクターの配列には状態 0 の Carrion Husk が残る（記録 /tmp/L0/rec/husk の状態で確かめた）。
     if let Some(k) = g.p[c.player as usize].chr_slot(CARRION_HUSK) {
         g.p[c.player as usize].chr[k].status = 0;
-        banish_equipment(g, c.player, k);
+        let pow = modified_power(g, CARRION_HUSK, c.player);
+        g.banish_card(CARRION_HUSK, c.player, F_EQUIP, BM_NONE, c.player, pow);
     }
     true
 }

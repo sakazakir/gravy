@@ -442,6 +442,10 @@ function RunStep($st)
   } catch (Throwable $e) {
     return ["step" => $st, "error" => $e->getMessage()];
   }
+  // gravy（v2）: 追加コストが払えず Talishar が状態を巻き戻した（RevertGamestate。例: RequiresDiscard のカードで捨てる手札が無い、
+  // NetworkingLibraries.php:4035-4041）。人の undo と同じで対局は進まないので、行き止まり（TALISHAR_PROTOCOL.md §5.2）として拒否する。
+  // runner は undo の控え（gamestateBackup_N.txt）を試行のたびに戻さないので、巻き戻し先は本物の対局と違う古い状態になる。
+  if (!empty($GLOBALS["gamestateReverted"])) return ["step" => $st, "error" => "reverted", "state" => Snapshot()];
   $snap = Snapshot();
   if (PuzzleStateKey(explode("\r\n", $lastWrittenGamestate)) === PuzzleStateKey(explode("\r\n", $before)))
     return ["step" => $st, "error" => "input had no effect", "state" => $snap];

@@ -85,6 +85,40 @@ fn instant_phase(phase: u8) -> bool {
     matches!(phase, PH_M | PH_A | PH_D | PH_INSTANT)
 }
 
+/// affordable の「手札に keep 枚を残して払えるか」版（v2: 追加コストで手札を無作為に 1 枚捨てるカード。払った後に捨てる手札が無いと
+/// Talishar は状態を巻き戻す = 行き止まり。NetworkingLibraries.php:4035-4041、TALISHAR_PROTOCOL.md §5.2）。
+/// 残すカードはピッチ値 0 でもよい。ピッチは大きい順に使うのが枚数最少。
+pub fn affordable_keep(g: &Game, p: u8, cost: i8, exclude_hand_card: u8, keep: usize) -> bool {
+    let me = &g.p[p as usize];
+    let mut n = me.hand.len();
+    let mut cnt = [0usize; 4]; // ピッチ値 1..3 の枚数
+    let mut skipped = exclude_hand_card == 0;
+    for &c in me.hand.as_slice() {
+        if !skipped && c == exclude_hand_card {
+            skipped = true;
+            n -= 1;
+            continue;
+        }
+        let pv = ci(c).pitch;
+        if (1..=3).contains(&pv) {
+            cnt[pv as usize] += 1;
+        }
+    }
+    let mut need = cost as i32 - me.res as i32;
+    let mut used = 0usize;
+    let mut pv = 3;
+    while need > 0 && pv >= 1 {
+        if cnt[pv] > 0 {
+            cnt[pv] -= 1;
+            need -= pv as i32;
+            used += 1;
+        } else {
+            pv -= 1;
+        }
+    }
+    need <= 0 && used + keep <= n
+}
+
 /// 払える資源の最大（浮いている資源 + 手札のピッチ値の合計。手札からプレイするカード自身は除く）。
 /// Talishar の IsPlayable は資源を見ない。このエンジンは払えない手を合法手から外す（TODO.md「意図した違い」）。
 fn affordable(g: &Game, p: u8, cost: i8, exclude_hand_card: u8) -> bool {

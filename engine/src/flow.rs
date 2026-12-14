@@ -1436,7 +1436,11 @@ impl Game {
                 // Hook: Gold を作っていなければ破壊（SEAShared.php:1223 Tap() の endStepUntap）
                 self.destroy_character(self.main, i);
             } else {
-                self.p[m].chr[i].tapped = false;
+                // Goldkiss Rum: Pirate でないヒーローは PREVENTION の効果がある間アンタップしない（SEAShared.php:1258-1261 isUntappedPrevented）
+                let held = i == 0 && !ci(self.p[m].chr[0].card).pirate && self.has_effect(E_GOLDKISS_PREV, m as u8);
+                if !held {
+                    self.p[m].chr[i].tapped = false;
+                }
                 i += 1;
             }
         }

@@ -39,6 +39,7 @@ function PuzzleBeginStep($player)
   foreach (["skipWriteGamestate", "conceded", "randomSeeded", "MakeStartTurnBackup", "MakeStartGameBackup"] as $k)
     $GLOBALS[$k] = false;
   foreach (["mainPlayerGamestateStillBuilt", "makeCheckpoint", "makeBlockBackup"] as $k) $GLOBALS[$k] = 0;
+  $GLOBALS["gamestateReverted"] = false;   // gravy（v2）: RevertGamestate（ParseGamestate.php:372-）が動いたか（runner.php RunStep）
   $GLOBALS["afterResolveEffects"] = [];
   $GLOBALS["animations"] = [];
   $GLOBALS["priorEvents"] = $GLOBALS["events"] ?? [];
