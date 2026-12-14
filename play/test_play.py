@@ -477,3 +477,48 @@ def test_choose_from_both_graveyards_is_labeled(tmp_path):
                 return
             g.act(int(rng.choice([x["index"] for x in d["legal"]])))
     pytest.skip("両方の墓地から選ぶ局面が来なかった")
+
+
+def test_auto_hint(tmp_path):
+    """「AI の手を毎回」: 押すと、自分の番になるたびにボタンを押さなくても案内の文に AI の手が出る（記録には書かない）。
+    もう一度押すと止まる。設定はブラウザ（対局の id）ごとで、次の対局にも引き継ぐ。"""
+    from play.talishar import AUTO_HINT_MODE
+    app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key=None)
+    ids = [d["id"] for d in app.decks]
+    gid = "u" * 32
+    assert app.new_game(gid, {"human_deck": ids[0], "ai_deck": ids[1], "first": "human"}) is None
+    g, b = app.games[gid], app.bridge(gid)
+
+    def probs(obs, mask):
+        w = mask.astype(np.float64) * (np.arange(mask.shape[1]) + 1)
+        return w / w.sum()
+    st = b.state()
+    assert all(x["mode"] != AUTO_HINT_MODE for x in st["playerPrompt"]["buttons"])   # チェックポイントが無ければ出さない
+    app.probs = probs
+    caps = [x["caption"] for x in b.state()["playerPrompt"]["buttons"]]
+    assert "AI の手を毎回" in caps and "AI の手" in caps
+    assert b.input(AUTO_HINT_MODE, "", "") == "OK"
+    n_log = len(g.log)
+    rng = np.random.default_rng(0)
+    seen = 0
+    for _ in range(30):
+        if g.over is not None:
+            break
+        st = b.state()
+        caps = [x["caption"] for x in st["playerPrompt"]["buttons"]]
+        assert "AI なら: " in st["playerPrompt"]["helpText"] and "AI の手" not in caps and "毎回を止める" in caps
+        seen += 1
+        v = g.view()
+        assert v["hint"] is not None
+        assert g.act(int(rng.choice([x["index"] for x in v["legal"]]))) is None
+    assert seen >= 5 and g.hints == seen   # 同じ判断点で何度読んでも 1 回
+    assert not any(line.startswith("（AI なら") for line in g.log[n_log:])
+    if g.over is None:
+        st = b.state()   # 2 回読んでも数えない
+        v = app.view(gid, g)
+        assert v["auto_hint"] is True and v["hint"] is not None   # 簡易画面の経路も先に出す
+    assert app.rematch(gid) is None and gid in app.auto_hint   # 次の対局にも引き継ぐ
+    assert b.input(AUTO_HINT_MODE, "", "") == "OK"
+    st = b.state()
+    assert "AI なら: " not in st["playerPrompt"]["helpText"]
+    assert "AI の手を毎回" in [x["caption"] for x in st["playerPrompt"]["buttons"]]

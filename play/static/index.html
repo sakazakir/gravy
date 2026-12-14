@@ -47,6 +47,7 @@
   <button class="primary" id="newbtn">新しい対局</button>
   <button id="undobtn" title="あなたの直前の手の前へ戻す（戻した対局は集計で分けて数える）">1 手戻す</button>
   <button id="hintbtn" title="この局面で AI があなたの席ならどう打つか（使った対局は集計で分けて数える）">AI の手</button>
+  <label id="autohintlbl" title="自分の番のたびに AI の手を自動で出す"><input type="checkbox" id="autohint"> 毎回出す</label>
   <button id="evalbtn" title="この局面の AI の評価（相手の隠れ札を 32 通りに並べ直した平均。AI どうしで打ったときの見込み。使った対局は集計で分けて数える）">局面の評価</button>
   <button id="resbtn">戦績</button>
   <span id="ckpt" class="waiting"></span>
@@ -105,6 +106,7 @@ const PHASE = {M:'メインフェイズ', P:'ピッチ（支払い）', B:'ブ�
 function render() {
   const g = state;
   if (!g) return;
+  $('autohint').checked = !!g.auto_hint;
   $('op').innerHTML = side(g.op, 'op');
   $('me').innerHTML = side(g.me, 'me');
   let c = `<div class="row"><b>ラウンド ${g.round}・${esc(g.turn_player)}のターン</b><span class="lbl">${esc(PHASE[g.phase] || g.phase)}</span>`;
@@ -161,6 +163,11 @@ $('undobtn').onclick = async () => {
   try { const r = await api('/api/undo', {}); if (r.game) state = r.game; render(); if (r.error) flash(r.error); } catch (e) { flash(e.message); }
   busy = false;
 };
+$('autohint').onchange = async () => {
+  if (busy) return; busy = true;
+  try { const r = await api('/api/hint', {auto: $('autohint').checked}); if (r.game) state = r.game; render(); if (r.error) flash(r.error); } catch (e) { flash(e.message); }
+  busy = false;
+};
 $('hintbtn').onclick = async () => {
   if (busy || !state) return; busy = true;
   try { const r = await api('/api/hint', {}); if (r.game) state = r.game; render(); if (r.error) flash(r.error); } catch (e) { flash(e.message); }
@@ -206,11 +213,12 @@ tip.onerror = () => { tip.style.display = 'none'; };
     const d = await api('/api/decks');
     $('ckpt').textContent = 'AI: ' + d.ckpt;
     FE = d.fe;
-    if (!d.hint) $('hintbtn').style.display = 'none';
+    if (!d.hint) { $('hintbtn').style.display = 'none'; $('autohintlbl').style.display = 'none'; }
     if (!d.eval) $('evalbtn').style.display = 'none';
     if (FE && !simple) {
       $('undobtn').style.display = 'none';
       $('hintbtn').style.display = 'none';
+      $('autohintlbl').style.display = 'none';
       $('evalbtn').style.display = 'none';
       const back = document.createElement('button');
       back.textContent = '対局の画面へ'; back.onclick = () => { location.href = FE; };
