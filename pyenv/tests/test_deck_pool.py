@@ -232,7 +232,15 @@ def test_over_max_cards():
     """上限ちょうどは受け取り、1 枚超えると拒否する。実装済みのカードだけで同名の上限を守って上限を超えられるとき
     （v1.1 のカードが入った後）は、他の規則をすべて守ったデッキで確かめる。"""
     R = g.gravy_deck_rules()
-    rows = [r for r in g.gravy_card_table() if r["implemented"] and r["type"] not in ("C", "E", "T")]
+    table = g.gravy_card_table()
+    hero = next(r for r in table if r["id"] == BASE["hero"])
+    gen = R["generic_class"]
+
+    def allowed(r):  # gravy_adapter::class_allowed と同じ（v2 で他のクラス・タレントのカードが表に入った）
+        cls = r["class"] & ~gen
+        return (cls == 0 or cls & hero["class"] != 0) and (r["talent"] & ~hero["talent"]) == 0
+
+    rows = [r for r in table if r["implemented"] and r["type"] not in ("C", "E", "T", "W") and allowed(r)]
     deck, allies = {}, 0
     for r in rows:
         k = R["max_legendary_copies"] if r["legendary"] else R["max_copies"]

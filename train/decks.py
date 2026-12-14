@@ -90,7 +90,7 @@ class CardDB:
 
     def class_allowed(self, hero: str, cid: str) -> bool:
         """v2: カードのクラスがヒーローのクラスのどれか・Generic・クラスなしで、タレントがヒーローのタレントに含まれる（Rust の class_allowed）。"""
-        h, c = self.info.get(hero), self.info.get(cid)
+        h, c = self.info.get(hero) if hero else None, self.info.get(cid)
         if h is None or c is None:
             return True
         cls = int(c.get("class") or 0) & ~int(self.rules.get("generic_class", 0))
@@ -277,7 +277,7 @@ def can_add(d: dict, c: str, db: CardDB) -> bool:
     """c を 1 枚足しても同名の上限・Ally の上限を超えない（枚数の合計は入れ替えなので見ない）。"""
     if not (db.is_main(c) and db.usable(c) and d["deck"].get(c, 0) < db.max_copies(c)):
         return False
-    if not db.class_allowed(d["hero"], c):  # v2: Gravy に Levia のカードを足さない
+    if not db.class_allowed(d.get("hero"), c):  # v2（hero の無い部分的な dict もある）: Gravy に Levia のカードを足さない
         return False
     if db.is_ally(c):
         allies = sum(k for x, k in d["deck"].items() if db.is_ally(x))

@@ -28,8 +28,8 @@ SLOTS = ["Head", "Chest", "Arms", "Legs", "Off-Hand"]
 MAIN_SIZE = 60
 
 
-def _rust_const(path, name):
-    m = re.search(rf"pub const {name}: usize = (\d+);", open(os.path.join(ROOT, path)).read())
+def _rust_const(path, name, ty="usize"):
+    m = re.search(rf"pub const {name}: {ty} = (\d+);", open(os.path.join(ROOT, path)).read())
     if not m:
         raise RuntimeError(f"{path} に定数 {name} が見つからない")
     return int(m.group(1))
@@ -48,6 +48,7 @@ def rules():
             "max_copies": _rust_const(ga, "MAX_COPIES"), "max_legendary_copies": _rust_const(ga, "MAX_LEGENDARY_COPIES"),
             "max_equip": _rust_const(ga, "MAX_EQUIP"), "max_ally_cards": _rust_const("engine/src/game.rs", "MAX_ALLY"),
             "max_weapons": _rust_const(ga, "MAX_WEAPONS"),
+            "generic_class": _rust_const("engine/src/types.rs", "CL_GENERIC", "u8"),
             "banned": banned}
 
 
