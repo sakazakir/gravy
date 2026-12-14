@@ -46,6 +46,7 @@
   <label id="aisellbl" style="display:none">相手 <select id="aisel"><option value="main" id="aimain">最新</option><option value="old" id="aiold">古い</option></select></label>
   <label>AI の選び方 <select id="greedy"><option value="0">確率どおり（学習と同じ）</option><option value="1">最大確率</option></select></label>
   <button class="primary" id="newbtn">新しい対局</button>
+  <button id="specbtn" title="AI どうしの対局を見る（下 = 最新の AI で「あなた」のデッキ、上 = 「相手」で選んだ AI で「AI」のデッキ。先攻の「あなた」は下の AI。戦績には入れない）">観戦（AI どうし）</button>
   <button id="undobtn" title="あなたの直前の手の前へ戻す（戻した対局は集計で分けて数える）">1 手戻す</button>
   <button id="hintbtn" title="この局面で AI があなたの席ならどう打つか（使った対局は集計で分けて数える）">AI の手</button>
   <label id="autohintlbl" title="自分の番のたびに AI の手を自動で出す"><input type="checkbox" id="autohint"> 毎回出す</label>
@@ -82,9 +83,9 @@ async function api(path, body) {
 function side(p, who) {
   const eq = p.equip.map(e => chip(e, (e.status !== 2 || e.tapped) ? 'used' : '') + (e.tapped ? '<small>（タップ）</small>' : '') + (e.counters ? `<small>（防御 ${e.counters > 0 ? '+' : ''}${e.counters}）</small>` : '')).join(' ');
   const al = p.allies.length ? p.allies.map(a => chip(a, a.tapped ? 'used' : '') + `<small> ライフ${a.life}${a.tapped ? '・タップ' : ''}</small>`).join(' ') : '<span class="waiting">なし</span>';
-  const hand = who === 'op' ? `<span class="chip">${p.hand_count} 枚</span>` : chips(p.hand);
+  const hand = who === 'op' && !(p.hand || []).length ? `<span class="chip">${p.hand_count} 枚</span>` : chips(p.hand);
   const ars = p.arsenal.length ? chips(p.arsenal) : (p.arsenal_down ? '<span class="chip">裏向き 1 枚</span>' : '<span class="waiting">なし</span>');
-  return `<div class="row"><span class="life">${p.life}</span>${chip(p.hero, p.hero.tapped ? 'used' : '')}${p.hero.tapped ? '<small>（タップ）</small>' : ''} <b>${who === 'op' ? 'AI' : 'あなた'}</b>
+  return `<div class="row"><span class="life">${p.life}</span>${chip(p.hero, p.hero.tapped ? 'used' : '')}${p.hero.tapped ? '<small>（タップ）</small>' : ''} <b>${state && state.spectate ? (who === 'op' ? '上の AI' : '下の AI') : who === 'op' ? 'AI' : 'あなた'}</b>
       <span class="lbl" style="margin-left:auto">山札 ${p.deck_count} 枚・リソース ${p.resources}</span></div>
     <div class="row"><span class="lbl">手札</span>${hand}</div>
     <div class="row"><span class="lbl">アーセナル</span>${ars}</div>
@@ -118,6 +119,8 @@ function render() {
   if (g.options && g.options.length) c += `<div class="row"><span class="lbl">候補</span>${g.options.map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</div>`;
   if (g.over) {
     c += `<div class="over">${g.over.result === 1 ? 'あなたの勝ち' : g.over.result === -1 ? 'AI の勝ち' : '引き分け'}（${g.over.rounds} ラウンド）</div>`;
+  } else if (g.spectate) {
+    c += `<div class="waiting">観戦中${g.spectate.paused ? '（一時停止。Talishar の画面で再開）' : ''}${g.spectate.p0 != null ? `・下の AI の見込み ${Math.round(g.spectate.p0 * 100)}%` : ''}</div>`;
   } else if (g.my_turn) {
     const hp = {}; (g.hint || []).forEach(h => { hp[h.index] = h.p; });
     if (g.eval) c += `<div class="row"><span class="lbl">AI の評価</span><span class="chip">あなたの見込み ${Math.round(g.eval.p * 100)}%</span><small>（AI どうしで打ったときの見込み。相手の手札などを 32 通りに並べ直した平均。並べ方による幅 ${Math.round(g.eval.lo * 100)}〜${Math.round(g.eval.hi * 100)}%）</small></div>`;
@@ -129,7 +132,7 @@ function render() {
   c += `<div class="msg" id="msg"></div>`;
   $('center').innerHTML = c;
   const log = $('log');
-  log.innerHTML = g.log.map(l => `<div class="${l.startsWith('──') ? 'h' : l.startsWith('AI') ? 'ai' : l.startsWith('あなた') ? 'me' : ''}">${esc(l)}</div>`).join('');
+  log.innerHTML = g.log.map(l => `<div class="${l.startsWith('──') ? 'h' : l.startsWith('AI') || l.startsWith('上の AI') ? 'ai' : l.startsWith('あなた') || l.startsWith('下の AI') ? 'me' : ''}">${esc(l)}</div>`).join('');
   log.scrollTop = log.scrollHeight;
 }
 
@@ -159,6 +162,21 @@ $('newbtn').onclick = async () => {
   } catch (e) { alert(e.message); }
   busy = false;
 };
+$('specbtn').onclick = async () => {
+  if (state && !state.over && !state.spectate && !confirm('今の対局をやめて観戦を始めますか（途中でやめた対局として数えます）')) return;
+  busy = true;
+  try {
+    const r = await api('/api/new', {spectate: true, human_deck: $('hd').value, ai_deck: $('ad').value, first: $('first').value, greedy: $('greedy').value === '1', old: $('aisel').value === 'old'});
+    if (r.error) alert(r.error);
+    else if (FE && !simple) { location.href = FE; return; }
+    state = r.game; render();
+  } catch (e) { alert(e.message); }
+  busy = false;
+};
+setInterval(async () => {   // 観戦中の簡易画面は 1 秒ごとに読み直す
+  if (busy || !state || !state.spectate || state.over || (FE && !simple)) return;
+  try { const s = await api('/api/state'); if (s.game) { state = s.game; render(); } } catch (e) { /* 次の回に読む */ }
+}, 1000);
 $('undobtn').onclick = async () => {
   if (busy || !state) return; busy = true;
   try { const r = await api('/api/undo', {}); if (r.game) state = r.game; render(); if (r.error) flash(r.error); } catch (e) { flash(e.message); }
