@@ -192,6 +192,9 @@ pub fn on_banish6(g: &mut Game, card: u8, player: u8) {
 /// Engulfing Shadows は代わりに持ち主の追放領域へ（PENCards.php:1545-1555、mod "NA"）。
 #[inline]
 pub fn grave_replaced(g: &mut Game, card: u8, player: u8, from: u8) -> bool {
+    if super::levia_k1::grave_replaced(g, card, player, from) {
+        return true; // v2 K1: Mark of the Beast
+    }
     if card == ENGULFING_SHADOWS_YELLOW {
         let pow = modified_power(g, card, player);
         g.banish_card(card, player, from, BM_NONE, player, pow);

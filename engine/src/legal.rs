@@ -82,7 +82,7 @@ impl Game {
                     if self.opts[i].idx == BTN_ATTACK && !cards::button_attack_affordable(self) {
                         continue;
                     }
-                    if self.opts[i].idx == BTN_INSTANT && !cards::v11_k3::button_instant_affordable(self) {
+                    if self.opts[i].idx == BTN_INSTANT && !(cards::v11_k3::button_instant_affordable(self) && cards::levia_k1::button_instant_affordable(self)) {
                         continue;
                     }
                     out.push(Action::new(A_BUTTON, self.opts[i].idx));
@@ -121,7 +121,7 @@ impl Game {
             if o.zone == 8 {
                 out.push(Action::new(A_TARGET, 0));
             } else if o.zone == Z_EFFECT {
-                out.push(Action::new(A_EFFECT, self.eff[o.idx as usize].id));
+                out.push(Action::new(A_EFFECT, self.eff[o.idx as usize].id & 63)); // v2 K1: 区間は 64（Fallen Herald 102 → 38）
             } else if self.phase == PH_CHOOSEMZ && self.is_target_prompt() {
                 out.push(Action::new(A_TARGET, 1 + o.idx));
             } else {
@@ -482,7 +482,7 @@ impl Game {
             A_EFFECT => {
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
-                    if o.zone == Z_EFFECT && self.eff[o.idx as usize].id == arg {
+                    if o.zone == Z_EFFECT && self.eff[o.idx as usize].id & 63 == arg {
                         self.continue_dq(Lr::Mz(Z_EFFECT, o.idx));
                         return;
                     }
@@ -658,7 +658,7 @@ impl Game {
         let grave = me.grave.as_slice().iter().filter(|&&c| !matches!(ci(c).ty, TY_EQUIP | TY_HERO | TY_TOKEN | TY_WEAPON)).count();
         let banish = me.banish.as_slice().iter().filter(|&&c| !matches!(ci(c).ty, TY_EQUIP | TY_HERO | TY_TOKEN | TY_WEAPON)).count();
         let mut n = me.hand.len() + me.deck.len() + grave + me.pitch.len() + banish + (me.arsenal != 0) as usize;
-        n += me.allies().len();
+        n += me.allies().iter().filter(|a| ci(a.card).ty != TY_TOKEN).count(); // v2 K1: トークンの Ally（Blasmophet）は数えない
         n += me.auras.as_slice().iter().filter(|&&c| ci(c).ty != TY_TOKEN).count();
         // チェインの上
         for i in 0..self.n_chain as usize {

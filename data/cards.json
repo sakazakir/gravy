@@ -1377,7 +1377,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "feeding_frenzy_red",
@@ -1400,7 +1400,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "levia_shadowborn_abomination",
@@ -1469,7 +1469,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "shadowrealm_horror_red",
@@ -1607,7 +1607,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "soul_harvest_blue",
@@ -1676,7 +1676,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "cleave_the_heavens_blue",
@@ -1699,7 +1699,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "diabolic_offering_blue",
@@ -2136,7 +2136,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "feasting_shadowbeast_red",
@@ -2159,7 +2159,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "feeding_frenzy_blue",
@@ -2182,7 +2182,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "vigorous_smashup_yellow",
@@ -2228,7 +2228,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "scowling_flesh_bag",
@@ -2274,7 +2274,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "battle_clearing_bellow_blue",
@@ -2320,7 +2320,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "blasmophet_the_soul_harvester",

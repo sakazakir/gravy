@@ -1,0 +1,36 @@
+{
+  "name": "levia_k1_b（K1 の照合用。K1 の 12 枚すべて ＋ 基本のカード。人間のリストではない）",
+  "hero": "levia_shadowborn_abomination",
+  "weapons": [
+    "hexagore_the_death_hydra"
+  ],
+  "equip": [
+    "crown_of_providence",
+    "savage_sash",
+    "gauntlets_of_tyrannical_rex",
+    "scabskin_leathers"
+  ],
+  "inventory": [],
+  "deck": {
+    "cleave_the_heavens_red": 3,
+    "cleave_the_heavens_blue": 3,
+    "feeding_frenzy_red": 3,
+    "feeding_frenzy_blue": 3,
+    "rumbling_hunger_red": 3,
+    "rumbling_hunger_blue": 3,
+    "feasting_shadowbeast_red": 3,
+    "beckoning_hunger_red": 3,
+    "consuming_lash_yellow": 3,
+    "fallen_herald_yellow": 3,
+    "blood_harvest": 3,
+    "mark_of_the_beast_yellow": 3,
+    "dread_screamer_red": 3,
+    "endless_maw_red": 3,
+    "graveling_growl_red": 3,
+    "diabolic_offering_blue": 3,
+    "wrecker_romp_blue": 3,
+    "boneyard_marauder_red": 3,
+    "rockyard_rodeo_blue": 3,
+    "sink_below_red": 3
+  }
+}

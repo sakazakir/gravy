@@ -304,6 +304,7 @@ fn zone_name(z: u8) -> &'static str {
         Z_THEIRALLY => "theirally",
         crate::cards::v11_k1::Z_THEIRARS => "theirarsenal", // v1.1 K1（推測: 自動で選ばれるので記録には出ない見込み）
         Z_MYARS => "myarsenal",
+        crate::cards::levia_k2::Z_MYBANISH => "mybanish", // v2 K2（正規化入力は levia_k2::normalize_choose。ここは表示用）
         _ => "theirchar",
     }
 }
@@ -387,7 +388,11 @@ pub fn normalize(&self, a: Action) -> Value {
             let perm = crate::flow::order_permutation(&cards[..n], arg as usize).unwrap_or([0; 8]);
             json!({"t": "order", "cards": perm[..n].iter().map(|&c| crate::cards::v11_k3::order_key_name(c)).collect::<Vec<_>>()})
         }
-        A_EFFECT => json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(arg))}),
+        A_EFFECT => {
+            // v2 K1: 引数は効果 ID の下 6 ビット。選択肢から元の効果を引く
+            let e = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone == Z_EFFECT).map(|o| g.eff[o.idx as usize].id).find(|&e| e & 63 == arg).unwrap_or(arg);
+            json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(e))})
+        }
         A_OPT => crate::cards::v11_k2::normalize_opt(g, arg), // v1.1 K2
         A_BUTTON => {
             let label = if arg == BTN_ATTACK {

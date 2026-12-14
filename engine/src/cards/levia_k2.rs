@@ -458,7 +458,7 @@ pub fn legal_modes(g: &Game, out: &mut ActionList) -> bool {
 // ======================= 追放の小道具 =======================
 /// デッキの一番上を追放する（Deck::BanishTop、Classes/Deck.php:88-101。mod "-"、from "DECK"）。追放したカード（無ければ 0）。
 /// 効果の元（$EffectContext）が A・AA・能力なら、追放されたカードの BackAlleyTrigger が呼ばれる（CardSetters.php:119-123）。
-/// このファイルの呼び出しはどれも元が A か AA（Beast Within・Pull from Beyond）なので、Back Alley Breakline なら誘発を積む。
+/// 呼び出しはどれも元が A か AA（Beast Within・Pull from Beyond、K1 の攻撃時の誘発）なので、Back Alley Breakline なら誘発を積む。
 pub fn banish_top(g: &mut Game, p: u8) -> u8 {
     let pl = p as usize;
     if g.p[pl].deck.is_empty() {
@@ -466,11 +466,12 @@ pub fn banish_top(g: &mut Game, p: u8) -> u8 {
     }
     let c = g.p[pl].deck.remove(0);
     g.kn_deck_removed(p, 0, c, false);
-    let pow = levia::modified_power(g, c, p);
-    g.banish_card(c, p, F_DECK, BM_NONE, p, pow);
+    // BackAlleyTrigger は BanishCard の中で 6 以上のパワーの処理（Hooves の誘発、CardSetters.php:140-149）より先（:119-123）
     if v11_k2::is_back_alley(c) {
         g.add_layer(Layer { kind: LK_TRIGGER, player: p, card: c, ..Default::default() });
     }
+    let pow = levia::modified_power(g, c, p);
+    g.banish_card(c, p, F_DECK, BM_NONE, p, pow);
     c
 }
 
@@ -556,8 +557,8 @@ fn is_blasmo(c: u8) -> bool {
 }
 
 /// PlayAlly（AllyAbilities.php:3-75）: トークンの Ally を出し、EntersArenaAbility（Hunger は自分の uid つきの効果。
-/// IARCards.php:1499-1501 → 1486-1489）、最後に CheckUnique。
-fn play_ally(g: &mut Game, p: u8, card: u8) {
+/// IARCards.php:1499-1501 → 1486-1489）、最後に CheckUnique。K1 の Rumbling Hunger・Beckoning Hunger もこれで作る。
+pub fn play_ally(g: &mut Game, p: u8, card: u8) {
     let pl = p as usize;
     let uid = g.new_uid();
     let n0 = g.p[pl].n_allies;

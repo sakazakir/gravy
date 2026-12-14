@@ -90,7 +90,6 @@ fn rig_from(g: &Game, log: &Value, next: &Value) -> gravy_engine::game::Rig {
         let pl = &g.p[k];
         let grave_now: Vec<u8> = pl.grave.as_slice().iter().map(|&c| c & 0x7f).collect();
         let grave_next: Vec<u8> = ids_of(&next[*p]["grave"]).iter().filter_map(|s| card_by_id(s)).collect();
-        let ban_now = pl.banish.len();
         let ban_next: Vec<(u8, bool)> = ids_of(&next[*p]["banish"])
             .iter()
             .filter_map(|s| {
@@ -101,34 +100,46 @@ fn rig_from(g: &Game, log: &Value, next: &Value) -> gravy_engine::game::Rig {
                 card_by_id(n).map(|c| (c, down))
             })
             .collect();
-        // v2 K2: 追放からプレイした手では追放領域が先に 1 枚減る。今の並びのうち次にも残っている分（前から突き合わせる）の後ろが新しい分
+        // v2 K1・K2: 追放からプレイしたカードは同じ手で追放領域から抜ける（NetworkingLibraries.php:3139-3141）。今の並びのうち次にも
+        // 残っている分（前から突き合わせ、次に無いカードは抜けたとみなす）の後ろが新しい分
         let mut kept = 0;
         for &c in pl.banish.as_slice() {
             if kept < ban_next.len() && ban_next[kept].0 == c & 0x7f {
                 kept += 1;
             }
         }
-        let _ = ban_now;
         let new_ban: Vec<(u8, bool)> = ban_next[kept..].to_vec();
         // 捨てるカードの候補
-        let push_hand = |c: u8, r: &mut gravy_engine::game::Rig| {
+        // K1: 次の行で手札の枚数が減っていないカードは候補にしない（同じ手でプレイ中の同名のカードが墓地へ置かれ、手札の別のカードが
+        // 捨てられて追放へ行った g21132 #162: Bloodrush Bellow の解決と Engulfing Shadows）。引き直しで枚数が戻る筋（捨てた後に同名の
+        // カードを引いた /tmp/k2/s_h2/g73011 #230）では候補が残らないので、そのときは絞らずにもう一度集める（統合で足した）
+        let hand_next: Vec<u8> = ids_of(&next[*p]["hand"]).iter().filter_map(|s| card_by_id(s)).collect();
+        let left_hand = |c: u8| hand_next.iter().filter(|&&x| x == c).count() < pl.hand.count(c);
+        let any_left = pl.hand.as_slice().iter().any(|&c| left_hand(c));
+        let push_hand = |c: u8, filt: bool, r: &mut gravy_engine::game::Rig| {
             // v2 K2: 「1 枚引いてから無作為に捨てる」（Deadwood Rumbler）は引いたカード（今のデッキの一番上）も候補
             let drawn = !pl.deck.is_empty() && pl.deck.c[0] == c;
-            if (pl.hand.find(c).is_some() || drawn) && (r.n_hand as usize) < r.hand.len() {
+            if ((pl.hand.find(c).is_some() && (!filt || !any_left || left_hand(c))) || drawn) && (r.n_hand as usize) < r.hand.len() {
                 r.hand[r.n_hand as usize] = c;
                 r.n_hand += 1;
             }
         };
-        if grave_next.len() > grave_now.len() && grave_next[..grave_now.len()] == grave_now[..] {
-            for &c in &grave_next[grave_now.len()..] {
-                push_hand(c, &mut r);
+        let n_hand0 = r.n_hand;
+        for filt in [true, false] {
+            if !filt && r.n_hand != n_hand0 {
+                break;
             }
-        }
-        for (j, &(c, down)) in new_ban.iter().enumerate() {
-            // 裏向きでも威圧（":int"。Intimidate は手札から無作為に追放する: GameLogic.php:3269-3282）は候補にする（v2 K3）
-            let int = ids_of(&next[*p]["banish"]).get(ban_now + j).map_or(false, |s| s.ends_with(":int"));
-            if !down || int {
-                push_hand(c, &mut r);
+            if grave_next.len() > grave_now.len() && grave_next[..grave_now.len()] == grave_now[..] {
+                for &c in &grave_next[grave_now.len()..] {
+                    push_hand(c, filt, &mut r);
+                }
+            }
+            for (j, &(c, down)) in new_ban.iter().enumerate() {
+                // 裏向きでも威圧（":int"。Intimidate は手札から無作為に追放する: GameLogic.php:3269-3282）は候補にする（v2 K3）
+                let int = ids_of(&next[*p]["banish"]).get(kept + j).map_or(false, |s| s.ends_with(":int"));
+                if !down || int {
+                    push_hand(c, filt, &mut r);
+                }
             }
         }
         // 墓地から追放した添字: 今の墓地と次の墓地を前から突き合わせ、次に無い位置を「取り除かれた」とする（同じカードが 2 枚あっても
