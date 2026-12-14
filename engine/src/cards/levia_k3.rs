@@ -66,7 +66,7 @@ pub const Z_K3: u8 = 15;
 
 // ---- リンクごとの状態（Game.cc_k3 のビット）----
 /// 今の攻撃に付いた Exorcism の数（下位 2 ビット。層に当たる効果 = combatChain[10] のバフ: NetworkingLibraries.php:4971-4981）
-const CC_EXOR_MASK: u8 = 0b11;
+pub const CC_EXOR_MASK: u8 = 0b11;
 
 #[inline]
 pub fn is_mine(c: u8) -> bool {
@@ -800,3 +800,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         _ => Ret::Static(last),
     }
 }
+
+/// 観測（obs.rs の v2k3 の区間）に出す効果。この並びが区間の並び。
+pub const OBS_EFF_IDS: [u8; 3] = [E_BCB, E_EXOR, E_FLEX];
+pub const OBS_EFF_NAMES: [&str; 3] = ["eff.battle_clearing_bellow", "eff.exorcism", "eff.quickdodge_flexors"];

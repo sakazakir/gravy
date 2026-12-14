@@ -118,8 +118,12 @@ const V2_EFF_NAMES: [&str; 7] = ["eff.endless_maw", "eff.dread_screamer_r", "eff
 /// 全体に Blood Debt の誘発の層（1）
 const V2_DIM: usize = 2 * (8 + V2_EFF_IDS.len()) + 1;
 
+/// v2 K3 の区間（cards/levia_k3.rs。末尾に足した）: 席ごとに効果 3 つ・Flexors の破壊予定・Base of the Mountain の追放の数・Vigor の数、
+/// 全体に Exorcism の数（このリンク）
+const V2K3_DIM: usize = 2 * (crate::cards::levia_k3::OBS_EFF_IDS.len() + 3) + 1;
+
 /// 方策の観測の長さ。
-pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM + V2_DIM;
+pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM + V2_DIM + V2K3_DIM;
 /// critic 用の追加の長さ。
 pub const COBS_DIM: usize = NC * 3 + 2 * TOP_K * (NC + 1);
 
@@ -465,7 +469,11 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
         s.add(b, c);
     }
     let b = s.cards("op.", "cards.banish", 1);
-    for &c in op.banish.as_slice() {
+    for (i, &c) in op.banish.as_slice().iter().enumerate() {
+        // 威圧で裏向きに追放された相手の手札は見えない（枚数は v2 の banish_down に出る）
+        if i < 128 && op.ban_int >> i & 1 != 0 {
+            continue;
+        }
         s.add(b, c);
     }
     let b = s.cards("op.", "cards.arsenal_up", 1);
@@ -561,6 +569,17 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     }
     let bd = layers.iter().filter(|l| l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT).count();
     s.s("v2.", "blood_debt_trigger", bd as i32, 1);
+    for (who, pre) in [(v, "v2k3.me."), (o, "v2k3.op.")] {
+        let pl = &g.p[who as usize];
+        for (k, &id) in crate::cards::levia_k3::OBS_EFF_IDS.iter().enumerate() {
+            let n = g.eff[..g.n_eff as usize].iter().filter(|e| e.player == who && e.id == id).count();
+            s.s(pre, crate::cards::levia_k3::OBS_EFF_NAMES[k], n as i32, 3);
+        }
+        s.s(pre, "flexors_destroy", (pl.k3_flags & crate::cards::levia_k3::PF_FLEX_DESTROY != 0) as i32, 1);
+        s.s(pre, "mountain_banished", pl.k3_mountain as i32, 3);
+        s.s(pre, "vigor", pl.auras.count(crate::cards_gen::VIGOR) as i32, 3);
+    }
+    s.s("v2k3.", "exorcism_link", (g.cc_k3 & crate::cards::levia_k3::CC_EXOR_MASK) as i32, 3);
 }
 
 /// 観測の表に入らない値が局面にあれば、その説明を返す（フェイズ・効果 ID・Ally の数。one-hot は範囲外を黙って落とすので、
@@ -570,7 +589,7 @@ pub fn uncovered(g: &Game) -> Option<String> {
         return Some(format!("phase {} / turn2 {} が N_PHASES {} の外", g.phase, g.turn2, N_PHASES));
     }
     for e in &g.eff[..g.n_eff as usize] {
-        if EFF_SLOT[e.id as usize] == 0xFF && !V2_EFF_IDS.contains(&e.id) {
+        if EFF_SLOT[e.id as usize] == 0xFF && !V2_EFF_IDS.contains(&e.id) && !crate::cards::levia_k3::OBS_EFF_IDS.contains(&e.id) {
             return Some(format!("効果 ID {} が EFF_IDS に無い", e.id));
         }
     }
