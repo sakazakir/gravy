@@ -207,7 +207,8 @@ class Bridge:
                 for p in places:
                     at.setdefault(p, []).append(i)
             elif t == "choose":
-                cn = BACK if hidden_top(i) else (c or BACK)
+                hid = hidden_top(i) or (a.get("zone") == "theirarsenal" and not (obs is not None and _obs_val(obs, "op.arsenal_up")))
+                cn = BACK if hid else (c or BACK)   # 裏向きの山札の一番上・相手の裏向きのアーセナルは伏せる
                 popup_cards.append((cn, [i], a.get("zone", "")))
             else:
                 popup_buttons.append((action_label(a, d["phase"], i), i))
@@ -404,11 +405,10 @@ class Bridge:
             # 2 つ以上のゾーンから選ぶとき（Scooba の「墓地の黄色」など）: 自分のゾーンを先（左）に並べ、題にどこから何枚かを書き、
             # 札ごとに「自分の墓地: 名前」のボタンも出す（Talishar の画面の札には持ち主の印が出ないため）
             cards = sorted(cards, key=lambda x: (x[2].startswith("their"), zones.index(x[2])))
-            parts, k = [], 0
+            parts = []
             for z in sorted(zones, key=lambda z: (z.startswith("their"), zones.index(z))):
                 n = sum(1 for c in cards if c[2] == z)
                 parts.append(f"{ZONE_JA.get(z, z)} {n} 枚")
-                k += n
             title += "　左から: " + "・".join(parts)
         pc = []
         extra = []

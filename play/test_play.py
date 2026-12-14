@@ -7,7 +7,7 @@ import urllib.request
 import numpy as np
 import pytest
 
-from play.game import AI, HUMAN, Game, action_label, ai_action_text
+from play.game import AI, HUMAN, Game, action_label, ai_action_text, card_name
 from play.server import App, make_handler
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -463,18 +463,17 @@ def test_choose_from_both_graveyards_is_labeled(tmp_path):
                 assert opp == sorted(opp)   # 自分の墓地が先
                 zb = [x["caption"].split(":")[0] for x in btns if ":" in x["caption"]]
                 assert zb.count("自分の墓地") == opp.count(False) and zb.count("相手の墓地") == opp.count(True)
-                pick = next(x for x in btns if x["caption"].startswith("相手の墓地"))
-                want = next(x["index"] for x in ch if x["action"]["zone"] == "theirgrave"
-                            and pick["caption"].endswith(card_name_of(x["action"]["card"])))
-                n_before = len(json.loads(g.env.describe(0))["snapshot"]["p2"]["grave"])
-                assert b.input(pick["mode"], "", pick["buttonInput"]) == "OK"
+                named = [x for x in btns if ":" in x["caption"]]
+                assert len(named) == len(cards)
+                for c, x in zip(cards, named):   # i 番目のボタンと i 番目の札は同じ手で、見出しは札の名前とゾーン
+                    assert b.tokens[c["actionDataOverride"]] == b.tokens[x["buttonInput"]]
+                    assert x["caption"].endswith(card_name(c["cardNumber"]))
+                    assert x["caption"].startswith("相手の墓地" if c.get("isOpponent") else "自分の墓地")
+                k = next(j for j, c in enumerate(cards) if c.get("isOpponent"))
+                act = b.tokens[cards[k]["actionDataOverride"]][0]
+                assert next(x["action"] for x in ch if x["index"] == act)["zone"] == "theirgrave"
+                assert b.input(named[k]["mode"], "", named[k]["buttonInput"]) == "OK"
                 assert any(line.endswith("（相手の墓地）") for line in g.log[-30:]), g.log[-5:]
-                assert want is not None and n_before >= 1
                 return
             g.act(int(rng.choice([x["index"] for x in d["legal"]])))
     pytest.skip("両方の墓地から選ぶ局面が来なかった")
-
-
-def card_name_of(cid):
-    from play.game import card_name
-    return card_name(cid)
