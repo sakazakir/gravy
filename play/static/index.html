@@ -61,7 +61,8 @@
 <img id="tip" alt="">
 <script>
 const $ = (id) => document.getElementById(id);
-let state = null, busy = false;
+let state = null, busy = false, FE = null;
+const simple = new URLSearchParams(location.search).has('simple');
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const colorOf = (id) => /_red$/.test(id) ? 'red' : /_yellow$/.test(id) ? 'yellow' : /_blue$/.test(id) ? 'blue' : '';
 function chip(c, extra='') { return `<span class="chip ${colorOf(c.id)} ${extra}" data-card="${esc(c.id)}">${esc(c.name)}</span>`; }
@@ -144,6 +145,7 @@ $('newbtn').onclick = async () => {
   try {
     const r = await api('/api/new', {human_deck: $('hd').value, ai_deck: $('ad').value, first: $('first').value, greedy: $('greedy').value === '1'});
     if (r.error) alert(r.error);
+    else if (FE && !simple) { location.href = FE; return; }
     state = r.game; render();
   } catch (e) { alert(e.message); }
   busy = false;
@@ -187,12 +189,28 @@ tip.onerror = () => { tip.style.display = 'none'; };
   try {
     const d = await api('/api/decks');
     $('ckpt').textContent = 'AI: ' + d.ckpt;
+    FE = d.fe;
+    if (FE && !simple) {
+      $('undobtn').style.display = 'none';
+      const back = document.createElement('button');
+      back.textContent = '対局の画面へ'; back.onclick = () => { location.href = FE; };
+      $('newbtn').after(back);
+      const link = document.createElement('a');
+      link.href = '/?simple=1'; link.textContent = '簡易画面'; link.style.color = 'var(--dim)';
+      $('resbtn').after(link);
+    }
     const opts = d.decks.map(x => `<option value="${esc(x.id)}" title="${esc(x.desc)}">${esc(x.group === 'mirror_1207' ? '人間 ' : x.group === 'decks' ? '推奨 ' : '')}${esc(x.name)}</option>`).join('');
     $('hd').innerHTML = opts; $('ad').innerHTML = opts;
     const rec = d.decks.find(x => /67/.test(x.name) && x.group !== 'mirror_1207');
     if (rec) { $('ad').value = rec.id; $('hd').value = rec.id; }
     const s = await api('/api/state');
-    state = s.game; render();
+    state = s.game;
+    if (FE && !simple) {
+      $('center').innerHTML = '<span class="waiting">上でデッキと先攻を選んで「新しい対局」を押すと、Talishar の画面で対局が始まります。' +
+        (state && !state.over ? '進行中の対局は「対局の画面へ」で戻れます。' : '') + '</span>';
+      return;
+    }
+    render();
   } catch (e) { $('center').textContent = e.message; }
 })();
 </script>

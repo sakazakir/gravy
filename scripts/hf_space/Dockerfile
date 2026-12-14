@@ -2,7 +2,8 @@
 # Space は公開で、公開の Space のイメージは誰でも pull できるため、イメージには公開のもの（Rust・torch）だけを入れる。
 # 非公開のコード（sakazakir/gravy の git archive。deploy.py が非公開のモデルのリポジトリに上げる）と AI の重みは、
 # 起動のたびに実行時の secret HF_TOKEN で取り、エンジン（pyenv の gravy_py）をその場でビルドする（起動に数分かかる）。
-# __ で囲んだ値は scripts/hf_space/deploy.py が書き込む。
+# FE_FILE があれば Talishar の画面（sakazakir/iar-simu の play/talishar_fe、GPL-3.0。ビルド・LICENSE・パッチ・上流のコミット）も
+# 同じように取り、対局の画面にする。__ で囲んだ値は scripts/hf_space/deploy.py が書き込む。
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates build-essential && rm -rf /var/lib/apt/lists/*
 RUN useradd -m -u 1000 user
@@ -11,8 +12,8 @@ ENV HOME=/home/user PATH=/home/user/.cargo/bin:/home/user/.local/bin:$PATH PYTHO
 WORKDIR /home/user
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 RUN pip install --no-cache-dir --user 'numpy>=2.0' torch --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
-ENV COMMIT=__COMMIT__ SRC_FILE=__SRC_FILE__ CKPT_REPO=__CKPT_REPO__ CKPT_FILE=__CKPT_FILE__ CKPT_LABEL="__CKPT_LABEL__"
+ENV COMMIT=__COMMIT__ SRC_FILE=__SRC_FILE__ FE_FILE=__FE_FILE__ CKPT_REPO=__CKPT_REPO__ CKPT_FILE=__CKPT_FILE__ CKPT_LABEL="__CKPT_LABEL__"
 EXPOSE 7860
 # 起動: コードを取り、エンジンを作り、重みを取ってから、トークンを外して対戦サーバーを動かす。
 # PLAY_KEY（遊ぶ人の鍵）も実行時の secret
-CMD ["sh", "-c", "set -e; cd /home/user; rm -rf app; mkdir -p app; curl -fsSL -H \"Authorization: Bearer $HF_TOKEN\" \"https://huggingface.co/$CKPT_REPO/resolve/main/$SRC_FILE\" | tar -xz -C app; cd app; CARGO_BUILD_JOBS=2 python3 pyenv/build.py; rm -rf pyenv/target; mkdir -p ckpt; curl -fsSL -H \"Authorization: Bearer $HF_TOKEN\" \"https://huggingface.co/$CKPT_REPO/resolve/main/$CKPT_FILE\" -o ckpt/ai.pt; exec env -u HF_TOKEN python3 -m play --host 0.0.0.0 --port 7860 --ckpt ckpt/ai.pt --ckpt-label \"$CKPT_LABEL\" --results /home/user/results/results.jsonl"]
+CMD ["sh", "-c", "set -e; cd /home/user; rm -rf app; mkdir -p app; curl -fsSL -H \"Authorization: Bearer $HF_TOKEN\" \"https://huggingface.co/$CKPT_REPO/resolve/main/$SRC_FILE\" | tar -xz -C app; cd app; CARGO_BUILD_JOBS=2 python3 pyenv/build.py; rm -rf pyenv/target; mkdir -p ckpt; curl -fsSL -H \"Authorization: Bearer $HF_TOKEN\" \"https://huggingface.co/$CKPT_REPO/resolve/main/$CKPT_FILE\" -o ckpt/ai.pt; FE=''; if [ \"$FE_FILE\" != - ]; then mkdir -p fe; curl -fsSL -H \"Authorization: Bearer $HF_TOKEN\" \"https://huggingface.co/$CKPT_REPO/resolve/main/$FE_FILE\" | tar -xz -C fe; FE='--fe-dist fe/dist'; fi; exec env -u HF_TOKEN python3 -m play $FE --host 0.0.0.0 --port 7860 --ckpt ckpt/ai.pt --ckpt-label \"$CKPT_LABEL\" --results /home/user/results/results.jsonl"]

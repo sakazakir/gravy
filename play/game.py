@@ -140,6 +140,8 @@ class Game:
         self.over = None          # 終局後: {"result": +1 人の勝ち / -1 AI の勝ち / 0, "rounds": ...}
         self.final = None         # 終局の直前の局面（VecEnv は終局で次の局を始めるため）
         self._last_turn = None
+        self.last_played = None   # (カード, 席, ラウンド, ターンの持ち主)
+        self.gen = 0              # 1 手戻すたびに増える（画面の古い入力を断るため）
         self._run_ai()
 
     # ---- 内部 ----
@@ -158,6 +160,8 @@ class Game:
         self._turn_header(d)
         text = action_label(act, d["phase"], a) if who == HUMAN else ai_action_text(act, d["phase"], a)
         self.log.append(("あなた: " if who == HUMAN else "AI: ") + text)
+        if act.get("t") in ("play", "ability", "item", "ally"):   # Talishar の画面の「最後にプレイしたカード」（公開の手だけ）
+            self.last_played = (act.get("card", ""), who, d["turn"], d["main"])
         self.env.step(np.array([a], np.int64))
         if self.env.done[0]:
             r = int(self.env.result[0])
@@ -214,8 +218,27 @@ class Game:
             self._last_turn = lt
             self.over, self.final = None, None
             self.undos += 1
+            self.gen += 1
             self.log.append("（1 手戻した）")
             return None
+
+    def concede(self) -> str | None:
+        """投了（AI の勝ち）。"""
+        with self.lock:
+            if self.over is not None:
+                return "対局は終わっている"
+            self.final = self._desc()
+            self.over = {"result": -1, "rounds": self.final["turn"] + 1, "decisions": self.final["decisions"], "conceded": True}
+            self.log.append("── 投了: AI の勝ち")
+            return None
+
+    def raw(self) -> tuple[dict, bool, np.ndarray | None]:
+        """(局面の describe, 人の番か, 人の番なら人の席から見た観測)。Talishar の画面（play/talishar.py）用。
+        相手の隠れ情報を含むので、そのまま人に見せない（talishar.py が公開の分だけを取り出す）。"""
+        with self.lock:
+            d = self.final if self.over is not None else self._desc()
+            mine = self.over is None and int(self.env.seat[0]) == HUMAN
+            return d, mine, (self.env.obs[0].copy() if mine else None)
 
     def view(self) -> dict:
         """人（席 0）に見せる局面。相手の隠れ情報は入れない。"""

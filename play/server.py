@@ -26,11 +26,20 @@ from .game import ROOT, Game, load_policy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME_TTL = 12 * 3600
+SSE_HEARTBEAT = 15.0
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
+        ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+        ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain", ".mp3": "audio/mpeg", ".wav": "audio/wav"}
+FE_URL = "/game/play/1?playerID=1&authKey=local"
 
 
 class App:
-    def __init__(self, ckpt: str | None, deck_dirs: list[str], results: str, key: str | None, ckpt_label: str = ""):
+    def __init__(self, ckpt: str | None, deck_dirs: list[str], results: str, key: str | None, ckpt_label: str = "",
+                 fe_dist: str | None = None):
         self.key = key
+        self.fe_dist = fe_dist if fe_dist and os.path.isfile(os.path.join(fe_dist, "index.html")) else None
+        self.bridges: dict = {}      # 対局の id -> Talishar の画面の橋渡し（play/talishar.py）
+        self.last_new: dict = {}     # 対局の id -> 最後に始めた設定（再戦用）
         self.results = results
         self.ckpt_label = ckpt_label or (os.path.basename(ckpt) if ckpt else "無作為")
         self.decks = []      # [{"id","name","path","group"}]
@@ -84,10 +93,30 @@ class App:
             if old is not None and old.over is None and len(old.log) > 5:
                 self._record(old, abandoned=True)
             self.games[gid] = g
+            self.last_new[gid] = dict(body)
             now = time.time()
             for k in [k for k, v in self.games.items() if now - v.meta["started"] > GAME_TTL]:
                 del self.games[k]
+                self.bridges.pop(k, None)
+                self.last_new.pop(k, None)
+        b = self.bridges.get(gid)
+        if b is not None:
+            b.multi = None
+            b.bump()
         return None
+
+    def rematch(self, gid: str) -> str | None:
+        """同じデッキ・同じ先攻の決め方でもう 1 局（Talishar の画面の再戦）。"""
+        body = self.last_new.get(gid)
+        return "対局がない" if body is None else self.new_game(gid, body)
+
+    def bridge(self, gid: str):
+        from .talishar import Bridge
+        with self.lock:
+            b = self.bridges.get(gid)
+            if b is None:
+                b = self.bridges[gid] = Bridge(self, gid)
+            return b
 
     def _record(self, g: Game, abandoned: bool = False):
         with self.rec_lock:
@@ -193,16 +222,36 @@ def make_handler(app: App):
             q = parse_qs(u.query)
             if u.path == "/healthz":
                 return self._send(200, {"ok": True})
+            if not u.path.startswith(("/api/", "/tal/", "/game/")) and u.path not in ("/", "/index.html") and self._fe_file(u.path):
+                return None   # Talishar の画面のファイル（ビルド済みの公開のファイル。鍵は API で確かめる）
             ok, sc = self._auth(q)
             if not ok:
                 return self._send(403, "鍵が違う（URL の ?k= を確かめる）".encode(), "text/plain; charset=utf-8")
             gid, sc2 = self._gid()
+            if u.path.startswith("/game/") and app.fe_dist:
+                with open(os.path.join(app.fe_dist, "index.html"), "rb") as f:
+                    return self._send(200, f.read(), "text/html; charset=utf-8", sc + sc2)
+            if u.path == "/tal/GetUpdateSSE.php":
+                return self._sse(gid)
+            if u.path == "/tal/ProcessInput.php":
+                qq = {k: v[0] for k, v in q.items()}
+                try:
+                    mode = int(qq.get("mode") or 0)
+                except ValueError:
+                    mode = 0
+                r = app.bridge(gid).input(mode, qq.get("cardID", ""), qq.get("buttonInput", ""))
+                return self._send(200, r.encode(), "text/plain; charset=utf-8")
+            if u.path == "/tal/GetPopupAPI.php":
+                kind = (q.get("popupType") or [""])[0]
+                return self._send(200, {"Settings": []} if kind == "mySettings" else ({"Cards": []} if kind else {}))
+            if u.path.startswith("/tal/"):
+                return self._send(200, {})
             if u.path in ("/", "/index.html"):
                 with open(os.path.join(HERE, "static", "index.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8", sc + sc2)
             if u.path == "/api/decks":
                 return self._send(200, {"decks": [{k: d[k] for k in ("id", "name", "desc", "group")} for d in app.decks],
-                                        "ckpt": app.ckpt_label}, set_cookie=sc + sc2)
+                                        "ckpt": app.ckpt_label, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
             if u.path == "/api/state":
                 g = app.games.get(gid)
                 return self._send(200, {"game": g.view() if g else None}, set_cookie=sc + sc2)
@@ -216,6 +265,9 @@ def make_handler(app: App):
             if not ok:
                 return self._send(403, {"error": "鍵が違う"})
             gid, sc2 = self._gid()
+            if u.path.startswith("/tal/"):   # Talishar の API の真似（ログインなし。設定・チャットなどは受け流す）
+                self._body()
+                return self._send(200, {"isUserLoggedIn": False} if u.path.endswith("TryLoginAPI.php") else {})
             b = self._body()
             err = None
             if u.path == "/api/new":
@@ -230,12 +282,57 @@ def make_handler(app: App):
                     except (TypeError, ValueError):
                         err = "手の番号が読めない"
                     app.after_move(g)
+                    app.bridge(gid).bump()
                 elif u.path == "/api/undo":
                     err = g.undo()
+                    app.bridge(gid).bump()
                 else:
                     return self._send(404, {"error": "not found"})
             g = app.games.get(gid)
             return self._send(400 if err else 200, {"error": err, "game": g.view() if g else None}, set_cookie=sc + sc2)
+
+        def _fe_file(self, path: str) -> bool:
+            """Talishar-FE のビルドのファイルを返す（ディレクトリの外は断る）。"""
+            if not app.fe_dist:
+                return False
+            root = os.path.realpath(app.fe_dist)
+            try:
+                f = os.path.realpath(os.path.join(root, path.lstrip("/")))
+                if os.path.commonpath([f, root]) != root or not os.path.isfile(f):
+                    return False
+            except ValueError:
+                return False
+            with open(f, "rb") as fh:
+                body = fh.read()
+            self.send_response(200)
+            self.send_header("Content-Type", MIME.get(os.path.splitext(f)[1].lower(), "application/octet-stream"))
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=604800, immutable" if "/assets/" in path else "no-cache")
+            self.end_headers()
+            self.wfile.write(body)
+            return True
+
+        def _sse(self, gid: str):
+            """GetUpdateSSE.php: 状態の JSON を流し、局面が変わるたびに流し直す。"""
+            b = app.bridge(gid)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            first = True
+            try:
+                while True:
+                    ver = b.ver
+                    st = b.state(initial=first)
+                    self.wfile.write(b"data: " + json.dumps(st, ensure_ascii=False).encode() + b"\n\n")
+                    self.wfile.flush()
+                    first = False
+                    while b.wait(ver, SSE_HEARTBEAT) == ver:
+                        self.wfile.write(b"event: hb\ndata: {}\n\n")
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                return
 
     return H
 
@@ -247,10 +344,12 @@ def main(argv=None):
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 7860)))
     ap.add_argument("--decks-extra", action="append", default=[], help="足すデッキのディレクトリ（推奨リストなど）")
+    ap.add_argument("--fe-dist", default=os.environ.get("GRAVY_FE_DIST"),
+                    help="Talishar-FE のビルド（sakazakir/iar-simu の play/talishar_fe/dist）。あれば対局の画面は Talishar の画面")
     ap.add_argument("--results", default=os.environ.get("GRAVY_RESULTS", "/tmp/gravy_play/results.jsonl"))
     a = ap.parse_args(argv)
     dirs = [os.path.join(HERE, "decks")] + a.decks_extra + [os.path.join(ROOT, "data", "decks", "mirror_1207")]
-    app = App(a.ckpt, dirs, a.results, os.environ.get("PLAY_KEY") or None, a.ckpt_label)
+    app = App(a.ckpt, dirs, a.results, os.environ.get("PLAY_KEY") or None, a.ckpt_label, a.fe_dist)
     print(f"デッキ {len(app.decks)} 個、AI {app.ckpt_label}、http://{a.host}:{a.port}/", flush=True)
     ThreadingHTTPServer((a.host, a.port), make_handler(app)).serve_forever()
 

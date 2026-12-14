@@ -23,19 +23,19 @@ import subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def space_files(commit: str, src_file: str, ckpt_repo: str, ckpt_file: str, label: str, title: str) -> dict[str, str]:
+def space_files(commit: str, src_file: str, ckpt_repo: str, ckpt_file: str, label: str, title: str, fe_file: str = "-") -> dict[str, str]:
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError(f"コミットは 40 桁の sha: {commit!r}")
     if not re.fullmatch(r"[A-Za-z0-9 ._()+/-]{0,60}", label):
         raise ValueError(f"ラベルに使えない文字: {label!r}")
-    for v in (src_file, ckpt_repo, ckpt_file):
+    for v in (src_file, ckpt_repo, ckpt_file, fe_file):
         if not re.fullmatch(r"[A-Za-z0-9._/-]+", v):
             raise ValueError(f"使えない文字: {v!r}")
     with open(os.path.join(HERE, "Dockerfile")) as f:
         docker = f.read()
-    for k, v in {"__COMMIT__": commit, "__SRC_FILE__": src_file, "__CKPT_REPO__": ckpt_repo, "__CKPT_FILE__": ckpt_file, "__CKPT_LABEL__": label}.items():
+    for k, v in {"__COMMIT__": commit, "__SRC_FILE__": src_file, "__FE_FILE__": fe_file, "__CKPT_REPO__": ckpt_repo, "__CKPT_FILE__": ckpt_file, "__CKPT_LABEL__": label}.items():
         docker = docker.replace(k, v)
-    assert "__COMMIT__" not in docker and "__CKPT" not in docker and "__SRC" not in docker
+    assert "__COMMIT__" not in docker and "__CKPT" not in docker and "__SRC" not in docker and "__FE" not in docker
     readme = (f"---\ntitle: {json.dumps(title)}\nemoji: 🏴‍☠️\ncolorFrom: yellow\ncolorTo: gray\nsdk: docker\napp_port: 7860\nstartup_duration_timeout: 1h\n"
               f"pinned: false\n---\n\n{title} の AI と対戦するサーバー。\n")
     return {"Dockerfile": docker, "README.md": readme}
@@ -49,6 +49,7 @@ def main(argv=None):
     ap.add_argument("--ckpt", required=True, help="AI の重み（train.run の .pt）")
     ap.add_argument("--label", default="", help="画面に出す AI の名前（既定: ファイル名）")
     ap.add_argument("--title", default="Gravy Mirror")
+    ap.add_argument("--fe", default=None, help="Talishar の画面（sakazakir/iar-simu の play/talishar_fe。dist/ と LICENSE など）")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     root = os.path.dirname(os.path.dirname(HERE))   # リポジトリの根（git archive をサブディレクトリだけにしない）
@@ -58,7 +59,10 @@ def main(argv=None):
     ckpt_repo = f"{a.user}/iar-ckpt"
     ckpt_file = f"{a.space}/{os.path.basename(a.ckpt)}"
     src_file = f"{a.space}/src_{commit[:12]}.tar.gz"
-    files = space_files(commit, src_file, ckpt_repo, ckpt_file, a.label or os.path.basename(a.ckpt), a.title)
+    fe_file = f"{a.space}/talishar_fe.tar.gz" if a.fe else "-"
+    if a.fe and not os.path.isfile(os.path.join(a.fe, "dist", "index.html")):
+        raise SystemExit(f"Talishar の画面のビルドがない: {a.fe}/dist/index.html")
+    files = space_files(commit, src_file, ckpt_repo, ckpt_file, a.label or os.path.basename(a.ckpt), a.title, fe_file)
     if a.dry_run:
         for n, b in files.items():
             print(f"==== {n}\n{b}")
@@ -83,6 +87,16 @@ def main(argv=None):
     src = subprocess.check_output(["git", "-C", root, "archive", "--format=tar.gz", commit])   # 非公開のコード（.git なし）
     api.upload_file(path_or_fileobj=src, path_in_repo=src_file, repo_id=ckpt_repo, repo_type="model")
     print(f"コードを上げた: {ckpt_repo}/{src_file}（{len(src) // 1024} KB）")
+    if a.fe:   # GPL-3.0: ビルドと一緒に LICENSE・UPSTREAM・patches・build.sh（対応するソースの入手方法）も置く
+        import io
+        import tarfile
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            for n in ("dist", "LICENSE", "UPSTREAM", "patches", "build.sh", "README.md"):
+                if os.path.exists(os.path.join(a.fe, n)):
+                    tf.add(os.path.join(a.fe, n), arcname=n)
+        api.upload_file(path_or_fileobj=buf.getvalue(), path_in_repo=fe_file, repo_id=ckpt_repo, repo_type="model")
+        print(f"Talishar の画面を上げた: {ckpt_repo}/{fe_file}（{len(buf.getvalue()) // 1024} KB）")
     api.create_repo(space, repo_type="space", space_sdk="docker", private=False, exist_ok=True)
     for k, v in {"HF_TOKEN": os.environ.get("HF_SPACE_TOKEN") or hf, "PLAY_KEY": key}.items():
         if v:

@@ -1,13 +1,14 @@
 # play — Gravy ミラーで AI と対戦する
 
-人（席 0）と学習済みの方策（席 1）が 1 局ずつ打つ、ブラウザの画面とサーバー。標準ライブラリの HTTP と 1 枚の HTML だけ。
+人（席 0）と学習済みの方策（席 1）が 1 局ずつ打つ、ブラウザの画面とサーバー。標準ライブラリの HTTP だけ。
+対局の画面は Talishar の画面（Talishar-FE）。`--fe-dist` が無いとき（と `/?simple=1`）は合法手をボタンで並べる簡易画面。
 
 ```bash
 python3 pyenv/build.py                                    # gravy_py を作る（初回）
-python3 -m play --ckpt runs/x/ckpt_037000.pt              # http://localhost:7860/
+python3 -m play --ckpt runs/x/ckpt_037000.pt --fe-dist ../iar-simu/play/talishar_fe/dist   # http://localhost:7860/
 PLAY_KEY=<16 文字以上> python3 -m play --ckpt ...          # 鍵あり（最初に ?k=<鍵> で開く）
 python3 -m pytest -q play                                 # テスト（AI は無作為、数秒）
-python3 -m scripts.hf_space.deploy --user sakazaki-r --ckpt <.pt> --label "<名前>"   # Hugging Face の Space（gravy-play）へ
+python3 -m scripts.hf_space.deploy --user sakazaki-r --ckpt <.pt> --label "<名前>" --fe ../iar-simu/play/talishar_fe   # Space（gravy-play）へ
 ```
 
 - 判断点はエンジンと同じ（= Talishar と 1:1）。合法手が 1 つの判断点は VecEnv が自動で進める。画面は合法手をボタンで並べる。
@@ -22,3 +23,15 @@ python3 -m scripts.hf_space.deploy --user sakazaki-r --ckpt <.pt> --label "<名�
 - 残すのは結果（勝ち負け・先攻・デッキ・戻した回数）だけ（`--results` の JSONL）。**対局の記録は学習に入れない**。
 - 裏向きの山札の一番上を選ぶ手は名前を伏せる（エンジンの正規化入力は照合用に本当の名前を入れるため）。
 - 既知の差: 相手の裏向きの追放（もしあれば）は見えてしまう。終局の画面は最後の手の直前の局面（VecEnv が終局で次の局を始めるため）。相手のアーセナルが表向きかどうかは、人の番の観測から取る。
+
+## Talishar の画面（play/talishar.py）
+
+- Talishar-FE（GPL-3.0）のビルドは**このリポジトリに入れない**（CLAUDE.md）。sakazakir/iar-simu の `play/talishar_fe/`
+  （上流のコミット・パッチ・LICENSE つき）を `--fe-dist` で渡す。Space では deploy.py が `--fe` のディレクトリを固めて
+  非公開の HF のリポジトリに上げ、起動時に取る。
+- サーバーは Talishar の `GetUpdateSSE.php`（状態の JSON を流す）と `ProcessInput.php`（入力）を `/tal/` で真似る。
+  押せるカードには札（版-番号）を付け、押されたら札から行動番号を引いて打つ。古い札は断る。
+- 盤面に結びつく手: 手札（プレイ・ピッチ・ブロック・アーセナル）、アーセナル、装備とヒーロー（起動・ブロック）、アイテム、Ally、
+  墓地からのプレイ、ピッチ置き場（山札の下へ）。選ぶ手（choose）は Talishar と同じく窓にカードを並べ、はい/いいえ・ボタン・
+  順番などは窓のボタン。同じ場所に 2 つ以上の手があれば窓で聞く。パスは画面のパスのボタン。1 手戻す・投了・再戦も効く。
+- 攻撃・防御の合計と攻撃の対象は、人の番の観測（エンジンの obs の chain.*。公開の情報）から取る。
