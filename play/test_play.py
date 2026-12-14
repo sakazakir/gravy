@@ -153,7 +153,13 @@ def test_http_flow(tmp_path):
                 break
             st, r = call("/api/act", {"index": int(rng.choice([x["index"] for x in g["legal"]])), "decisions": g["decisions"]})
             assert st == 200, r
-        assert r["game"]["over"]
+        if not r["game"]["over"]:   # 無作為どうしはダメージなしで何百ラウンドも続くことがある（種は毎回無作為）。投了で終える
+            assert r["game"]["round"] > 100
+            gm = app.games["a" * 32]
+            assert gm.concede() is None
+            app.after_move(gm)
+        else:
+            assert r["game"]["over"]
         s = call("/api/results")[1]
         assert s["all"]["games"] == 1 and s["first"]["games"] == 1
     finally:
