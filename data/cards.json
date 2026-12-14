@@ -2090,7 +2090,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "boneseer_skullcap",
@@ -2113,7 +2113,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "mark_of_the_beast_yellow",
@@ -2297,7 +2297,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "consuming_lash_yellow",
@@ -2366,7 +2366,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "quickdodge_flexors",
@@ -2412,7 +2412,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "base_of_the_mountain",

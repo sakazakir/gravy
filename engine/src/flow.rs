@@ -888,6 +888,7 @@ impl Game {
             // EquipPayAdditionalCosts / AllyPayAdditionalCosts
             cards::pay_zone_costs(self, card, from, idx);
             let can_instant = cards::can_play_as_instant_paid(self, card, from, idx);
+            cards::levia_k3::assign_effects(self, card, from); // v2 K3: AssignEffectToCard（Battle Clearing Bellow）
             self.p[pl].cards_played += 1;
             if from == F_GY && ci(card).watery_grave {
                 self.p[pl].wg_played += 1;
@@ -1293,6 +1294,7 @@ impl Game {
         self.cc_hit_n = 0;
         self.cc_leyline = 0;
         self.cc_fearless = 0;
+        self.cc_k3 = 0; // v2 K3
         if chain_closed {
             self.reset_combat_chain_state();
             self.phase = PH_M;

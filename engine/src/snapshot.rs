@@ -56,6 +56,9 @@ impl Game {
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ => opts
                 .iter()
                 .map(|o| {
+                    if o.zone == crate::cards::levia_k3::Z_K3 {
+                        return crate::cards::levia_k3::mz_string(self, *o); // v2 K3
+                    }
                     // MZ の添字は配列の要素数をかけた位置（DiscardPieces 3、ItemPieces 14、AllyPieces 15）
                     let k = match o.zone {
                         Z_MYGRAVE | Z_THEIRGRAVE => 3,
@@ -348,7 +351,8 @@ pub fn normalize(&self, a: Action) -> Value {
                     c = g.opt_card(*o) & 0x7f;
                 }
             }
-            let mut v = json!({"t": "choose", "zone": zone_name(z), "card": id(c)});
+            let zn = if z == crate::cards::levia_k3::Z_K3 { crate::cards::levia_k3::zone_name(g) } else { zone_name(z) }; // v2 K3
+            let mut v = json!({"t": "choose", "zone": zn, "card": id(c)});
             if z == Z_MYALLY || z == Z_THEIRALLY {
                 // 選択肢の添字を slot に
                 for o in &g.opts[..g.n_opts as usize] {

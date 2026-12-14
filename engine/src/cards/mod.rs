@@ -24,6 +24,7 @@ pub mod v11_k1; // 「次の攻撃」効果・命中時の誘発・wager・代�
 pub mod v11_k2; // OPT・墓地に置かれたときの誘発・ライフ回復・Jittery 系・色違い（色違い 6、Restless、Fiddler's、Sea Legs、Eye）
 pub mod v11_k3; // Ally 6 種（Oysten、Wailer、Swabbie、Chowder、Moray、Limpit）
 pub mod levia; // v2: Levia の土台（武器・追放・Blood Debt・無作為）と基本のカード
+pub mod levia_k3; // v2 K3: 装備・汎用・Gravy 側の対 Levia のカード（Hooves、Skullcap、Flesh Bag、Smashup、Bellow、Circlet、Flexors、Exorcism、Base of the Mountain、Gusto）
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
 // ---- カード固有の決定キュー操作（100 以上）----
@@ -674,6 +675,7 @@ pub fn on_attack(g: &mut Game, card: u8, from: u8, _idx: u8) {
     }
     v11_k1::on_attack(g, card, from); // v1.1 K1
     levia::on_attack(g, card, from); // v2
+    levia_k3::on_attack(g, card, from); // v2 K3
 }
 
 pub fn on_defense_reaction_resolve(_g: &mut Game, _card: u8, _player: u8) {}
@@ -842,6 +844,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             c if v11_k2::is_mine_play(c) => v11_k2::play_ability(g, l),
             c if v11_k4::is_mine(c) => v11_k4::play_ability(g, l),
             c if levia::is_mine(c) => levia::play_ability(g, l), // v2
+            c if levia_k3::is_mine(c) => levia_k3::play_ability(g, l), // v2 K3
             _ => {}
         },
     }
@@ -953,6 +956,7 @@ pub fn on_block_resolve(g: &mut Game, card: u8, player: u8, _i: usize) {
         g.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
     }
     v11_k4::on_block_resolve(g, card, player, _i);
+    levia_k3::on_block_resolve(g, card, player, _i); // v2 K3
 }
 
 // ======================= コンバットの値 =======================
@@ -1014,6 +1018,7 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
         id if v11_k1::is_my_effect(id) => v11_k1::combat_effect_active(g, id), // v1.1 K1
         id if v11_k2::is_my_effect(id) => true,
         id if levia::is_my_effect(id) => levia::combat_effect_active(g, id), // v2
+        id if levia_k3::is_my_effect(id) => levia_k3::combat_effect_active(g, e), // v2 K3
         _ => false,
     }
 }
@@ -1040,6 +1045,7 @@ pub fn effect_name(id: u8) -> &'static str {
         id if v11_k2::is_my_effect(id) => v11_k2::effect_name(id),
         id if v11_k4::is_my_effect(id) => v11_k4::effect_name(id),
         id if levia::is_my_effect(id) => levia::effect_name(id), // v2
+        id if levia_k3::is_my_effect(id) => levia_k3::effect_name(id), // v2 K3
         _ => "?",
     }
 }
@@ -1074,6 +1080,7 @@ pub fn effect_card(id: u8) -> u8 {
         id if v11_k2::is_my_effect(id) => v11_k2::effect_card(id),
         id if v11_k4::is_my_effect(id) => v11_k4::effect_card(id),
         id if levia::is_my_effect(id) => levia::effect_card(id), // v2
+        id if levia_k3::is_my_effect(id) => levia_k3::effect_card(id), // v2 K3
         _ => 0,
     }
 }
@@ -1109,6 +1116,7 @@ pub fn hit_effects(g: &mut Game, hero: bool) {
     // 攻撃に付いた効果のヒット時の誘発は、今ターンの効果を後ろから見て積む（NetworkingLibraries.php:2044-2050）
     // v1.1 K1: Loot the Hold / Arsenal と並びを混ぜるため、cc_hit_seq ではなく今ターンの効果（active）を後ろから見る
     v11_k1::effect_hit_triggers(g, m);
+    levia_k3::buff_hit_triggers(g, hero); // v2 K3: 攻撃のバフ（Exorcism）の命中時
 }
 
 pub fn resolution_step_triggers(_g: &mut Game) {}
@@ -1226,6 +1234,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
         c if v11_k2::is_mine_trigger(c) => v11_k2::process_trigger(g, l),
         c if v11_k3::is_mine(c) => v11_k3::process_trigger(g, l),
         c if v11_k4::is_mine(c) => v11_k4::process_trigger(g, l),
+        c if levia_k3::is_mine(c) => levia_k3::process_trigger(g, l), // v2 K3
         _ => {}
     }
 }
@@ -1621,6 +1630,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if v11_k2::is_my_op(op) => v11_k2::exec_op(g, f, last),
         op if v11_k3::is_my_op(op) => v11_k3::exec_op(g, f, last),
         op if v11_k4::is_my_op(op) => v11_k4::exec_op(g, f, last),
+        op if levia_k3::is_my_op(op) => levia_k3::exec_op(g, f, last), // v2 K3
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

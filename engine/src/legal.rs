@@ -172,6 +172,7 @@ impl Game {
             crate::cards::v11_k1::Z_THEIRARS => self.p[th].arsenal, // v1.1 K1
             crate::cards::v11_k2::Z_OPT => o.idx, // v1.1 K2: OPT で見ているカード（ID そのもの）
             Z_MYARS => self.p[me].arsenal,
+            crate::cards::levia_k3::Z_K3 => crate::cards::levia_k3::opt_card(self, o), // v2 K3
             _ => 0,
         }
     }

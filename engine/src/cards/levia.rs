@@ -181,9 +181,11 @@ pub fn card_discarded(g: &mut Game, p: u8, c: u8) {
     }
 }
 
-/// 追放したカードのパワーが 6 以上のとき（CardSetters.php:140-149）。Hooves of the Shadowbeast の誘発はここに足す（未実装）。
+/// 追放したカードのパワーが 6 以上のとき（CardSetters.php:140-149）。Hooves of the Shadowbeast の誘発（levia_k3.rs）。
 #[inline]
-pub fn on_banish6(_g: &mut Game, _card: u8, _player: u8) {}
+pub fn on_banish6(g: &mut Game, card: u8, player: u8) {
+    levia_k3::on_banish6(g, card, player); // v2 K3: Hooves of the Shadowbeast
+}
 
 // ======================= 墓地の置き換え =======================
 /// AddGraveyardEffect（CardSetters.php:832-835）: 墓地に置かれる代わりに別のことが起きるなら行って真を返す。
@@ -226,7 +228,10 @@ pub fn play_restricted(g: &Game, p: u8, c: u8, from: u8) -> bool {
     let me = &g.p[p as usize];
     match c {
         GRAVELING_GROWL_RED | GRAVELING_GROWL_YELLOW => me.num6_put == 0,
-        ENDLESS_MAW_RED | BONEYARD_MARAUDER_RED | DREAD_SCREAMER_RED | DREAD_SCREAMER_BLUE => me.grave.len() < 3,
+        // 墓地 3 枚未満は出せない（CardDictionary.php:2580-2601）。3 枚以上でも表向きが 3 枚未満だと RandomBanish3GY の引き直しが
+        // 終わらない（MONBrute.php:47-100）ので Talishar の合法手（行き止まりの除外）に出ない: 表向きの枚数で見る
+        // （K3: 相手の Sunken Treasure で墓地が裏向きになった記録 /tmp/k3/r1/g31007 #75 で確認）
+        ENDLESS_MAW_RED | BONEYARD_MARAUDER_RED | DREAD_SCREAMER_RED | DREAD_SCREAMER_BLUE => grave_face_up(g, p) < 3,
         WRECKER_ROMP_BLUE | BLOODRUSH_BELLOW_YELLOW => {
             // 手札からは自分を含めて 2 枚以上、それ以外は 1 枚以上
             if from == F_HAND {
