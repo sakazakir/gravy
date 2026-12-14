@@ -24,6 +24,7 @@ MODE_HAND, MODE_ARS, MODE_EQUIP, MODE_ITEM, MODE_ALLY, MODE_CHOOSE, MODE_PITCHZO
 PASS_MODES = {99, 101}
 UNDO_MODES = {10000, 10001, 100016, 100018, 100019, 100022}
 CONCEDE_MODE = 100002
+HINT_MODE = 99900   # こちらだけの番号（Talishar に無い）: 「AI の手」のボタン
 REMATCH_MODES = {100000, 100004, 100021}
 # TypeToPlay（Talishar GameTerms.php）: キャプション "Choose " + これ
 TYPE_TO_PLAY = {"M": "an action", "B": "a card to block", "A": "a reaction", "D": "a reaction", "P": "a card to pitch",
@@ -108,6 +109,9 @@ class Bridge:
             self.multi = None
             r = self.app.rematch(self.gid)
             return "OK" if r is None else f"Invalid: {r}"
+        if mode == HINT_MODE:
+            _, err = g.hint(self.app.probs)
+            return "OK" if err is None else f"Invalid: {err}"
         d, mine, _ = g.raw()
         if not mine:
             return "Invalid: not your turn"
@@ -331,6 +335,12 @@ class Bridge:
         if over:
             r = g.over["result"]
             help_text = {1: "あなたの勝ち", -1: "AI の勝ち", 0: "引き分け"}[r]
+        if mine and not over and self.app.probs is not None:
+            hint = g.current_hint()
+            if hint:
+                help_text = "AI なら: " + " / ".join(f"{h['label']} {h['p'] * 100:.0f}%" for h in hint)
+            else:
+                btns = btns + [_button("AI の手", HINT_MODE)]
         out["playerPrompt"] = {"helpText": help_text, "buttons": btns}
         out["playerInputPopUp"] = self._popup(mine, d, popup_cards, popup_buttons, pass_idx)
         out["chatLog"] = self._log(g)
