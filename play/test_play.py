@@ -158,3 +158,118 @@ def test_http_flow(tmp_path):
         assert s["all"]["games"] == 1 and s["first"]["games"] == 1
     finally:
         srv.shutdown()
+
+
+# ---- Talishar の画面の橋渡し（play/talishar.py） ----------------------------------------------------------------
+def _fe_inputs(st):
+    """画面で押せるもの: (mode, cardID, buttonInput) の列。"""
+    from play.talishar import MODE_BUTTON
+    out = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            if x.get("actionDataOverride") and isinstance(x.get("actionDataOverride"), str) and "action" in x:
+                out.append((int(x["action"]), x["actionDataOverride"], ""))
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    for k, v in st.items():
+        if k != "playerInputPopUp":
+            walk(v)
+    pop = st.get("playerInputPopUp") or {}
+    if pop.get("active"):
+        for c in (pop.get("popup") or {}).get("cards", []):
+            if c.get("actionDataOverride"):
+                out.append((int(c.get("action", 16)), c["actionDataOverride"], ""))
+        for b in pop.get("buttons", []):
+            out.append((int(b["mode"]), "", b["buttonInput"]) if int(b["mode"]) == MODE_BUTTON else (int(b["mode"]), "", ""))
+    if st.get("canPassPhase"):
+        out.append((99, "", ""))
+    return out
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_talishar_bridge_random_game(tmp_path, seed):
+    """Talishar の画面の入力だけで 1 局を最後まで打てる（どの局面でも押せるものがあり、押した手は通る）。
+    画面の JSON に AI の手札・山札の中身・裏向きのアーセナルが出ない。"""
+    app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key=None)
+    ids = [d["id"] for d in app.decks]
+    assert app.new_game("g" * 32, {"human_deck": ids[seed], "ai_deck": ids[seed + 3], "first": "human" if seed % 2 else "ai"}) is None
+    b = app.bridge("g" * 32)
+    g = app.games["g" * 32]
+    rng = np.random.default_rng(seed)
+    for _ in range(4000):
+        st = b.state(initial=True)
+        if g.over is not None:
+            assert st["turnPhase"]["turnPhase"] == "OVER"
+            break
+        assert st["havePriority"], "人の番でない局面で止まった"
+        snap = json.loads(g.env.describe(0))["snapshot"]["p2"]
+        assert all(c["cardNumber"] == "CardBack" for c in st["opponentHand"]) and len(st["opponentHand"]) == len(snap["hand"])
+        obs = g.env.obs[0]
+        from play.game import _LAYOUT_OFF
+        if snap["arsenal"]:
+            up = bool(obs[_LAYOUT_OFF["op.arsenal_up"]])
+            assert (st["opponentArse"][0]["cardNumber"] == "CardBack") == (not up)
+        full = json.loads(g.env.describe(0))["snapshot"]
+        ch, owners = full["chain"], full["chain_owner"]
+        for k, rc in enumerate(st["activeChainLink"]["reactions"]):
+            if k + 1 < len(owners):
+                assert rc["cardNumber"] == ch[k + 1] and rc["controller"] == owners[k + 1]
+        ins = _fe_inputs(st)
+        assert ins, f"押せるものがない: {st['turnPhase']}"
+        mode, cid, btn = ins[int(rng.integers(len(ins)))]
+        r = b.input(mode, cid, btn)
+        assert r == "OK", (r, mode, cid, btn, st["turnPhase"])
+    assert g.over is not None
+    assert app.summary()["all"]["games"] == 1
+    st = b.state()
+    assert not st["havePriority"] and not st["canPassPhase"] and not st["playerInputPopUp"]["active"]
+    assert "actionDataOverride" not in json.dumps(st)   # 終局後は押せるものを出さない
+
+
+def test_talishar_undo_and_concede(tmp_path):
+    app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key=None)
+    ids = [d["id"] for d in app.decks]
+    gid = "h" * 32
+    app.new_game(gid, {"human_deck": ids[0], "ai_deck": ids[1], "first": "human"})
+    b = app.bridge(gid)
+    st = b.state()
+    m, c, bt = _fe_inputs(st)[0]
+    assert b.input(m, c, bt) == "OK"
+    assert b.input(10000, "", "") == "OK" and app.games[gid].undos == 1
+    assert b.input(m, "999-0", "") .startswith("Invalid")   # 古い札は断る
+    st = b.state()
+    m, c, bt = _fe_inputs(st)[0]
+    if m != 99:
+        assert b.input(m, c, bt) == "OK"
+        assert b.input(m, c, bt).startswith("Invalid")   # 二度押しは断る（打った後は前の札を使えない）
+    assert b.input(100002, "", "") == "OK" and app.games[gid].over["result"] == -1
+    assert b.input(10000, "", "").startswith("Invalid")   # 投了した対局は戻せない
+    assert b.input(100000, "", "") == "OK" and app.games[gid].over is None   # 再戦
+
+
+def test_fe_source_served(tmp_path):
+    """Talishar の画面（GPL-3.0）の LICENSE・パッチを /fe-source/ で配る（画面のファイルと一緒に）。"""
+    fe = tmp_path / "talishar_fe"
+    (fe / "dist").mkdir(parents=True)
+    (fe / "dist" / "index.html").write_text("<html></html>")
+    (fe / "LICENSE").write_text("GPL")
+    (fe / "UPSTREAM").write_text("url")
+    (fe / "patches").mkdir()
+    (fe / "patches" / "local.patch").write_text("diff")
+    app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key="k" * 16, fe_dist=str(fe / "dist"))
+    from http.server import ThreadingHTTPServer
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        idx = urllib.request.urlopen(base + "/fe-source/").read().decode()
+        assert "LICENSE" in idx and "patches/local.patch" in idx
+        assert urllib.request.urlopen(base + "/fe-source/patches/local.patch").read() == b"diff"
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(base + "/fe-source/../r.jsonl")
+    finally:
+        srv.shutdown()
