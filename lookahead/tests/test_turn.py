@@ -148,3 +148,23 @@ def test_play_app_wiring(tmp_path):
     assert app.games["g"].meta["lookahead"] is False and "先読み" not in app.games["g"].meta["ckpt"]
     assert app.new_game("h", {"human_deck": d, "ai_deck": d, "first": "ai"}) is None
     assert app.games["h"].meta["lookahead"] is True
+
+
+def test_play_app_old_checkpoint(tmp_path):
+    from play.server import App
+
+    E = g.GravyVecEnv
+    paths = []
+    for nm in ("new.pt", "old.pt"):
+        net = build_net(E.OBS_DIM, E.COBS_DIM, E.N_ACTIONS, width=32, depth=1)
+        paths.append(tmp_path / nm)
+        torch.save({"net_config": net.config, "model": net.state_dict(), "args": {}}, paths[-1])
+    app = App(str(paths[0]), [os.path.join(ROOT, "play", "decks")], str(tmp_path / "r.jsonl"), None, "new", None, lookahead=True,
+              ckpt_old=str(paths[1]), old_label="old it1")
+    assert not getattr(app.agent(False, old=True), "uses_env", False)   # 古い AI は先読みなし
+    d = app.decks[0]["id"]
+    assert app.new_game("g", {"human_deck": d, "ai_deck": d, "first": "ai", "old": True}) is None
+    m = app.games["g"].meta
+    assert m["old"] is True and m["ckpt"] == "old it1" and m["lookahead"] is False
+    assert app.new_game("h", {"human_deck": d, "ai_deck": d, "first": "ai"}) is None
+    assert app.games["h"].meta["old"] is False and app.games["h"].meta["lookahead"] is True

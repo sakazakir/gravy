@@ -35,7 +35,7 @@ FE_URL = "/game/play/1?playerID=1&authKey=local"
 
 class App:
     def __init__(self, ckpt: str | None, deck_dirs: list[str], results: str, key: str | None, ckpt_label: str = "",
-                 fe_dist: str | None = None, lookahead: bool = False):
+                 fe_dist: str | None = None, lookahead: bool = False, ckpt_old: str | None = None, old_label: str = ""):
         self.key = key
         self.fe_dist = fe_dist if fe_dist and os.path.isfile(os.path.join(fe_dist, "index.html")) else None
         self.bridges: dict = {}      # 対局の id -> Talishar の画面の橋渡し（play/talishar.py）
@@ -62,6 +62,12 @@ class App:
         if ckpt:
             self.pol[False] = load_policy(ckpt, greedy=False)
             self.pol[True] = lambda o, m, _p=self.pol[False]: _p(o, m, True)
+        self.pol_old = {}   # 選べる古いチェックポイント（--ckpt-old）。先読みなし
+        self.old_label = ""
+        if ckpt_old:
+            self.pol_old[False] = load_policy(ckpt_old, greedy=False)
+            self.pol_old[True] = lambda o, m, _p=self.pol_old[False]: _p(o, m, True)
+            self.old_label = old_label or os.path.basename(ckpt_old)
         self.ai_lock = threading.Lock()
         self.picker = None   # 先読みする AI（--lookahead）。「最大確率」を選んだ対局では使わない
         if ckpt and lookahead and getattr(self.pol[False], "value", None) is None:
@@ -102,11 +108,11 @@ class App:
         self.lock = threading.Lock()
         self.rec_lock = threading.Lock()
 
-    def agent(self, greedy: bool):
-        p = self.pol.get(greedy)
+    def agent(self, greedy: bool, old: bool = False):
+        p = (self.pol_old if old else self.pol).get(greedy)
         if p is None:
             return None
-        if self.picker is not None and not greedy:
+        if self.picker is not None and not greedy and not old:
             pk = self.picker
 
             def run_env(o, m):   # 局面を受け取れない呼び出し元のため（ふだんは pick_env）
@@ -132,11 +138,12 @@ class App:
         first = body.get("first", "random")
         human_first = random.random() < 0.5 if first == "random" else first == "human"
         greedy = bool(body.get("greedy"))
-        la = self.picker is not None and not greedy
-        meta = {"human_deck": h["id"], "ai_deck": a["id"], "first_choice": first, "greedy": greedy,
-                "ckpt": self.ckpt_label + (self.lookahead_label if la else ""), "lookahead": la}
+        old = bool(body.get("old")) and bool(self.pol_old)
+        la = self.picker is not None and not greedy and not old
+        meta = {"human_deck": h["id"], "ai_deck": a["id"], "first_choice": first, "greedy": greedy, "old": old,
+                "ckpt": self.old_label if old else self.ckpt_label + (self.lookahead_label if la else ""), "lookahead": la}
         try:
-            g = Game(h["path"], a["path"], human_first, agent=self.agent(greedy), seed=secrets.randbelow(1 << 30), meta=meta)
+            g = Game(h["path"], a["path"], human_first, agent=self.agent(greedy, old), seed=secrets.randbelow(1 << 30), meta=meta)
         except Exception as e:   # noqa: BLE001  画面にエラーを返す（接続を黙って切らない）
             return f"対局を始められなかった: {type(e).__name__}: {e}"
         with self.lock:
@@ -314,7 +321,7 @@ def make_handler(app: App):
                     return self._send(200, f.read(), "text/html; charset=utf-8", sc + sc2)
             if u.path == "/api/decks":
                 return self._send(200, {"decks": [{k: d[k] for k in ("id", "name", "desc", "group")} for d in app.decks],
-                                        "ckpt": app.ckpt_label + app.lookahead_label, "hint": app.probs is not None, "eval": app.value is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
+                                        "ckpt": app.ckpt_label + app.lookahead_label, "old": app.old_label or None, "hint": app.probs is not None, "eval": app.value is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
             if u.path == "/api/state":
                 g = app.games.get(gid)
                 return self._send(200, {"game": app.view(gid, g) if g else None}, set_cookie=sc + sc2)
@@ -441,6 +448,9 @@ def main(argv=None):
     ap.add_argument("--ckpt-label", default=os.environ.get("GRAVY_CKPT_LABEL", ""), help="画面に出す AI の名前")
     ap.add_argument("--lookahead", action="store_true", default=os.environ.get("GRAVY_LOOKAHEAD") == "1",
                     help="AI が迷った局面で今のターンの終わりまで先読みする（lookahead/。「最大確率」の対局では使わない）")
+    ap.add_argument("--ckpt-old", default=os.environ.get("GRAVY_CKPT_OLD") or None,
+                    help="対局ごとに選べる古いチェックポイント（先読みなし）")
+    ap.add_argument("--ckpt-old-label", default=os.environ.get("GRAVY_CKPT_OLD_LABEL", ""), help="古いチェックポイントの画面の名前")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 7860)))
     ap.add_argument("--decks-extra", action="append", default=[], help="足すデッキのディレクトリ（推奨リストなど）")
@@ -450,7 +460,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     dirs = [os.path.join(HERE, "decks")] + a.decks_extra + [os.path.join(ROOT, "data", "decks", "mirror_1207")]
     app = App(a.ckpt, dirs, a.results, os.environ.get("PLAY_KEY") or None, a.ckpt_label, a.fe_dist,
-              lookahead=a.lookahead)
+              lookahead=a.lookahead, ckpt_old=a.ckpt_old, old_label=a.ckpt_old_label)
     print(f"デッキ {len(app.decks)} 個、AI {app.ckpt_label}{app.lookahead_label}、http://{a.host}:{a.port}/", flush=True)
     ThreadingHTTPServer((a.host, a.port), make_handler(app)).serve_forever()
 
