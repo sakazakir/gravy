@@ -38,8 +38,10 @@ pub const OP_K2_PULL: u8 = 80;
 pub const OP_K2_OPT_PROMPT: u8 = 81;
 /// Gate to i'Arathael の対象: MYBANISH の Blood Debt の A・AA → CHOOSEMULTIZONE（SetTargets、IARCards.php:940-944）
 pub const OP_K2_GATE_OPTS: u8 = 82;
-/// 選んだ追放のカードを Gate の層の target に（追放領域の位置 + 1）
+/// 選んだ追放のカードを Gate の層の target に（追放領域の位置 + 1。追放から取り除かれると on_banish_remove が詰める）
 pub const OP_K2_GATE_SET: u8 = 83;
+/// Gate の層の target: 対象のカードが追放領域を離れた
+pub const GATE_TARGET_GONE: u16 = 0xFFFF;
 /// Unique の規則（CheckUnique、IARShared.php:84-127）: 同じ Moniker の Ally から 1 体を選ぶ（may:false）
 pub const OP_K2_UNIQUE_OPTS: u8 = 84;
 /// ProcessUniqueAwait（IARShared.php:129-138）: 選んだ Ally を取り除き、もう一度確かめる
@@ -304,6 +306,20 @@ fn window(uid: u16) -> (usize, usize) {
 /// 追放領域からカードが取り除かれたとき（game.rs banish_remove から）。
 #[inline]
 pub fn on_banish_remove(g: &mut Game, player: u8, i: usize) {
+    // 層にある Gate to i'Arathael の対象（追放の位置 + 1）も詰める（PR #22 レビュー 軽微7）。Talishar は対象を固有 ID で持つ
+    // （IARCards.php:922-930 の PlayAbility は target の uid で効果を足す）ので、位置がずれても同じカードを指す。対象のカード自身が
+    // 追放から離れたら、効果は足すがどのカードにも当たらない（GATE_TARGET_GONE。推測: Talishar は消えた uid のまま効果を足す）
+    for k in 0..g.n_layers as usize {
+        let l = g.layers[k];
+        if l.kind == LK_CARD && l.card == GATE_TO_IARATHAEL && l.player == player && l.target > 0 && l.target != GATE_TARGET_GONE {
+            let t = (l.target - 1) as usize;
+            if t == i {
+                g.layers[k].target = GATE_TARGET_GONE;
+            } else if t > i {
+                g.layers[k].target -= 1;
+            }
+        }
+    }
     for k in 0..g.n_eff as usize {
         let e = g.eff[k];
         if e.player == player && matches!(e.id, E_HORROR_PLAY | E_GATE) {
@@ -499,7 +515,9 @@ pub fn play_ability(g: &mut Game, l: Layer) {
         }
         // IARCards.php:922-930: 対象の追放のカードに「このターンにプレイしてよい」
         (F_PLAY, GATE_TO_IARATHAEL) => {
-            if l.target > 0 {
+            if l.target == GATE_TARGET_GONE {
+                g.add_effect(E_GATE, p, 0); // 窓の長さ 0: どの位置にも当たらない
+            } else if l.target > 0 {
                 g.add_effect(E_GATE, p, (l.target - 1) | 1 << 8);
             }
         }

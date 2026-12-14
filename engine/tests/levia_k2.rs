@@ -313,3 +313,32 @@ fn deadwood_rumbler_attack_trigger() {
     assert_eq!(g.prompt_card, DEADWOOD_RUMBLER_BLUE);
     assert_eq!(g.p[0].hand.len(), 1);
 }
+
+/// 層にある Gate の対象（追放の位置 + 1）は、追放から取り除きがあると詰める（PR #22 レビュー 軽微7。Talishar は対象を固有 ID で
+/// 持つ: IARCards.php:922-930）。対象のカード自身が離れたら、足される効果はどのカードにも当たらない。
+#[test]
+fn gate_layer_target_follows_banish_removal() {
+    let mut g = setup(levia(&[], &[], &[], &[FILL, DREAD_SCREAMER_RED, WRECKER_ROMP_BLUE]));
+    let gate = Layer { kind: LK_CARD, player: 0, card: GATE_TO_IARATHAEL, target: 2, ..Default::default() }; // Dread Screamer（位置 1）
+    g.add_layer(gate);
+    let k = g.n_layers as usize - 1;
+    g.banish_remove(0, 0); // 前のカードが抜ける → 位置 0
+    assert_eq!(g.layers[k].target, 1);
+    g.banish_remove(0, 1); // 後ろのカードが抜けても変わらない
+    assert_eq!(g.layers[k].target, 1);
+    let l = g.layers[k];
+    levia_k2::play_ability(&mut g, Layer { from: F_PLAY, ..l });
+    assert!(g.has_effect(E_GATE, 0));
+    assert_ne!(levia_k2::banish_modes(&g, 0, 0) & 1 << MODE_GATE, 0, "詰めた位置の Dread Screamer に許可");
+    // 対象自身が離れた
+    let mut g = setup(levia(&[], &[], &[], &[FILL, DREAD_SCREAMER_RED, WRECKER_ROMP_BLUE]));
+    g.add_layer(gate);
+    g.banish_remove(0, 1);
+    assert_eq!(g.layers[k].target, GATE_TARGET_GONE);
+    let l = g.layers[k];
+    levia_k2::play_ability(&mut g, Layer { from: F_PLAY, ..l });
+    assert!(g.has_effect(E_GATE, 0));
+    for i in 0..g.p[0].banish.len() {
+        assert_eq!(levia_k2::banish_modes(&g, 0, i) & 1 << MODE_GATE, 0, "位置 {i} に許可が付かない");
+    }
+}
