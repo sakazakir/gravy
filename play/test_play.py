@@ -369,8 +369,19 @@ def test_ai_hint(tmp_path):
     assert any(x["caption"] == "AI の手" and x["mode"] == HINT_MODE for x in st["playerPrompt"]["buttons"])
     assert b.input(HINT_MODE, "", "") == "OK"
     st = b.state()
-    assert "AI なら: " in st["playerPrompt"]["helpText"]
+    assert "AI: " in st["playerPrompt"]["helpText"]
     assert all(x["caption"] != "AI の手" for x in st["playerPrompt"]["buttons"])
+    # 一番の手は、盤面の札なら青く光らせて確率を出し、窓のボタンなら ★、パスなら案内に「パス」
+    top = g.current_hint()[0]["index"]
+    cards = [c for k, v in st.items() if isinstance(v, list) for c in v if isinstance(c, dict)]
+    pop = st["playerInputPopUp"]
+    cards += (pop.get("popup") or {}).get("cards", []) if pop.get("active") else []
+    blue = [c for c in cards if c.get("borderColor") == "1"]
+    if "青く光る札" in st["playerPrompt"]["helpText"]:
+        assert len(blue) >= 1 and all(c.get("label", "").startswith("AI ") for c in blue)
+        assert any(top in b.tokens.get(c["actionDataOverride"], []) for c in blue)   # 青い札は一番の手
+    else:
+        assert not blue and "AI: ★" in st["playerPrompt"]["helpText"]
     v = g.view()
     legal = sorted(x["index"] for x in v["legal"])
     assert [h["index"] for h in v["hint"]] == legal[::-1][:3]
@@ -506,7 +517,7 @@ def test_auto_hint(tmp_path):
             break
         st = b.state()
         caps = [x["caption"] for x in st["playerPrompt"]["buttons"]]
-        assert "AI なら: " in st["playerPrompt"]["helpText"] and "AI の手" not in caps and "毎回を止める" in caps
+        assert "AI: " in st["playerPrompt"]["helpText"] and "AI の手" not in caps and "毎回を止める" in caps
         seen += 1
         v = g.view()
         assert v["hint"] is not None
@@ -520,5 +531,5 @@ def test_auto_hint(tmp_path):
     assert app.rematch(gid) is None and gid in app.auto_hint   # 次の対局にも引き継ぐ
     assert b.input(AUTO_HINT_MODE, "", "") == "OK"
     st = b.state()
-    assert "AI なら: " not in st["playerPrompt"]["helpText"]
+    assert "AI: " not in st["playerPrompt"]["helpText"]
     assert "AI の手を毎回" in [x["caption"] for x in st["playerPrompt"]["buttons"]]
