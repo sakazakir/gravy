@@ -2,6 +2,7 @@
 
 - 判断点はエンジンと同じ（= Talishar と 1:1）。合法手が 1 つの判断点は VecEnv の step が自動で進める。
 - AI が見るのはエンジンの観測（env.obs、手番の席から見たもの）とマスクだけ。人の手札などの隠れ情報は渡さない。
+  先読みする AI（--lookahead、lookahead/picker.py）は局面を受け取るが、人の隠れ札は determinize で引き直した世界でしか打たない。
 - 人に見せるのは公開情報と人自身の札だけ（相手の手札・山札の中身・裏向きのアーセナルは数か「裏向き」だけ）。
   AI の手の記録も、裏向きの札（アーセナルに置いた札、デッキの下へ入れた札、手札・山札から選んだ札）は名前を伏せる。
 - 対局の記録は学習に入れない（CLAUDE.md）。結果の集計（勝ち負け）だけを残す。
@@ -210,6 +211,8 @@ class Game:
         if self.agent is None:
             idx = np.flatnonzero(mask[0])
             return int(self.rng.choice(idx))
+        if getattr(self.agent, "uses_env", False):   # 先読みする AI（lookahead/picker.py）: 局面そのものを渡す（env は変えない）
+            return int(self.agent.pick_env(self.env))
         return int(self.agent(self.env.obs.copy(), mask.copy()))
 
     def _run_ai(self, limit: int = 5000):
@@ -267,7 +270,7 @@ class Game:
             self._refresh_known(event=False)
             return None
 
-    def hint(self, probs, k: int = 3) -> tuple[list | None, str | None]:
+    def hint(self, probs, k: int = 3, log: bool = True) -> tuple[list | None, str | None]:
         """人の局面で、AI が人の席に座ったらどう打つか（方策の確率の上位 k 手）。probs(obs, mask) -> (1, A) の確率。
         AI に渡すのは人の席から見た観測とマスクだけ（AI 自身の手番と同じ入力。相手の隠れ情報は入らない）。"""
         with self.lock:
@@ -286,7 +289,8 @@ class Game:
             out = [{"index": int(i), "label": action_label(acts[i], d["phase"], i), "p": round(float(pr[i]), 3)} for i in top]
             self.hints += 1
             self.last_hint = (d["decisions"], out)
-            self.log.append("（AI なら: " + "、".join(f"{h['label']} {h['p'] * 100:.0f}%" for h in out) + "）")
+            if log:   # 毎回自動で出すときは記録に書かない（記録が埋まるため）
+                self.log.append("（AI なら: " + "、".join(f"{h['label']} {h['p'] * 100:.0f}%" for h in out) + "）")
             return out, None
 
     def evaluate(self, value, k: int = 32) -> tuple[dict | None, str | None]:

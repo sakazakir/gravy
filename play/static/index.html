@@ -43,10 +43,12 @@
   <label>あなた <select id="hd"></select></label>
   <label>AI <select id="ad"></select></label>
   <label>先攻 <select id="first"><option value="random">ランダム</option><option value="human">あなた</option><option value="ai">AI</option></select></label>
+  <label id="aisellbl" style="display:none">相手 <select id="aisel"><option value="main" id="aimain">最新</option><option value="old" id="aiold">古い</option></select></label>
   <label>AI の選び方 <select id="greedy"><option value="0">確率どおり（学習と同じ）</option><option value="1">最大確率</option></select></label>
   <button class="primary" id="newbtn">新しい対局</button>
   <button id="undobtn" title="あなたの直前の手の前へ戻す（戻した対局は集計で分けて数える）">1 手戻す</button>
   <button id="hintbtn" title="この局面で AI があなたの席ならどう打つか（使った対局は集計で分けて数える）">AI の手</button>
+  <label id="autohintlbl" title="自分の番のたびに AI の手を自動で出す"><input type="checkbox" id="autohint"> 毎回出す</label>
   <button id="evalbtn" title="この局面の AI の評価（相手の隠れ札を 32 通りに並べ直した平均。AI どうしで打ったときの見込み。使った対局は集計で分けて数える）">局面の評価</button>
   <button id="resbtn">戦績</button>
   <span id="ckpt" class="waiting"></span>
@@ -105,6 +107,7 @@ const PHASE = {M:'メインフェイズ', P:'ピッチ（支払い）', B:'ブ�
 function render() {
   const g = state;
   if (!g) return;
+  $('autohint').checked = !!g.auto_hint;
   $('op').innerHTML = side(g.op, 'op');
   $('me').innerHTML = side(g.me, 'me');
   let c = `<div class="row"><b>ラウンド ${g.round}・${esc(g.turn_player)}のターン</b><span class="lbl">${esc(PHASE[g.phase] || g.phase)}</span>`;
@@ -149,7 +152,7 @@ $('newbtn').onclick = async () => {
   if (state && !state.over && !confirm('今の対局をやめて新しく始めますか（途中でやめた対局として数えます）')) return;
   busy = true;
   try {
-    const r = await api('/api/new', {human_deck: $('hd').value, ai_deck: $('ad').value, first: $('first').value, greedy: $('greedy').value === '1'});
+    const r = await api('/api/new', {human_deck: $('hd').value, ai_deck: $('ad').value, first: $('first').value, greedy: $('greedy').value === '1', old: $('aisel').value === 'old'});
     if (r.error) alert(r.error);
     else if (FE && !simple) { location.href = FE; return; }
     state = r.game; render();
@@ -159,6 +162,11 @@ $('newbtn').onclick = async () => {
 $('undobtn').onclick = async () => {
   if (busy || !state) return; busy = true;
   try { const r = await api('/api/undo', {}); if (r.game) state = r.game; render(); if (r.error) flash(r.error); } catch (e) { flash(e.message); }
+  busy = false;
+};
+$('autohint').onchange = async () => {
+  if (busy) return; busy = true;
+  try { const r = await api('/api/hint', {auto: $('autohint').checked}); if (r.game) state = r.game; render(); if (r.error) flash(r.error); } catch (e) { flash(e.message); }
   busy = false;
 };
 $('hintbtn').onclick = async () => {
@@ -205,12 +213,14 @@ tip.onerror = () => { tip.style.display = 'none'; };
   try {
     const d = await api('/api/decks');
     $('ckpt').textContent = 'AI: ' + d.ckpt;
+    if (d.old) { $('aimain').textContent = d.ckpt; $('aiold').textContent = d.old + '（先読みなし）'; $('aisellbl').style.display = ''; }
     FE = d.fe;
-    if (!d.hint) $('hintbtn').style.display = 'none';
+    if (!d.hint) { $('hintbtn').style.display = 'none'; $('autohintlbl').style.display = 'none'; }
     if (!d.eval) $('evalbtn').style.display = 'none';
     if (FE && !simple) {
       $('undobtn').style.display = 'none';
       $('hintbtn').style.display = 'none';
+      $('autohintlbl').style.display = 'none';
       $('evalbtn').style.display = 'none';
       const back = document.createElement('button');
       back.textContent = '対局の画面へ'; back.onclick = () => { location.href = FE; };
