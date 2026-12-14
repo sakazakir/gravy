@@ -36,7 +36,7 @@ python3 -m train.run --env gravy --out runs/g2 --opps-meta data/decks_meta/mirro
 主な引数（`python3 -m train.run -h`）: `--env`（toy / toy_big / gravy）、`--decks`（gravy: デッキ JSON のパス。1 つなら両席、2 つなら席 0・席 1）、
 `--max-decisions`（gravy: 1 局の判断の数の上限。超えたら引き分けで打ち切り。既定 2000）、`--envs`（N）、`--steps`（T）、`--threads`（VecEnv のスレッド）、`--torch-threads`、
 `--width/--depth`（方策）、`--v-width/--v-depth`（価値。既定は方策と同じ）、`--amp`（bf16 の autocast）、`--compile`、
-`--epochs --minibatch --clip --ent-coef --vf-coef --lr --gamma --lam`、`--league-frac --league-size --snapshot-every`、
+`--epochs --minibatch --clip --ent-coef --vf-coef --lr --gamma --lam`、`--lr-end --lr-decay-iters`（学習率を下げていく。下）、`--league-frac --league-size --snapshot-every`、
 `--eval-every --ckpt-every --keep --keep-age`（書いてから keep-age 秒（既定 300）たっていないチェックポイントは消さない。Vast の退避 sync.py は 60 秒ごと）、`--device`（既定は cuda があれば cuda）、
 `--head linear|shared`・`--card-dim`（方策の頭。下）、学習用デッキの分布 `--deck-pool --opp-pool --opps-meta --opps-split --swap-max --gear-swap --deck-variants --opp-frac --swap-pool --deck-every`（下）。
 
@@ -96,6 +96,27 @@ python3 -m train.run --env gravy --out runs/g2 --opps-meta data/decks_meta/mirro
   損失は クリップした方策勾配 ＋ 0.5·価値の二乗誤差 × vf_coef − エントロピー（マスク込み）× ent_coef。勾配のノルムを切る。
 - `--amp` は bf16 の autocast（GradScaler 不要）。この CPU は AMX があり、幅 512 で推論 2.4 倍・更新 4 倍になった。
 - `--compile` は `torch.compile`（CPU で初回 約 25 秒）。おもちゃでは更新が約 25% 速く、損失は eager と一致した。
+
+### 学習率（`--lr`、`--lr-end`・`--lr-decay-iters`）
+
+既定は 3e-4 の固定。`--lr-end X --lr-decay-iters N` を付けると、下げ始めの反復 F から毎反復同じ割合で下げ、反復 F+N でちょうど X、その後は X のまま
+（反復 F+k は `lr·(X/lr)^(k/N)`。最初の反復 F+1 はすでに 1 段下がった値）。F は新しい学習なら 0、再開で指定を変えたときはチェックポイントの反復で、
+チェックポイントに残す。値は反復の番号だけで決まるので、途中で止めて続けても同じ列・同じ重みになる。使った値は `log.jsonl` の `lr`。
+
+再開のときの決まり:
+- 何も付けないか、付けた値がチェックポイントに残っている値と全部同じ（台本を同じコマンドで起動し直した）なら、チェックポイントの設定をそのまま続ける
+  （下げている途中ならその続き。下げ方は最初からにならない）。
+- 1 つでも違う値を付けたら、その時点から新しく始める。付けていない項目はチェックポイントの値を使う（学習率は、その時点で使っていた値）。
+  例: 固定で回していた続きを `--lr 1e-4` で下げる。`--lr-end 3e-5 --lr-decay-iters 10000` で今の値から下げ始める。
+  下げている途中や下げ終わった後に `--lr` だけ変えると、下げ方（X と N）は引き継がれ、その値からもう一度 N 反復かけて X まで下げる。
+- 下げるのをやめて固定にするのは `--lr-decay-iters 0`（今の値で固定。値も変えるなら `--lr Y --lr-decay-iters 0`）。
+  X が開始の値より大きい指定と、片方だけの指定はエラー。
+- チェックポイントに残る `lr` は、今の値ではなく下げ始めの基準の値。なので、下げている途中に元と同じ `--lr`（例: 1e-3 から下げている途中に
+  `--lr 1e-3`）を付けても「同じ値」とみなされて続きになり、1e-3 からの下げ直しにはならない（下げ直すなら値を少し変えるか、新しい `--lr-end`・
+  `--lr-decay-iters` を付ける）。
+
+経緯: 2026-12-14 に、3e-4 の固定では強さが頭打ちで、直近 3 個のチェックポイントの重みの平均が最新より強いことが分かった
+（それまでの `--resume` は `--lr` を黙ってチェックポイントの値に戻していた）。
 
 ### リーグ（過去の自分）
 - 先頭 `league_frac × N` 局（偶数に丸め）で、局の番号の偶奇で席 0/1 を交互に過去の自分にする。反復ごとにプールから 1 つ選び、
