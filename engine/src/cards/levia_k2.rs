@@ -396,6 +396,11 @@ pub fn normalize_choose(g: &Game, zone: u8, card: u8) -> Option<serde_json::Valu
     }
 }
 
+/// 許可のボタンの名前（snapshot の options_string）。
+pub fn button_label(o: Opt) -> Option<&'static str> {
+    (o.zone == Z_K2_MISC && o.idx < 4).then(|| MODE_NAMES[o.idx as usize])
+}
+
 /// AddPrePitchDecisionQueue の追放の分（NetworkingLibraries.php:3487-3497）: 許可が 1 つならそれに決め、2 つ以上ならボタンで選ぶ。
 pub fn add_prepitch_dq(g: &mut Game, from: u8, idx: u8) {
     if from != F_BANISH {

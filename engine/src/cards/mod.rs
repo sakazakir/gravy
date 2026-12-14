@@ -1230,7 +1230,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
                 g.p[dl].arsenal = 0;
                 g.p[dl].arsenal_up = false;
                 g.kn_hand_public(d, c);
-                g.add_graveyard(c, d, false);
+                g.add_graveyard_from(c, d, F_ARS, false); // DestroyArsenal は from "ARS"（CardSetters.php:552。v2 K2: Beast Within の誘発）
                 n = 1;
             }
             if n > 0 {

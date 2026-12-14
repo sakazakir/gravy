@@ -115,10 +115,12 @@ fn card_table_ids_and_implemented() {
 #[test]
 fn config_accepts_all_pool_cards_and_rejects_unknown() {
     assert!(CARDS.iter().skip(1).take(N_V11).all(|c| c.implemented), "未実装の印のカードが残っている");
-    // v2（Levia）の未実装のカードは拒否する（Blasmophet は Talishar のトークンで、デッキに入れるカードではない）
-    assert!(!CARDS[BLASMOPHET_THE_SOUL_HARVESTER as usize].implemented);
+    // v2（Levia）の未実装のカードは拒否する（v2 K2: Blasmophet のトークンは実装済みになったので、未実装のカードを表から探す）
     let deck = std::fs::read_to_string("../data/decks/gravy_best_1207.json").unwrap();
-    assert!(Config::from_deck_json(&deck.replacen("\"deck\": {", "\"deck\": {\"blasmophet_the_soul_harvester\": 1, ", 1), 1).unwrap_err().contains("not implemented"));
+    if let Some(c) = CARDS.iter().skip(1).find(|c| !c.implemented) {
+        let bad = deck.replacen("\"deck\": {", &format!("\"deck\": {{\"{}\": 1, ", c.id), 1);
+        assert!(Config::from_deck_json(&bad, 1).unwrap_err().contains("not implemented"));
+    }
     assert!(Config::from_deck_json(&deck, 1).is_ok());
     let v11 = deck.replacen("\"deck\": {", "\"deck\": {\"loot_the_hold_blue\": 1, ", 1);
     assert_ne!(v11, deck, "デッキ JSON の形が想定と違う");
