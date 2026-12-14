@@ -61,6 +61,7 @@ class App:
         if ckpt:
             self.pol[False] = load_policy(ckpt, greedy=False)
             self.pol[True] = lambda o, m, _p=self.pol[False]: _p(o, m, True)
+        self.ai_lock = threading.Lock()
         self.probs = None   # 「AI の手」（人の局面で AI ならどう打つか）。AI の手と同じロックで方策を呼ぶ
         _pr = getattr(self.pol.get(False), "probs", None)
         if _pr is not None:
@@ -69,7 +70,6 @@ class App:
                     return _pr(o, m)
             self.probs = _probs
         self.games: dict[str, Game] = {}
-        self.ai_lock = threading.Lock()
         self.lock = threading.Lock()
         self.rec_lock = threading.Lock()
 

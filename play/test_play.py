@@ -356,7 +356,8 @@ def test_ai_hint(tmp_path):
     assert g.hint(probs)[1] is None and g.hints == 1 and len(seen) == 1   # 同じ局面は数えない
     a0 = v["legal"][0]["index"]
     assert g.act(a0) is None and g.current_hint() is None   # 打ったら消える
-    if g.over is None:
+    assert g.over is None
+    if True:
         assert g.hint(probs)[1] is None and g.hints == 2
         assert g.undo() is None and g.current_hint() is None and g.view()["hint"] is None   # 戻したら消える
     play_out(g, seed=5, max_moves=20000)
