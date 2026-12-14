@@ -289,8 +289,8 @@ def can_add(d: dict, c: str, db: CardDB) -> bool:
 # ---- 入れ替え・近傍・距離 ----
 
 def _minus(d: dict, c: str) -> dict:
-    """メインから c を 1 枚抜いた写し（deck だけ）。"""
-    x = {"deck": dict(d["deck"])}
+    """メインから c を 1 枚抜いた写し（deck と、クラスの判定に使う hero だけ）。"""
+    x = {"hero": d.get("hero"), "deck": dict(d["deck"])}
     x["deck"][c] -= 1
     if x["deck"][c] == 0:
         del x["deck"][c]

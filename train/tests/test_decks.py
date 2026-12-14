@@ -156,7 +156,11 @@ def test_rules_agree_python_rust_tools():
 def test_swap_neighbors_distance():
     rng = np.random.default_rng(1)
     cands = DB.main_pool()
-    assert len(cands) == 47  # プール 59 枚 − ヒーロー 1 − 装備 9 − トークン 2（v1.1 で全部実装済み）
+    # v2 の 47 枚の統合で Levia のカードも全部実装済み: メインの候補は 82 枚。Gravy のクラス・タレントに合うのは 50 枚
+    # （v1.1 の 47 枚 + Rockyard Rodeo・Exorcism・Violent Gusto）。swap・neighbors1 は can_add でクラスに合う札だけ足す
+    assert len(cands) == 82
+    gravy = [c for c in cands if DB.class_allowed(BASE["hero"], c)]
+    assert len(gravy) == 50
     for k in (1, 2, 3):
         x = D.swap(BASE, k, cands, rng, DB)
         assert D.n_main(x) == 60
@@ -164,7 +168,7 @@ def test_swap_neighbors_distance():
         assert D.is_legal(x, DB)
     nb = D.neighbors1(BASE, cands, DB)
     # 基本のリストは 3 枚の札が多いので、足せるのは 3 枚未満の札だけ
-    addable = [c for c in cands if BASE["deck"].get(c, 0) < DB.max_copies(c)]
+    addable = [c for c in gravy if BASE["deck"].get(c, 0) < DB.max_copies(c)]
     assert len(nb) == sum(1 for a in BASE["deck"] for b in addable if b != a)
     assert all(D.distance(BASE, y) == 1 and D.is_legal(y, DB) for y in nb)
     assert len({D.key(y) for y in nb}) == len(nb)
