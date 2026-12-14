@@ -204,3 +204,51 @@ def test_seat_view_is_relative():
         assert (e.obs[:, off] == 1).all()
         e.random_actions(a, t)
         e.step(a)
+
+
+def _counts(d):
+    """席ごとのカードの総数（全ゾーン。決定化で保存される）。"""
+    out = []
+    for k in ("p1", "p2"):
+        p = d["snapshot"][k]
+        out.append(sum(len(p[z]) for z in ("hand", "deck", "grave", "banish", "pitch", "arsenal", "auras", "items", "allies")))
+    return out
+
+
+def test_determinized_obs_and_determinize():
+    """determinized_obs: 局を複製して決定化した局面の観測。viewer の観測は 1 バイトも変わらず、元の局の状態も変わらない。
+    相手の隠れ札（critic 用の追加）は種によって変わる。determinize（その場で書き換え）は札の総数と viewer の観測を保つ。"""
+    env = E(4, 1, 3, decks=[DECK, DECK])
+    a = np.zeros(4, np.int64)
+    n_diff = n = 0
+    for t in range(240):
+        env.random_actions(a, 77 + t)
+        env.step(a)
+        if t % 12:
+            continue
+        st = bytes(env.get_state())
+        for i in range(4):
+            v = int(env.seat[i])
+            o, c = env.determinized_obs(i, v, [1, 2, 3, 4])
+            assert o.shape == (4, E.OBS_DIM) and c.shape == (4, E.COBS_DIM)
+            assert (o == env.obs[i]).all()   # viewer の観測は変わらない
+            n += 1
+            n_diff += int(any((c[k] != c[0]).any() for k in range(1, 4)))
+        assert bytes(env.get_state()) == st   # 元の局は変えない
+        # その場の決定化は複製した VecEnv で
+        e2 = E(4, 1, 3, decks=[DECK, DECK])
+        e2.set_state(st)
+        before = [json.loads(e2.describe(i)) for i in range(4)]
+        obs0 = e2.obs.copy()
+        for i in range(4):
+            e2.determinize(i, int(e2.seat[i]), 1000 + t + i)
+        for i in range(4):
+            d = json.loads(e2.describe(i))
+            assert _counts(d) == _counts(before[i])
+            assert (e2.obs[i] == obs0[i]).all()
+            assert e2.mask[i].sum() >= 1
+    assert n_diff > n // 4, (n_diff, n)   # 隠れ札は実際に並べ直される
+    with pytest.raises(ValueError):
+        env.determinized_obs(9, 0, [1])
+    with pytest.raises(ValueError):
+        env.determinized_obs(0, 2, [1])

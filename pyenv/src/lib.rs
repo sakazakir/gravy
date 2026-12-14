@@ -332,6 +332,44 @@ mod py {
                     PyArray1::from_slice(py, &self.core.last_turns)
                 }
 
+                /// 局 i を複製して `viewer` から見て決定化した局面ごとに（種 `seeds` の数だけ）、`viewer` から見た観測と critic 用の追加を返す
+                /// （(K, OBS_DIM), (K, COBS_DIM)）。局 i の状態は変えない（人の対局の局面評価用）。おもちゃはエラー。
+                fn determinized_obs<'py>(&self, py: Python<'py>, i: usize, viewer: u8, seeds: Vec<u64>)
+                    -> PyResult<(Bound<'py, PyArray2<u8>>, Bound<'py, PyArray2<u8>>)> {
+                    let e = self.core.envs.get(i).ok_or_else(|| PyValueError::new_err("i が範囲外"))?;
+                    if viewer > 1 {
+                        return Err(PyValueError::new_err("viewer は 0 か 1"));
+                    }
+                    let (od, cd) = (<$game as EnvCore>::OBS_DIM, <$game as EnvCore>::COBS_DIM);
+                    let mut o = vec![0u8; seeds.len() * od];
+                    let mut c = vec![0u8; seeds.len() * cd];
+                    for (k, &sd) in seeds.iter().enumerate() {
+                        if !e.determinized_obs(viewer, sd, &mut o[k * od..(k + 1) * od], &mut c[k * cd..(k + 1) * cd]) {
+                            return Err(PyValueError::new_err("このゲームは決定化に対応していない"));
+                        }
+                    }
+                    let o = numpy::PyArray1::from_vec(py, o).reshape([seeds.len(), od])?;
+                    let c = numpy::PyArray1::from_vec(py, c).reshape([seeds.len(), cd])?;
+                    Ok((o, c))
+                }
+
+                /// 局 i の隠れ札を `viewer` から見て決定化する（その場で書き換え、観測を書き直す）。局 i の相手の手札と山札が配り直される
+                /// ので、人の対局には呼ばない（打ち直しの道具用）。合法手は数え直すが、合法手が 1 つでも自動では進めない
+                /// （viewer が手番でないと、ふだんは出ない判断点のまま止まりうる。viewer = 手番の席で呼ぶのが基本）。おもちゃはエラー。
+                fn determinize(&mut self, py: Python<'_>, i: usize, viewer: u8, seed: u64) -> PyResult<()> {
+                    if viewer > 1 {
+                        return Err(PyValueError::new_err("viewer は 0 か 1"));
+                    }
+                    let e = self.core.envs.get_mut(i).ok_or_else(|| PyValueError::new_err("i が範囲外"))?;
+                    if !e.determinize(viewer, seed) {
+                        return Err(PyValueError::new_err("このゲームは決定化に対応していない"));
+                    }
+                    let b = self.bufs(py);
+                    let core = &self.core;
+                    py.detach(|| unsafe { core.rewrite_obs(b) });
+                    Ok(())
+                }
+
                 /// 局 i の今の局面と合法手の説明（JSON の文字列。おもちゃは空文字列）。
                 fn describe(&self, i: usize) -> PyResult<String> {
                     self.core.envs.get(i).map(|e| e.describe()).ok_or_else(|| PyValueError::new_err("i が範囲外"))
