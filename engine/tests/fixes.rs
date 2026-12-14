@@ -357,6 +357,43 @@ fn stolen_gold_counts_as_created() {
     assert_eq!(g.p[1].items.as_slice(), &[GOLD]);
 }
 
+/// StealItem（ItemAbilities.php:324-325）: コントロールを得たアイテムは、受け取った側のアイテムの先頭に入る
+/// （`array_splice($destItems, 0, 0, $block)`）。Gold だけなら並びは見えないが、受け取る側が Goldkiss Rum を持っていると見える。
+/// 方策の fuzz（反復 23577 のチェックポイント、seed 24009 #173 ほか 5 局）。
+#[test]
+fn stolen_item_goes_to_front() {
+    let mut g = setup(&[], &[], &[], &[]);
+    g.p[1].items.push(GOLDKISS_RUM);
+    g.p[1].items.push(GOLD);
+    g.steal_item(GOLD, 1);
+    assert_eq!(g.p[1].items.as_slice(), &[GOLD, GOLDKISS_RUM, GOLD]);
+    assert_eq!(g.p[1].gold_created, 1);
+}
+
+/// 同じことを Gold-Baited Hook のヒット時の効果で通す: Goldkiss Rum を持つ側が相手の Gold を奪うと、Gold は Rum の前に入る。
+#[test]
+fn hook_steal_puts_gold_before_rum() {
+    let mut g = setup(&[], &[], &[], &[]);
+    g.p[0].allies[0] = Ally { card: RIGGERMORTIS_YELLOW, status: 2, life: 4, uid: 101, ..Default::default() };
+    g.p[0].n_allies = 1;
+    g.p[0].res = 3;
+    g.p[0].items.push(GOLDKISS_RUM);
+    g.p[1].items.push(GOLD);
+    g.add_effect(E_HOOK, 0, 0);
+    act(&mut g, Action::new(A_ALLY, 0));
+    // 奪える Gold が 1 つだけなので選択は出ない。ヒットして Hook の効果が解決するまでパスで進める
+    for _ in 0..40 {
+        if g.p[1].items.is_empty() {
+            break;
+        }
+        let l = legal(&g);
+        g.step(if l.contains(&PASS) { PASS } else { l[0] });
+    }
+    assert!(g.p[1].items.is_empty(), "Hook の効果で Gold を奪っていない");
+    assert_eq!(g.p[0].items.as_slice(), &[GOLD, GOLDKISS_RUM]);
+    assert_eq!(g.p[0].gold_created, 1);
+}
+
 /// RemoveAllyEffects（AllyAbilities.php:118）: 相手の最初の Chum の効果の対象が死んだ Ally のときだけ消す。2 つ目の効果の対象が
 /// 死んでも残る。trace g2008 #482。
 #[test]

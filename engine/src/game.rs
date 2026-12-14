@@ -497,9 +497,11 @@ impl Game {
 
     /// コントロールを得る（MZOP GAINCONTROL → StealItem、ItemAbilities.php:292-298）。Gold なら受け取った側の
     /// CS_NumGoldCreated が増える（Tip the Barkeep で渡された Gold も。trace g1003 #49）。
+    /// 受け取った側のアイテムの先頭に入る（`array_splice($destItems, 0, 0, $block)`、ItemAbilities.php:324-325）。
+    /// 新しく作るアイテム（put_item）は末尾なので、Goldkiss Rum を持つ側が Gold を奪うと並びが変わる。
     pub fn steal_item(&mut self, card: u8, dest: u8) {
         let dl = dest as usize;
-        self.p[dl].items.push(card);
+        self.p[dl].items.insert(0, card);
         if card == GOLD {
             self.p[dl].gold_created = self.p[dl].gold_created.saturating_add(1);
             self.undestroy_hook(dest);
