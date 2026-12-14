@@ -1199,6 +1199,7 @@ impl Game {
     /// DestroyAlly: 墓地へ（Chum の効果も消す）。
     pub fn destroy_ally(&mut self, player: u8, i: usize) {
         let a = self.p[player as usize].remove_ally(i);
+        cards::levia_k2::ally_removed(self, a); // v2 K2: RemoveAllyEffects（Hunger の効果）
         cards::v11_k3::ally_destroyed(self, player, a); // v1.1 K3: 死亡時の能力（AllyDestroyedAbility）は墓地より先
         // RemoveAllyEffects: Chum の「攻撃対象にしなければならない」。相手の最初の Chum の効果の対象がこの Ally のときだけ
         // それを消す（AllyAbilities.php:118。2 つ目以降の効果の対象が死んでも残る。trace g2008 #482）
@@ -1504,6 +1505,7 @@ impl Game {
         self.main = 1 - self.main;
         self.current = self.main;
         cards::levia::start_turn(self); // v2: StartTurnAbilities の装備（Carrion Husk）
+        cards::levia_k2::start_turn(self); // v2 K2: AllyStartTurnAbilities（Hunger の効果）
         self.add_layer(Layer { kind: LK_STARTTURN, player: self.main, ..Default::default() });
         self.layer_prio = [true, true];
         self.process_dq();

@@ -117,9 +117,9 @@ const V2_EFF_NAMES: [&str; 7] = ["eff.endless_maw", "eff.dread_screamer_r", "eff
 /// v2 の区間（観測の末尾に足した。既存の区間の名前・並びは変えない）: 席ごとに追放・Blood Debt・6 以上のパワーの数（8）と効果（7）、
 /// 全体に Blood Debt の誘発の層（1）
 const V2_DIM: usize = 2 * (8 + V2_EFF_IDS.len()) + 1;
-/// v2 K2 の区間（さらに末尾に足した。cards/levia_k2.rs）: 席ごとに効果 6 つと「追放領域のプレイできるカードの数」（7）、
-/// 全体に複数選択のフェイズ・選んだ枚数・追放からのプレイ中・追放からの攻撃（4）
-const K2_DIM: usize = 2 * 7 + 4;
+/// v2 K2 の区間（さらに末尾に足した。cards/levia_k2.rs）: 席ごとに効果 6 つと「追放領域のプレイできるカードの数」・
+/// Gate to i'Arathael（オーラ）の数（8）、全体に複数選択のフェイズ・選んだ枚数・追放からのプレイ中・追放からの攻撃（4）
+const K2_DIM: usize = 2 * 8 + 4;
 
 /// 方策の観測の長さ。
 pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM + V2_DIM + K2_DIM;
@@ -589,8 +589,9 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
             s.s(pre, "eff.soul_harvest", eff[3], 6);
             s.s(pre, "eff.gate", eff[4], 2);
             s.s(pre, "eff.hunger", eff[5], 2);
-            let n = if g.n_eff == 0 { 0 } else { (0..g.p[who as usize].banish.len()).filter(|&i| k2::banish_modes(g, who, i) != 0).count() };
+            let n = if g.n_eff == 0 && g.p[who as usize].ban_tt == 0 { 0 } else { (0..g.p[who as usize].banish.len()).filter(|&i| k2::banish_modes(g, who, i) != 0).count() };
             s.s(pre, "banish_playable", n as i32, 3);
+            s.s(pre, "aura.gate", g.p[who as usize].auras.count(crate::cards_gen::GATE_TO_IARATHAEL) as i32, 3);
         }
         let multi = g.phase == k2::PH_K2_MULTI || g.turn2 == k2::PH_K2_MULTI;
         s.s("k2.", "phase_multi", multi as i32, 1);

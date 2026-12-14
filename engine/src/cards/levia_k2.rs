@@ -32,6 +32,23 @@ pub const OP_K2_MODE_PROMPT: u8 = 78;
 /// SETCLASSSTATE CS_BanishPlayMode（:3495）
 pub const OP_K2_MODE_SET: u8 = 79;
 
+/// Pull from Beyond: Opt 2 の後の AWAIT（デッキの上を追放し、青なら Gate to i'Arathael。IARCards.php:1385-1390）
+pub const OP_K2_PULL: u8 = 80;
+/// Pull from Beyond の OPT のプロンプト（v11_k2 の OP_C_OPT_FIND・OP_C_OPT_DO と組む。プロンプトのカードだけ違う）
+pub const OP_K2_OPT_PROMPT: u8 = 81;
+/// Gate to i'Arathael の対象: MYBANISH の Blood Debt の A・AA → CHOOSEMULTIZONE（SetTargets、IARCards.php:940-944）
+pub const OP_K2_GATE_OPTS: u8 = 82;
+/// 選んだ追放のカードを Gate の層の target に（追放領域の位置 + 1）
+pub const OP_K2_GATE_SET: u8 = 83;
+/// Unique の規則（CheckUnique、IARShared.php:84-127）: 同じ Moniker の Ally から 1 体を選ぶ（may:false）
+pub const OP_K2_UNIQUE_OPTS: u8 = 84;
+/// ProcessUniqueAwait（IARShared.php:129-138）: 選んだ Ally を取り除き、もう一度確かめる
+pub const OP_K2_UNIQUE_DO: u8 = 85;
+/// Blasmophet, the Insatiable Hunger の終了フェイズ: MYHAND → MAYCHOOSEMULTIZONE（IARCards.php:1455-1462）。続きは OP_K2_BLAS_DO
+pub const OP_K2_HUNGER_OPTS: u8 = 86;
+/// このターンに Blood Debt を追放していなければ Ally を破壊（SpecificLogic、IARCards.php:1476-1484）。p = Ally の位置
+pub const OP_K2_HUNGER_CHECK: u8 = 87;
+
 // ---- 選択のゾーン（11・13）----
 /// 追放領域のカード（優先権のある判断点では「追放からプレイ」= mode 14。正規化入力 {"t":"play","from":"banish"}）
 pub const Z_MYBANISH: u8 = 11;
@@ -65,7 +82,7 @@ pub const E_SOUL6: u8 = 118;
 
 /// "gate_to_iarathael"（追放領域の 1 枚をプレイできる。IARCards.php:903-950）。uid = 追放領域の位置 | 1<<8
 pub const E_GATE: u8 = 119;
-/// "blasmophet_the_insatiable_hunger"（追放領域の Blood Debt の A・AA を 1 回プレイできる。IARCards.php:1444-1506）
+/// "blasmophet_the_insatiable_hunger"（追放領域の Blood Debt の A・AA を 1 回プレイできる。IARCards.php:1444-1506）。uid = その Ally の uid
 pub const E_HUNGER: u8 = 120;
 
 #[inline]
@@ -94,6 +111,8 @@ pub fn effect_card(id: u8) -> u8 {
     match id {
         E_HORROR_BUFF | E_HORROR_GA | E_HORROR_PLAY => SHADOWREALM_HORROR_RED,
         E_SOUL1..=E_SOUL6 => SOUL_HARVEST_BLUE,
+        E_GATE => GATE_TO_IARATHAEL,
+        E_HUNGER => BLASMOPHET_THE_INSATIABLE_HUNGER,
         _ => 0,
     }
 }
@@ -143,7 +162,17 @@ pub const TR_K2_GRAVE: u8 = 51;
 pub fn is_mine(c: u8) -> bool {
     matches!(
         c,
-        DEADWOOD_RUMBLER_BLUE | BEAST_WITHIN_YELLOW | DOOMSDAY_BLUE | BLASMOPHET_THE_SOUL_HARVESTER | SOUL_HARVEST_BLUE | SHADOWREALM_HORROR_RED
+        DEADWOOD_RUMBLER_BLUE
+            | BEAST_WITHIN_YELLOW
+            | DOOMSDAY_BLUE
+            | BLASMOPHET_THE_SOUL_HARVESTER
+            | SOUL_HARVEST_BLUE
+            | SHADOWREALM_HORROR_RED
+            | PULL_FROM_BEYOND_BLUE
+            | RITES_OF_NIGHTFALL_BLUE
+            | GOREMASS_SUMMONING_BLUE
+            | BLASMOPHET_THE_INSATIABLE_HUNGER
+            | GATE_TO_IARATHAEL
     )
 }
 
@@ -229,7 +258,10 @@ pub fn legal_multi(g: &Game, out: &mut ActionList) {
 }
 
 /// PayAdditionalCosts（この担当のカード。手札・アーセナル・追放からのプレイ）。
-pub fn pay_additional_costs(g: &mut Game, card: u8, from: u8) {
+pub fn pay_additional_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
+    if from == F_PLAY && card == GATE_TO_IARATHAEL {
+        return gate_pay(g, idx);
+    }
     if from == F_EQUIP || from == F_PLAY {
         return;
     }
@@ -355,8 +387,10 @@ pub fn apply_choose(g: &mut Game, zone: u8, card: u8) -> bool {
 }
 
 /// 正規化入力（照合用）: 追放からのプレイと、許可のボタン。
-pub fn normalize_choose(zone: u8, card: u8) -> Option<serde_json::Value> {
+pub fn normalize_choose(g: &Game, zone: u8, card: u8) -> Option<serde_json::Value> {
     match zone {
+        // 決定キューの選択（Gate の対象）
+        Z_MYBANISH if matches!(g.phase, PH_CHOOSEMZ | PH_MAYCHOOSEMZ) => Some(serde_json::json!({"t": "choose", "zone": "mybanish", "card": ci(card).id})),
         Z_MYBANISH => Some(serde_json::json!({"t": "play", "from": "banish", "card": ci(card).id})),
         Z_K2_MISC if card < 4 => Some(serde_json::json!({"t": "button", "label": MODE_NAMES[card as usize]})),
         _ => None,
@@ -458,16 +492,34 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             g.add_dq(OP_K2_BLAS_OPTS, p, 0, false);
             g.add_dq(OP_K2_BLAS_DO, p, 0, true);
         }
+        // IARCards.php:922-930: 対象の追放のカードに「このターンにプレイしてよい」
+        (F_PLAY, GATE_TO_IARATHAEL) => {
+            if l.target > 0 {
+                g.add_effect(E_GATE, p, (l.target - 1) | 1 << 8);
+            }
+        }
         (F_PLAY, _) | (F_EQUIP, _) => {}
         // MONCards.php:965-968: 攻撃時の誘発を層に積む
         (_, DEADWOOD_RUMBLER_BLUE) => {
             g.add_layer(Layer { kind: LK_TRIGGER, player: p, card: l.card, ability: TR_K2_ATTACK, ..Default::default() });
         }
-        // MONTalent.php:65-67: PlayAlly（トークン。status 2・体力 6: AllyAbilities.php:36-38）
-        (_, DOOMSDAY_BLUE) => {
-            let uid = g.new_uid();
-            let life = ci(BLASMOPHET_THE_SOUL_HARVESTER).ally_health;
-            g.p[p as usize].add_ally(Ally { card: BLASMOPHET_THE_SOUL_HARVESTER, status: 2, life, tapped: false, uid, power: 0 });
+        // MONTalent.php:65-67: PlayAlly（トークン。status 2・体力 6: AllyAbilities.php:36-38）。PlayAlly の最後に CheckUnique
+        // （AllyAbilities.php:73。Moniker は "blasmophet" なので Hunger と同じ組）
+        (_, DOOMSDAY_BLUE) => play_ally(g, p, BLASMOPHET_THE_SOUL_HARVESTER),
+        // IARCards.php:1426-1441 → 1380-1383: Opt 2 → デッキの上を追放（OPT の FIND が PASS なら続きは飛ぶ: subsequent）
+        (_, PULL_FROM_BEYOND_BLUE) => {
+            g.add_dq(v11_k2::OP_C_OPT_FIND, p, 2, false);
+            g.add_dq(OP_K2_OPT_PROMPT, p, 0, true);
+            g.add_dq(v11_k2::OP_C_OPT_DO, p, 0, false);
+            g.add_dq(OP_K2_PULL, p, 0, true);
+        }
+        // IARCards.php:6873-6876
+        (_, RITES_OF_NIGHTFALL_BLUE) => g.p[p as usize].auras.push(GATE_TO_IARATHAEL),
+        // IARCards.php:7274-7280: このターンに 6 以上のパワーのカードを追放していれば Blasmophet, the Insatiable Hunger
+        (_, GOREMASS_SUMMONING_BLUE) => {
+            if g.p[p as usize].num6_ban > 0 {
+                play_ally(g, p, BLASMOPHET_THE_INSATIABLE_HUNGER);
+            }
         }
         _ => {}
     }
@@ -489,6 +541,160 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
         // CardLogic.php:2225-2227
         BEAST_WITHIN_YELLOW => g.add_dq(OP_K2_BEAST, p, 0, false),
         _ => {}
+    }
+}
+
+// ======================= トークン: Ally（Blasmophet）=======================
+/// 名前に Blasmophet を含む Ally（Moniker "blasmophet"、CardDictionary.php:4879-4884）。
+#[inline]
+fn is_blasmo(c: u8) -> bool {
+    matches!(c, BLASMOPHET_THE_INSATIABLE_HUNGER | BLASMOPHET_THE_SOUL_HARVESTER)
+}
+
+/// PlayAlly（AllyAbilities.php:3-75）: トークンの Ally を出し、EntersArenaAbility（Hunger は自分の uid つきの効果。
+/// IARCards.php:1499-1501 → 1486-1489）、最後に CheckUnique。
+fn play_ally(g: &mut Game, p: u8, card: u8) {
+    let pl = p as usize;
+    let uid = g.new_uid();
+    let n0 = g.p[pl].n_allies;
+    g.p[pl].add_ally(Ally { card, status: 2, life: ci(card).ally_health, tapped: false, uid, power: 0 });
+    if g.p[pl].n_allies == n0 {
+        return; // 溢れ
+    }
+    if card == BLASMOPHET_THE_INSATIABLE_HUNGER {
+        g.add_effect(E_HUNGER, p, uid);
+    }
+    check_unique(g, p);
+}
+
+/// CheckUnique（IARShared.php:84-127）: Unique の Ally（Hunger）があり、同じ Moniker の Ally が 2 体以上なら 1 体を選んで取り除く。
+fn check_unique(g: &mut Game, p: u8) {
+    let al = g.p[p as usize].allies();
+    if al.iter().any(|a| a.card == BLASMOPHET_THE_INSATIABLE_HUNGER) && al.iter().filter(|a| is_blasmo(a.card)).count() > 1 {
+        g.add_dq(OP_K2_UNIQUE_OPTS, p, 0, false);
+        g.add_dq(OP_K2_UNIQUE_DO, p, 0, true);
+    }
+}
+
+/// Unique の規則の選択か（Ally をスロットで区別する。v11_k3::is_ally_slot_prompt から）。
+#[inline]
+pub fn is_unique_prompt(g: &Game) -> bool {
+    g.phase == PH_CHOOSEMZ && g.n_dq > 0 && g.dq[0].op == OP_K2_UNIQUE_DO
+}
+
+/// InterchangeableChoices（AI/PlayerMacros.php:264-294）の K2 の分。None なら既定の判定。
+/// Unique: どれかの Ally の uid を今ターンの効果（Hunger）が指していれば入れ替えられない。
+/// 追放領域（Gate の対象）: 同じカード・同じ状態（TT の印）で、どの位置も Gate の効果・層から指されていないこと。
+pub fn interchangeable(g: &Game) -> Option<bool> {
+    let p = g.current;
+    let me = &g.p[p as usize];
+    let opts = &g.opts[..g.n_opts as usize];
+    if is_unique_prompt(g) {
+        let pointed = opts.iter().any(|o| {
+            let uid = me.allies[o.idx as usize].uid;
+            g.eff[..g.n_eff as usize].iter().any(|e| e.id == E_HUNGER && e.uid == uid)
+        });
+        return if pointed { Some(false) } else { None };
+    }
+    if opts[0].zone != Z_MYBANISH {
+        return None;
+    }
+    let f = opts[0].idx as usize;
+    let tt = |i: usize| i < 128 && me.ban_tt >> i & 1 != 0;
+    for o in opts {
+        let i = o.idx as usize;
+        if o.zone != Z_MYBANISH || me.banish.c[i] != me.banish.c[f] || tt(i) != tt(f) || window_effect(g, p, E_GATE, i).is_some() {
+            return Some(false);
+        }
+        if g.layers().iter().any(|l| l.kind == LK_CARD && l.card == GATE_TO_IARATHAEL && l.player == p && l.target == i as u16 + 1) {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
+/// 手番の始め（AllyStartTurnAbilities、AllyAbilities.php:220-245）: 手番 → 非手番の順に、Hunger ごとに効果を足す
+/// （StartTurnAbility / OppStartTurnAbility、IARCards.php:1491-1497）。
+pub fn start_turn(g: &mut Game) {
+    for p in [g.main, 1 - g.main] {
+        for i in 0..g.p[p as usize].n_allies as usize {
+            let a = g.p[p as usize].allies[i];
+            if a.card == BLASMOPHET_THE_INSATIABLE_HUNGER {
+                g.add_effect(E_HUNGER, p, a.uid);
+            }
+        }
+    }
+}
+
+/// 終了フェイズの始まり（AllyBeginEndPhaseTriggers、AllyAbilities.php:485-518）: 手番 → 非手番の順に、Hunger ごとに
+/// 「手札があれば 1 枚追放してよい → このターンに Blood Debt を追放していなければ破壊」を決定キューに積む（IARCards.php:1455-1474）。
+pub fn end_step(g: &mut Game) {
+    for p in [g.main, 1 - g.main] {
+        for i in 0..g.p[p as usize].n_allies as usize {
+            if g.p[p as usize].allies[i].card != BLASMOPHET_THE_INSATIABLE_HUNGER {
+                continue;
+            }
+            if !g.p[p as usize].hand.is_empty() {
+                g.add_dq(OP_K2_HUNGER_OPTS, p, 0, false);
+                g.add_dq(OP_K2_BLAS_DO, p, 0, true);
+            }
+            g.add_dq(OP_K2_HUNGER_CHECK, p, i as u16, false);
+        }
+    }
+}
+
+/// Ally が場を離れたとき（RemoveAllyEffects、AllyAbilities.php:110-116）: Hunger の uid の効果を消す。
+pub fn ally_removed(g: &mut Game, a: Ally) {
+    if a.card == BLASMOPHET_THE_INSATIABLE_HUNGER {
+        if let Some(k) = (0..g.n_eff as usize).find(|&k| g.eff[k].id == E_HUNGER && g.eff[k].uid == a.uid) {
+            g.remove_effect_at(k);
+        }
+    }
+}
+
+// ======================= トークン: オーラ（Gate to i'Arathael）=======================
+/// Gate の対象（MYBANISH:bloodDebtOnly=true;type=A / AA、IARCards.php:914-920。裏向きは出ない）。
+#[inline]
+fn gate_target_ok(c: u8) -> bool {
+    c & FACE_DOWN == 0 && ci(c).blood_debt && matches!(ci(c).ty, TY_ACTION | TY_ATTACK)
+}
+
+/// オーラの起動（mode 22。行動は A_ITEM(GATE_TO_IARATHAEL)、正規化入力 {"t":"aura"}）。Instant（AbilityType "I"）・コスト 1・
+/// 対象が無ければ IsPlayRestricted（IARCards.php:932-949）。
+pub fn aura_moves(g: &Game, p: u8, phase: u8, strict: bool, out: &mut ActionList) {
+    let me = &g.p[p as usize];
+    if me.auras.find(GATE_TO_IARATHAEL).is_none() || !matches!(phase, PH_M | PH_A | PH_D | PH_INSTANT) {
+        return;
+    }
+    if !me.banish.as_slice().iter().any(|&c| gate_target_ok(c)) || (strict && !super::affordable(g, p, 1, 0)) {
+        return;
+    }
+    out.push(Action::new(A_ITEM, GATE_TO_IARATHAEL));
+}
+
+/// A_ITEM(GATE) の適用。処理したら true。
+pub fn apply_aura(g: &mut Game, card: u8) -> bool {
+    if card != GATE_TO_IARATHAEL {
+        return false;
+    }
+    let p = g.current as usize;
+    if let Some(i) = g.p[p].auras.find(card) {
+        g.play_card(card, F_PLAY, i as u8);
+    }
+    true
+}
+
+/// PayAdditionalCosts（IARCards.php:940-944）: 対象を選ぶ（SetTargets）決定キューを積み、Gate を破壊する（トークンは消える）。
+fn gate_pay(g: &mut Game, idx: u8) {
+    let p = g.current;
+    g.add_dq(OP_K2_GATE_OPTS, p, 0, false);
+    g.add_dq(OP_K2_GATE_SET, p, 0, true);
+    let au = &mut g.p[p as usize].auras;
+    let i = idx as usize;
+    if i < au.len() && au.c[i] == GATE_TO_IARATHAEL {
+        au.remove(i);
+    } else if let Some(k) = au.find(GATE_TO_IARATHAEL) {
+        au.remove(k);
     }
 }
 
@@ -647,6 +853,76 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 g.add_effect(E_SOUL1 + bd.min(6) - 1, p, 0);
             }
             Ret::Static(Lr::Num(bd as i16))
+        }
+        OP_K2_PULL => {
+            let c = banish_top(g, p);
+            if c != 0 && ci(c).pitch == 3 {
+                g.p[pl].auras.push(GATE_TO_IARATHAEL);
+            }
+            Ret::Static(Lr::Card(c))
+        }
+        OP_K2_OPT_PROMPT => prompt(g, PH_OPT, PULL_FROM_BEYOND_BLUE),
+        OP_K2_GATE_OPTS => {
+            g.n_opts = 0;
+            for i in 0..g.p[pl].banish.len() {
+                if gate_target_ok(g.p[pl].banish.c[i]) {
+                    push_opt(g, Z_MYBANISH, i);
+                }
+            }
+            if g.n_opts == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            prompt(g, PH_CHOOSEMZ, GATE_TO_IARATHAEL)
+        }
+        OP_K2_GATE_SET => {
+            if let Lr::Mz(Z_MYBANISH, i) = last {
+                if let Some(k) = (0..g.n_layers as usize).find(|&k| g.layers[k].kind == LK_CARD && g.layers[k].card == GATE_TO_IARATHAEL && g.layers[k].player == p) {
+                    g.layers[k].target = i as u16 + 1;
+                }
+            }
+            Ret::Static(last)
+        }
+        OP_K2_UNIQUE_OPTS => {
+            g.n_opts = 0;
+            for i in 0..g.p[pl].n_allies as usize {
+                if is_blasmo(g.p[pl].allies[i].card) {
+                    push_opt(g, Z_MYALLY, i);
+                }
+            }
+            if g.n_opts < 2 {
+                g.n_opts = 0;
+                return Ret::Static(Lr::Pass);
+            }
+            prompt(g, PH_CHOOSEMZ, BLASMOPHET_THE_INSATIABLE_HUNGER)
+        }
+        OP_K2_UNIQUE_DO => {
+            if let Lr::Mz(Z_MYALLY, i) = last {
+                if (i as usize) < g.p[pl].n_allies as usize {
+                    // Destroy(skipDestroy: true)。このプールの Blasmophet に破壊時の能力は無い
+                    g.destroy_ally(p, i as usize);
+                }
+            }
+            check_unique(g, p);
+            Ret::Static(Lr::Num(0))
+        }
+        OP_K2_HUNGER_OPTS => {
+            let n = g.p[pl].hand.len();
+            g.n_opts = 0;
+            for i in 0..n {
+                push_opt(g, Z_MYHAND, i);
+            }
+            if n == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            g.ctx = BLASMOPHET_THE_INSATIABLE_HUNGER;
+            prompt(g, PH_MAYCHOOSEMZ, BLASMOPHET_THE_INSATIABLE_HUNGER)
+        }
+        OP_K2_HUNGER_CHECK => {
+            let i = f.p as usize;
+            if i < g.p[pl].n_allies as usize && g.p[pl].allies[i].card == BLASMOPHET_THE_INSATIABLE_HUNGER && g.p[pl].bd_banished == 0 {
+                g.destroy_ally(p, i);
+            }
+            Ret::Static(Lr::Num(0))
         }
         _ => {
             debug_assert!(false, "unknown K2 op {}", f.op);

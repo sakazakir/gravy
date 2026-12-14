@@ -175,6 +175,7 @@ impl Game {
             crate::cards::v11_k2::Z_OPT => o.idx, // v1.1 K2: OPT で見ているカード（ID そのもの）
             Z_MYARS => self.p[me].arsenal,
             crate::cards::levia_k2::Z_K2_MISC => o.idx, // v2 K2: 番号そのもの
+            crate::cards::levia_k2::Z_MYBANISH => self.p[me].banish.c[i] & 0x7f, // v2 K2
             _ => 0,
         }
     }
@@ -266,6 +267,7 @@ impl Game {
                             out.push(Action::new(A_ITEM, c));
                         }
                     }
+                    cards::levia_k2::aura_moves(self, p, phase, strict, out); // v2 K2: オーラの起動（Gate to i'Arathael）
                     // Ally
                     for i in 0..me.n_allies as usize {
                         if cards::ally_playable(self, p, i, phase, main_ok, strict) {
@@ -415,6 +417,7 @@ impl Game {
                 }
                 self.play_card(c, F_EQUIP, arg);
             }
+            A_ITEM if cards::levia_k2::apply_aura(self, arg) => {} // v2 K2: オーラの起動
             A_ITEM => {
                 let Some(i) = self.p[pl].items.find(arg) else { return };
                 self.play_card(arg, F_PLAY, i as u8);
@@ -591,6 +594,7 @@ impl Game {
 
     /// InterchangeableChoices: 同じゾーンで同じ状態のカードだけなら選ぶ意味がない。
     fn interchangeable(&self) -> bool {
+        if let Some(r) = cards::levia_k2::interchangeable(self) { return r; } // v2 K2: Unique の規則・Gate の対象
         let z = self.opts[0].zone;
         if !matches!(z, Z_MYHAND | Z_MYGRAVE | Z_MYITEMS | Z_MYALLY) {
             return false;

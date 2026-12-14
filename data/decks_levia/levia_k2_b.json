@@ -1,0 +1,38 @@
+{
+  "name": "levia_k2_b（K2 の照合用: Pull from Beyond・Rites of Nightfall・Goremass Summoning と Gate・Hunger、ほか K2 の全カード。人間のリストではない）",
+  "hero": "levia_shadowborn_abomination",
+  "weapons": [
+    "hexagore_the_death_hydra"
+  ],
+  "equip": [
+    "crown_of_providence",
+    "savage_sash",
+    "gauntlets_of_tyrannical_rex",
+    "scabskin_leathers"
+  ],
+  "inventory": [],
+  "deck": {
+    "pull_from_beyond_blue": 3,
+    "rites_of_nightfall_blue": 3,
+    "goremass_summoning_blue": 3,
+    "dread_screamer_red": 3,
+    "dread_screamer_blue": 3,
+    "boneyard_marauder_red": 3,
+    "endless_maw_red": 3,
+    "graveling_growl_red": 3,
+    "graveling_growl_yellow": 3,
+    "diabolic_offering_blue": 3,
+    "deadwood_rumbler_blue": 3,
+    "beast_within_yellow": 3,
+    "shadowrealm_horror_red": 3,
+    "doomsday_blue": 1,
+    "soul_harvest_blue": 1,
+    "wrecker_romp_blue": 3,
+    "bloodrush_bellow_yellow": 3,
+    "rockyard_rodeo_blue": 3,
+    "engulfing_shadows_yellow": 3,
+    "back_alley_breakline_blue": 3,
+    "sink_below_red": 3,
+    "fearless_confrontation_blue": 2
+  }
+}

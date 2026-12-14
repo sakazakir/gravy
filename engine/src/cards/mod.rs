@@ -365,7 +365,7 @@ pub fn can_play_as_instant(g: &Game, card: u8, from: u8, _idx: u8) -> bool {
     match from {
         F_EQUIP => matches!(card, GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS) || v11_k4::equip_is_instant(card),
         F_PLAY => match card {
-            GOLDKISS_RUM => true,
+            GOLDKISS_RUM | GATE_TO_IARATHAEL => true, // v2 K2: Gate の起動は Instant
             SAWBONES_DOCK_HAND_YELLOW => true,
             c if v11_k3::modal(c) => true,
             CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW => hand_has_wg(g, g.current),
@@ -491,6 +491,7 @@ pub fn play_cost(_g: &Game, card: u8, from: u8, ability: u8) -> i8 {
         F_PLAY => match card {
             GOLD => 2,
             GOLDKISS_RUM => 0,
+            GATE_TO_IARATHAEL => 1, // v2 K2: AbilityCost（IARCards.php:936-938）
             _ => {
                 if ability == BTN_ATTACK || (matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) || v11_k3::attack_only(card)) {
                     ally_attack_cost(card)
@@ -613,7 +614,7 @@ pub fn pay_ability_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
 pub fn pay_additional_costs(_g: &mut Game, _card: u8, _from: u8, _idx: u8) {
     v11_k1::pay_additional_costs(_g, _card); // v1.1 K1
     levia::pay_additional_costs(_g, _card, _from); // v2: 無作為に捨てる・墓地から 3 枚追放
-    levia_k2::pay_additional_costs(_g, _card, _from); // v2 K2
+    levia_k2::pay_additional_costs(_g, _card, _from, _idx); // v2 K2
 }
 
 pub fn card_play_triggers(_g: &mut Game, _card: u8, _from: u8) {}
@@ -1158,6 +1159,7 @@ pub fn begin_end_phase_triggers(g: &mut Game) {
             g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: LOAN_SHARK_YELLOW, ..Default::default() });
         }
     }
+    levia_k2::end_step(g); // v2 K2: Hunger の終了フェイズ（AllyBeginEndPhaseTriggers。決定キューに積む）
     levia::begin_end_phase_triggers(g); // v2: Blood Debt（BeginEndPhaseEffectTriggers の末尾）
 }
 

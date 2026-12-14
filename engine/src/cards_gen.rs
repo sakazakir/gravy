@@ -5,7 +5,7 @@
 
 use crate::types::*;
 
-pub const N_CARDS: usize = 108;
+pub const N_CARDS: usize = 110;
 /// v1（data/pool.txt）のカードの数（ID 1..=N_V1）
 pub const N_V1: usize = 30;
 /// v1.1 までのカードの数（ID 1..=N_V11。v2 = Levia のカードはその後ろ）
@@ -117,6 +117,8 @@ pub const QUICKDODGE_FLEXORS: u8 = 104;
 pub const EXORCISM_RED: u8 = 105;
 pub const BASE_OF_THE_MOUNTAIN: u8 = 106;
 pub const VIOLENT_GUSTO_RED: u8 = 107;
+pub const BLASMOPHET_THE_INSATIABLE_HUNGER: u8 = 108;
+pub const GATE_TO_IARATHAEL: u8 = 109;
 
 pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
@@ -199,15 +201,15 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "endless_maw_red", name: "Endless Maw", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "doomsday_blue", name: "Doomsday", ty: TY_INSTANT, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: 0, legendary: true, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "beast_within_yellow", name: "Beast Within", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
-    CardInfo { id: "pull_from_beyond_blue", name: "Pull from Beyond", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "pull_from_beyond_blue", name: "Pull from Beyond", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "graveling_growl_red", name: "Graveling Growl", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 7, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "dread_screamer_blue", name: "Dread Screamer", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "boneyard_marauder_red", name: "Boneyard Marauder", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "scabskin_leathers", name: "Scabskin Leathers", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: true, ally_health: 0, color: 0, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "carrion_husk", name: "Carrion Husk", ty: TY_EQUIP, sub: SUB_CHEST, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 6, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
-    CardInfo { id: "rites_of_nightfall_blue", name: "Rites of Nightfall", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "rites_of_nightfall_blue", name: "Rites of Nightfall", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "engulfing_shadows_yellow", name: "Engulfing Shadows", ty: TY_DR, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 2, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: 0, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
-    CardInfo { id: "goremass_summoning_blue", name: "Goremass Summoning", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "goremass_summoning_blue", name: "Goremass Summoning", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "savage_sash", name: "Savage Sash", ty: TY_EQUIP, sub: SUB_CHEST, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_BRUTE, legendary: false, temper: true, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "graveling_growl_yellow", name: "Graveling Growl", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "hooves_of_the_shadowbeast", name: "Hooves of the Shadowbeast", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: true, ally_health: 0, color: 0, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
@@ -227,10 +229,12 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "exorcism_red", name: "Exorcism", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
     CardInfo { id: "base_of_the_mountain", name: "Base of the Mountain", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
     CardInfo { id: "violent_gusto_red", name: "Violent Gusto", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "blasmophet_the_insatiable_hunger", name: "Blasmophet, the Insatiable Hunger", ty: TY_TOKEN, sub: SUB_ALLY, pirate: false, necro: false, cost: -1, pitch: 0, power: 6, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 6, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
+    CardInfo { id: "gate_to_iarathael", name: "Gate to i'Arathael", ty: TY_TOKEN, sub: SUB_AURA, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
 ];
 
 /// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。
-pub const ALLY_CARDS: [u8; 12] = [ANKA_DRAG_UNDER_YELLOW, CHUM_FRIENDLY_FIRST_MATE_YELLOW, RIGGERMORTIS_YELLOW, SAWBONES_DOCK_HAND_YELLOW, SCOOBA_SALTY_SEA_DOG_YELLOW, OYSTEN_HEART_OF_GOLD_YELLOW, WAILER_HUMPERDINCK_YELLOW, SWABBIE_YELLOW, CHOWDER_HEARTY_COOK_YELLOW, MORAY_LE_FAY_YELLOW, LIMPIT_HOP_A_LONG_YELLOW, BLASMOPHET_THE_SOUL_HARVESTER];
+pub const ALLY_CARDS: [u8; 13] = [ANKA_DRAG_UNDER_YELLOW, CHUM_FRIENDLY_FIRST_MATE_YELLOW, RIGGERMORTIS_YELLOW, SAWBONES_DOCK_HAND_YELLOW, SCOOBA_SALTY_SEA_DOG_YELLOW, OYSTEN_HEART_OF_GOLD_YELLOW, WAILER_HUMPERDINCK_YELLOW, SWABBIE_YELLOW, CHOWDER_HEARTY_COOK_YELLOW, MORAY_LE_FAY_YELLOW, LIMPIT_HOP_A_LONG_YELLOW, BLASMOPHET_THE_SOUL_HARVESTER, BLASMOPHET_THE_INSATIABLE_HUNGER];
 /// 表にあるヒーロー・武器・装備のカード（ID 順）。観測の装備スロットの one-hot の並び。
 pub const EQUIP_CARDS: [u8; 22] = [GRAVY_BONES_SHIPWRECKED_LOOTER, CARRION_CROWN, COMPASS_OF_SUNKEN_DEPTHS, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, CROWN_OF_PROVIDENCE, BALANCE_OF_JUSTICE, TRICORN_OF_SALTWATER_DEATH, CROWN_OF_DOMINION, LEVIA_SHADOWBORN_ABOMINATION, HEXAGORE_THE_DEATH_HYDRA, GAUNTLETS_OF_TYRANNICAL_REX, SCABSKIN_LEATHERS, CARRION_HUSK, SAVAGE_SASH, HOOVES_OF_THE_SHADOWBEAST, BONESEER_SKULLCAP, SCOWLING_FLESH_BAG, CIRCLET_OF_ETERNAL_END, QUICKDODGE_FLEXORS, BASE_OF_THE_MOUNTAIN];
 
@@ -344,6 +348,8 @@ pub fn card_by_id(s: &str) -> Option<u8> {
         "exorcism_red" => Some(105),
         "base_of_the_mountain" => Some(106),
         "violent_gusto_red" => Some(107),
+        "blasmophet_the_insatiable_hunger" => Some(108),
+        "gate_to_iarathael" => Some(109),
         _ => None,
     }
 }
