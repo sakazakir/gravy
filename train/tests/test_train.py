@@ -307,3 +307,17 @@ def test_lr_change_while_decaying(tmp_path):
         run.main(SMALL + ["--out", str(tmp_path / "x"), "--iters", "1", "--lr-end", "1e-5"])
     with pytest.raises(ValueError):
         run.main(SMALL + ["--out", str(tmp_path / "y"), "--iters", "1", "--lr-decay-iters", "3"])
+
+
+def test_lr_after_decay_is_exactly_lr_end(tmp_path):
+    """下げ終わった後の値は --lr-end そのもの（3e-4 → 3e-5 はべき乗の丸めで 1 ulp 小さくなる組み合わせ）。
+    その後に下げ方だけ変えて再開しても、「--lr-end が開始の値より大きい」という誤ったエラーにならない。"""
+    a = str(tmp_path / "a")
+    run.main(SMALL + ["--out", a, "--iters", "3", "--ckpt-every", "3", "--lr", "3e-4", "--lr-end", "3e-5", "--lr-decay-iters", "2",
+                      "--eval-every", "0"])
+    assert [r["lr"] for r in _log(a)][1:] == [3e-5, 3e-5]
+    assert _lr(os.path.join(a, "ckpt_000003.pt"))[1] == [3e-5]
+    run.main(["--out", a, "--iters", "5", "--ckpt-every", "5", "--resume", "--lr-decay-iters", "10", "--quiet"])
+    assert [r["lr"] for r in _log(a)][3:] == [3e-5, 3e-5]
+    args, _ = _lr(os.path.join(a, "ckpt_000005.pt"))
+    assert args["lr"] == 3e-5 and args["lr_end"] == 3e-5 and args["lr_decay_iters"] == 10 and args["lr_decay_from"] == 3

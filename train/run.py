@@ -86,7 +86,8 @@ def build_parser():
     ap.add_argument("--ent-coef", type=float, default=d.ent_coef)
     ap.add_argument("--vf-coef", type=float, default=d.vf_coef)
     ap.add_argument("--lr", type=float, default=None,
-                    help=f"学習率（既定 {d.lr}）。再開のとき: 明示した値がチェックポイントの設定と違えば、その値でその時点から始める。"
+                    help=f"学習率（既定 {d.lr}）。再開のとき: 明示した値がチェックポイントの設定と違えば、その値でその時点から始める"
+                         "（下げ方の設定があれば引き継ぐ。固定にするなら --lr-decay-iters 0 も付ける）。"
                          "無いか、同じ値（同じコマンドで起動し直した）なら、チェックポイントの設定をそのまま続ける")
     ap.add_argument("--lr-end", type=float, default=None,
                     help="学習率を下げていく先の値（開始の学習率以下）。--lr-decay-iters と組で使う: 下げ始めの反復 F（新しい学習は 0、"
@@ -150,6 +151,8 @@ def lr_at(args, it: int) -> float:
     if args.lr_end is None or not args.lr_decay_iters:
         return float(args.lr)
     f = min(max((it - int(args.lr_decay_from or 0)) / args.lr_decay_iters, 0.0), 1.0)
+    if f >= 1.0:  # 下げ終わった後は lr_end そのもの（べき乗の丸めで 1 ulp ずれた値を残さない）
+        return float(args.lr_end)
     return float(args.lr * (args.lr_end / args.lr) ** f)
 
 
@@ -280,7 +283,7 @@ def train(args) -> dict:
         raise ValueError("--lr-end と --lr-decay-iters は組で指定する")
     if args.lr <= 0 or (args.lr_end is not None and (args.lr_end <= 0 or args.lr_decay_iters < 0)):
         raise ValueError("学習率は正の数、--lr-decay-iters は 0 以上")
-    if args.lr_end is not None and args.lr_end > args.lr:
+    if args.lr_end is not None and args.lr_end > args.lr * (1 + 1e-9):
         raise ValueError(f"--lr-end {args.lr_end} が開始の学習率 {args.lr} より大きい（上げていく指定はできない。"
                          "下げるのをやめるなら --lr-decay-iters 0）")
 
