@@ -179,7 +179,7 @@ def main(argv=None):
                     help="第 1・2 段の相手の側（holdout は最終確認用なので選べない）")
     ap.add_argument("--confirm-split", choices=["holdout", "train", "all"], default="holdout",
                     help="第 3 段（最終確認）の相手の側（既定 holdout）")
-    ap.add_argument("--pool", default=None, help="入れ替え候補のプールのファイル（既定はカード表の実装済みのメイン全部）")
+    ap.add_argument("--pool", default=None, help="入れ替え候補のプールのファイル（カンマ区切りで複数可。既定は data/pool.txt,data/pool_v11.txt。対 Levia の 5 枚は data/pool_levia.txt を足したときだけ）")
     ap.add_argument("--n-cands", type=int, default=64)
     ap.add_argument("--kmax", type=int, default=3)
     ap.add_argument("--games1", type=int, default=16)

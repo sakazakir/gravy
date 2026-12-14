@@ -29,6 +29,11 @@ from dataclasses import dataclass, field
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DECK = os.path.join(ROOT, "data", "decks", "gravy_best_1207.json")
+# 入れ替え候補の既定のプール: ミラーの v1（data/pool.txt）と v1.1（data/pool_v11.txt）。v2 の対 Levia の 5 枚（Rockyard Rodeo・
+# Exorcism・Violent Gusto と装備の Circlet・Quickdodge Flexors・Base of the Mountain。data/pool_levia.txt）は、プールを明示したとき
+# （--swap-pool・--pool に LEVIA_POOLS のようにカンマ区切りで渡す）だけ入る（PR #22 レビュー 重大2）
+DEFAULT_POOLS = (os.path.join(ROOT, "data", "pool.txt"), os.path.join(ROOT, "data", "pool_v11.txt"))
+LEVIA_POOLS = DEFAULT_POOLS + (os.path.join(ROOT, "data", "pool_levia.txt"),)
 SLOTS = ("Head", "Chest", "Arms", "Legs", "Off-Hand")
 MAIN_TYPES_EXCLUDED = {"C", "E", "T", "W"}  # ヒーロー・装備・トークン・武器
 COLOR = {1: "red", 2: "yellow", 3: "blue"}
@@ -102,14 +107,15 @@ class CardDB:
     def usable(self, cid: str) -> bool:
         return cid in self.info and not self.banned(cid) and (self.implemented is None or cid in self.implemented)
 
-    def main_pool(self, pool_file: str | None = None) -> list[str]:
-        """メインに入れられる候補（プールのファイルがあればその中、無ければカード表の全部）。実装済みだけ。"""
-        ids = read_pool(pool_file) if pool_file else list(self.info)
+    def main_pool(self, pool_file=None) -> list[str]:
+        """メインに入れられる候補（プールのファイルの中、無ければ既定のプール DEFAULT_POOLS）。実装済みだけ。
+        pool_file はファイル名か、カンマ区切りの文字列か、その列（read_pools）。"""
+        ids = read_pools(pool_file)
         return [c for c in ids if self.is_main(c) and self.usable(c)]
 
-    def equip_pool(self, pool_file: str | None = None, hero: str | None = None) -> dict[str, list[str]]:
-        """部位 → 装備の候補。hero を渡すとそのヒーローのクラス・タレントに合うものだけ（v2）。"""
-        ids = read_pool(pool_file) if pool_file else list(self.info)
+    def equip_pool(self, pool_file=None, hero: str | None = None) -> dict[str, list[str]]:
+        """部位 → 装備の候補（プールは main_pool と同じ）。hero を渡すとそのヒーローのクラス・タレントに合うものだけ（v2）。"""
+        ids = read_pools(pool_file)
         out: dict[str, list[str]] = {s: [] for s in SLOTS}
         for c in ids:
             s = self.slot(c)
@@ -136,6 +142,17 @@ def read_pool(path: str) -> list[str]:
         if line:
             out.append(line)
     return out
+
+
+def read_pools(spec=None) -> list[str]:
+    """プールのカード ID（重複なし、最初に出た順）。spec が None なら DEFAULT_POOLS、文字列ならカンマ区切りのファイル名、列ならその全部。"""
+    if spec is None:
+        files = DEFAULT_POOLS
+    elif isinstance(spec, str):
+        files = [f for f in spec.split(",") if f]
+    else:
+        files = list(spec)
+    return list(dict.fromkeys(c for f in files for c in read_pool(f)))
 
 
 # ---- 読み書き ----

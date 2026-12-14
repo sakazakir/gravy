@@ -57,7 +57,7 @@ def build_parser():
                          "mixed: 両席が同じ混合から引く（古い作り）")
     ap.add_argument("--bases-from-opps", action="store_true",
                     help="相手のリスト（--opps-meta の train の側）を自分側の基本のリストにも足す（探索の出発点になるリストの近傍も学習する）")
-    ap.add_argument("--swap-pool", default=None, help="入れ替え候補のプールのファイル（既定はカード表の実装済みのメイン全部）")
+    ap.add_argument("--swap-pool", default=None, help="入れ替え候補のプールのファイル（カンマ区切りで複数可。既定は data/pool.txt,data/pool_v11.txt。対 Levia の 5 枚は data/pool_levia.txt を足したときだけ）")
     ap.add_argument("--deck-every", type=int, default=1, help="この反復ごとに分布を作り直す")
     ap.add_argument("--envs", type=int, default=4096)
     ap.add_argument("--threads", type=int, default=2, help="VecEnv のスレッド数")

@@ -156,11 +156,11 @@ def test_rules_agree_python_rust_tools():
 def test_swap_neighbors_distance():
     rng = np.random.default_rng(1)
     cands = DB.main_pool()
-    # v2 の 47 枚の統合で Levia のカードも全部実装済み: メインの候補は 82 枚。Gravy のクラス・タレントに合うのは 50 枚
-    # （v1.1 の 47 枚 + Rockyard Rodeo・Exorcism・Violent Gusto）。swap・neighbors1 は can_add でクラスに合う札だけ足す
-    assert len(cands) == 82
-    gravy = [c for c in cands if DB.class_allowed(BASE["hero"], c)]
-    assert len(gravy) == 50
+    # 既定のプール（data/pool.txt ∪ data/pool_v11.txt）は v2 で Levia のカードが表に入っても変わらない
+    # （プール 59 枚 − ヒーロー 1 − 装備 9 − トークン 2。PR #22 レビュー 重大2）
+    assert len(cands) == 47
+    assert all(DB.class_allowed(BASE["hero"], c) for c in cands)
+    gravy = cands
     for k in (1, 2, 3):
         x = D.swap(BASE, k, cands, rng, DB)
         assert D.n_main(x) == 60
@@ -196,3 +196,23 @@ def test_fabrary_text():
     assert "1x Carrion Crown" in t
     n = sum(int(line.split("x ", 1)[0]) for line in t.split("Deck cards\n")[1].splitlines() if line)
     assert n == 60
+
+
+def test_default_pool_is_mirror():
+    """入れ替え候補の既定のプールはミラーのもの（v1 ∪ v1.1）。対 Levia の 5 枚（Rockyard Rodeo・Exorcism・Violent Gusto と
+    装備 3 つ）は data/pool_levia.txt を明示したときだけ入る（PR #22 レビュー 重大2）。"""
+    levia5_main = {"rockyard_rodeo_blue", "exorcism_red", "violent_gusto_red"}
+    levia5_equip = {"circlet_of_eternal_end", "quickdodge_flexors", "base_of_the_mountain"}
+    for c in levia5_main | levia5_equip:
+        assert c in DB.info, c
+    main = set(DB.main_pool())
+    eq = {c for cs in DB.equip_pool(None, BASE["hero"]).values() for c in cs}
+    assert set(D.read_pools()) == set(D.read_pool(D.DEFAULT_POOLS[0])) | set(D.read_pool(D.DEFAULT_POOLS[1]))
+    assert not main & levia5_main and not eq & levia5_equip
+    assert len(eq) == 9  # ミラーの装備 9 つ（プールの装備は全部 Gravy に合う）
+    # 明示すれば入る（Gravy のクラス・タレントに合うメインは 47 + 3 = 50）
+    main2 = DB.main_pool(D.LEVIA_POOLS)
+    assert levia5_main <= set(main2)
+    assert len([c for c in main2 if DB.class_allowed(BASE["hero"], c)]) == 50
+    eq2 = {c for cs in DB.equip_pool(",".join(D.LEVIA_POOLS), BASE["hero"]).values() for c in cs}
+    assert levia5_equip <= eq2
