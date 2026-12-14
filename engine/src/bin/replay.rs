@@ -66,15 +66,70 @@ fn ids_of(v: &Value) -> Vec<String> {
     v.as_array().map(|a| a.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect()).unwrap_or_default()
 }
 
+/// HTML のタグを落とした文字列（Talishar のログはカード名をリンクのタグで包む）。
+fn strip_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut depth = 0;
+    for ch in s.chars() {
+        match ch {
+            '<' => depth += 1,
+            '>' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// この手の Talishar のログに出た無作為の処理の跡（PR #22 レビュー 軽微9: 照合を緩めないよう、ログに捨てる・追放の行が
+/// あるカードだけを rig の候補にする）。
+/// - 捨てた: 「<名前> was discarded」（DiscardRandom の WriteLog、CardLogic.php:4450-4465 の流れ）
+/// - 追放した: 「<名前> was banished.」「<名前>, <名前>, <名前> were banished.」（RandomBanish3GY、MONBrute.php:98）
+/// - 威圧: 「Player N banishes a card face down」
+struct RandLog {
+    discarded: Vec<String>,
+    banished: Vec<String>,
+    face_down: usize,
+}
+
+impl RandLog {
+    fn read(log: &Value) -> RandLog {
+        let mut r = RandLog { discarded: Vec::new(), banished: Vec::new(), face_down: 0 };
+        for l in log.as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+            let t = strip_tags(l);
+            let t = t.trim();
+            if let Some(n) = t.strip_suffix(" was discarded") {
+                r.discarded.push(n.to_string());
+            } else if t.ends_with(" was banished.") || t.ends_with(" were banished.") {
+                r.banished.push(t.to_string());
+            } else if t.contains("banishes a card face down") {
+                r.face_down += 1;
+            }
+        }
+        r
+    }
+    fn was_discarded(&self, c: u8) -> bool {
+        let n = gravy_engine::cards_gen::CARDS[c as usize & 0x7f].name;
+        self.discarded.iter().any(|x| x == n)
+    }
+    fn was_banished(&self, c: u8) -> bool {
+        let n = gravy_engine::cards_gen::CARDS[c as usize & 0x7f].name;
+        self.banished.iter().any(|x| x.contains(n))
+    }
+}
+
 /// 次の行の state から、この手で Talishar が無作為に選んだ結果を読む（v2）。
 /// - ダイス: この行の入力の Talishar のログの「🎲N was rolled.」（CS_DieRoll は層の解決の後に消える: CardLogic.php:628 ClearDieRoll）
 /// - 捨てるカード: 墓地の末尾に増えたカード（今の墓地が次の墓地の先頭と同じとき）と、追放に増えたカードのうち手札にあるもの
 ///   （Engulfing Shadows は墓地の代わりに追放へ）。DiscardRandom は手札にある最初の候補を使う
 /// - 墓地から追放（RandomBanish3GY）: 追放に増えた表向きのカードを、今の墓地の表向きのカードから順に探した添字（取り除きながら）
+/// どれも、この手のログにそのカードを捨てた・追放した行（RandLog）があるときだけ入れる。無作為の処理でない手（選んで捨てる・
+/// 効果で追放する）では、エンジンが無作為に選んでも記録の結果を押し付けないので、違いは不一致として出る。
 fn rig_from(g: &Game, log: &Value, next: &Value) -> gravy_engine::game::Rig {
     use gravy_engine::cards_gen::card_by_id;
     use gravy_engine::game::FACE_DOWN;
     let mut r = gravy_engine::game::Rig::default();
+    let rl = RandLog::read(log);
     for l in log.as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
         if let Some(pos) = l.find(" was rolled.") {
             let d: String = l[..pos].chars().filter(|c| c.is_ascii_digit()).collect();
@@ -131,13 +186,15 @@ fn rig_from(g: &Game, log: &Value, next: &Value) -> gravy_engine::game::Rig {
             }
             if grave_next.len() > grave_now.len() && grave_next[..grave_now.len()] == grave_now[..] {
                 for &c in &grave_next[grave_now.len()..] {
-                    push_hand(c, filt, &mut r);
+                    if rl.was_discarded(c) {
+                        push_hand(c, filt, &mut r);
+                    }
                 }
             }
             for (j, &(c, down)) in new_ban.iter().enumerate() {
                 // 裏向きでも威圧（":int"。Intimidate は手札から無作為に追放する: GameLogic.php:3269-3282）は候補にする（v2 K3）
                 let int = ids_of(&next[*p]["banish"]).get(kept + j).map_or(false, |s| s.ends_with(":int"));
-                if !down || int {
+                if (!down && (rl.was_discarded(c) || rl.was_banished(c))) || (int && rl.face_down > 0) {
                     push_hand(c, filt, &mut r);
                 }
             }
@@ -156,7 +213,7 @@ fn rig_from(g: &Game, log: &Value, next: &Value) -> gravy_engine::game::Rig {
         }
         let mut taken = vec![false; cur.len()];
         for &(c, down) in &new_ban {
-            if down {
+            if down || !rl.was_banished(c) {
                 continue;
             }
             if let Some(pos) = (0..cur.len()).find(|&i| removed[i] && !taken[i] && cur[i] == c && cur[i] & FACE_DOWN == 0) {

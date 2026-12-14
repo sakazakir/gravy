@@ -203,7 +203,9 @@ python3 tools/lockstep.py --games 12 --seed0 721 --policy aggro --mod many  # �
 2. 合法手の集合（正規化入力）。
    デッキ順は、記録の前の行に `shuffled` があるプレイヤーだけ記録の並びで上書きする（それ以外で並びが違えば不一致）。
    v2: 無作為の結果（捨てるカード・墓地から追放するカード・ダイスの目）は毎手、次の行の state（墓地・追放の増減）とこの行のログ
-   （「🎲N was rolled.」）から読んで `Game.rig` に入れる（replay.rs `rig_from`）。読んだ値が使えなければエンジンの乱数で選ぶので、違えば不一致になる。
+   （「🎲N was rolled.」）から読んで `Game.rig` に入れる（replay.rs `rig_from`）。カードは、その手のログにそのカードを捨てた・追放した行
+   （「X was discarded」「X was banished.」「…were banished.」「banishes a card face down」）があるときだけ入れる（無作為でない手に
+   記録の結果を押し付けない）。読んだ値が使えなければエンジンの乱数で選ぶので、違えば不一致になる。
 3. 厳しい照合（`state.x` と `Game::snapshot_x` / `snapshot::talishar_x`。`--loose` で外せる）:
 
 | 項目 | 比べ方 |
