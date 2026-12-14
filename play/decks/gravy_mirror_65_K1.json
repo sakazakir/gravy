@@ -1,0 +1,38 @@
+{
+ "name": "H3 -2 Wailer +2 Restless Bones B",
+ "hero": "gravy_bones_shipwrecked_looter",
+ "weapons": [],
+ "equip": [
+  "compass_of_sunken_depths",
+  "crown_of_providence",
+  "dead_threads",
+  "gold_baited_hook",
+  "mage_master_boots"
+ ],
+ "deck": {
+  "anka_drag_under_yellow": 3,
+  "avast_ye_blue": 3,
+  "back_alley_breakline_blue": 1,
+  "call_to_the_grave_blue": 3,
+  "chart_the_high_seas_blue": 3,
+  "chowder_hearty_cook_yellow": 1,
+  "chum_friendly_first_mate_yellow": 3,
+  "conqueror_of_the_high_seas_red": 3,
+  "fearless_confrontation_blue": 3,
+  "golden_tipple_blue": 3,
+  "jittery_bones_blue": 3,
+  "murderous_rabble_blue": 3,
+  "oysten_heart_of_gold_yellow": 1,
+  "portside_exchange_blue": 3,
+  "prismatic_leyline_yellow": 3,
+  "restless_bones_blue": 2,
+  "riggermortis_yellow": 3,
+  "saltwater_swell_blue": 3,
+  "sawbones_dock_hand_yellow": 3,
+  "scooba_salty_sea_dog_yellow": 3,
+  "sea_floor_salvage_blue": 3,
+  "sunken_treasure_blue": 3,
+  "swabbie_yellow": 3,
+  "tip_the_barkeep_blue": 3
+ }
+}

@@ -1,0 +1,123 @@
+"""対戦サーバー（play/）のテスト。AI は無作為（チェックポイントなし）で、1 局を最後まで通す。"""
+import json
+import os
+import threading
+import urllib.request
+
+import numpy as np
+import pytest
+
+from play.game import AI, HUMAN, Game, action_label, ai_action_text
+from play.server import App, make_handler
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DECKS = os.path.join(ROOT, "data", "decks", "mirror_1207")
+D1, D2 = os.path.join(DECKS, "m01.json"), os.path.join(DECKS, "m02.json")
+
+
+def play_out(g: Game, seed: int = 0, max_moves: int = 3000):
+    rng = np.random.default_rng(seed)
+    for _ in range(max_moves):
+        if g.over is not None:
+            return
+        v = g.view()
+        assert v["my_turn"] and v["legal"]
+        a = int(rng.choice([x["index"] for x in v["legal"]]))
+        assert g.act(a, v["decisions"]) is None
+    raise AssertionError("終わらない")
+
+
+@pytest.mark.parametrize("human_first", [True, False])
+def test_first_player_and_game_ends(human_first):
+    g = Game(D1, D2, human_first, seed=3)
+    assert int(g.env.first[0]) == (HUMAN if human_first else AI)
+    assert g.over is not None or int(g.env.seat[0]) == HUMAN   # AI の番は作った時点で進めてある
+    play_out(g, seed=1)
+    assert g.over["result"] in (-1, 0, 1)
+    v = g.view()
+    assert v["over"] and v["legal"] == [] and not v["my_turn"]
+
+
+def test_view_hides_opponent_hand_and_deck():
+    g = Game(D1, D2, True, seed=5)
+    rng = np.random.default_rng(2)
+    for _ in range(150):
+        if g.over is not None:
+            break
+        v = g.view()
+        d = json.loads(g.env.describe(0))["snapshot"]["p2"]
+        assert v["op"]["hand"] == [] and v["op"]["hand_count"] == len(d["hand"])
+        assert "deck" not in v["op"] and v["op"]["deck_count"] == len(d["deck"])
+        if d["arsenal"] and not v["op"]["arsenal"]:
+            assert v["op"]["arsenal_down"] == 1
+        g.act(int(rng.choice([x["index"] for x in v["legal"]])), v["decisions"])
+
+
+def test_illegal_stale_and_undo():
+    g = Game(D1, D2, True, seed=7)
+    v = g.view()
+    legal = {x["index"] for x in v["legal"]}
+    bad = next(i for i in range(g.env.mask.shape[1]) if i not in legal)
+    assert g.act(bad, v["decisions"]) is not None
+    assert g.act(v["legal"][0]["index"], v["decisions"] + 99) is not None   # 古い画面からの手は受けない
+    before = g.env.get_state()
+    assert g.act(v["legal"][0]["index"], v["decisions"]) is None
+    assert g.undo() is None
+    assert g.env.get_state() == before and g.undos == 1
+    assert g.undo() is not None   # もう戻せない
+
+
+def test_ai_log_hides_face_down_cards():
+    assert "sawbones" not in ai_action_text({"t": "arsenal", "card": "sawbones_dock_hand_yellow"}, "ARS", 0).lower()
+    assert "Sawbones" not in ai_action_text({"t": "bottom", "card": "sawbones_dock_hand_yellow"}, "PDECK", 0)
+    assert "Sawbones" not in ai_action_text({"t": "choose", "zone": "myhand", "card": "sawbones_dock_hand_yellow"}, "CHOOSEHAND", 0)
+    assert "Sawbones" in ai_action_text({"t": "pitch", "card": "sawbones_dock_hand_yellow"}, "P", 0)
+    assert "あなたの" in ai_action_text({"t": "choose", "zone": "theirally", "card": "sawbones_dock_hand_yellow", "slot": 0}, "X", 0)
+    assert "相手の" in action_label({"t": "choose", "zone": "theirally", "card": "sawbones_dock_hand_yellow", "slot": 0}, "X", 0)
+
+
+def test_ai_gets_only_obs_and_mask():
+    seen = []
+
+    def agent(obs, mask):
+        seen.append((obs.shape, mask.shape))
+        return int(np.flatnonzero(mask[0])[0])
+    g = Game(D1, D2, False, agent=agent, seed=11)
+    play_out(g, seed=3)
+    assert seen and all(o[0] == 1 and m[0] == 1 for o, m in seen)
+
+
+def test_http_flow(tmp_path):
+    app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key="k" * 16)
+    from http.server import ThreadingHTTPServer
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    hdr = {"Cookie": "g=" + "a" * 32, "Content-Type": "application/json"}
+
+    def call(path, body=None, key="k" * 16):
+        req = urllib.request.Request(base + path + f"?k={key}", data=None if body is None else json.dumps(body).encode(), headers=hdr)
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, None
+    try:
+        assert call("/api/decks", key="wrong")[0] == 403
+        st, d = call("/api/decks")
+        ids = [x["id"] for x in d["decks"]]
+        assert st == 200 and "mirror_1207/m01.json" in ids
+        st, r = call("/api/new", {"human_deck": ids[0], "ai_deck": ids[1], "first": "human"})
+        assert st == 200 and r["game"]["meta"]["human_first"]
+        rng = np.random.default_rng(0)
+        for _ in range(3000):
+            g = r["game"]
+            if g["over"]:
+                break
+            st, r = call("/api/act", {"index": int(rng.choice([x["index"] for x in g["legal"]])), "decisions": g["decisions"]})
+            assert st == 200, r
+        assert r["game"]["over"]
+        s = call("/api/results")[1]
+        assert s["all"]["games"] == 1 and s["first"]["games"] == 1
+    finally:
+        srv.shutdown()
