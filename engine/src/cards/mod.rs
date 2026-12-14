@@ -513,6 +513,7 @@ pub fn play_cost(_g: &Game, card: u8, from: u8, ability: u8) -> i8 {
 /// AddPrePitchDecisionQueue: 能力の選択（BUTTONINPUT）。
 pub fn add_prepitch_dq(g: &mut Game, card: u8, from: u8, _idx: u8) {
     let p = g.current;
+    levia_k2::add_prepitch_dq(g, from, _idx); // v2 K2: 追放からプレイする許可
     match from {
         F_PLAY if matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW) || v11_k3::modal(card) => {
             let names = ally_ability_names(g, p, card, false);
@@ -612,6 +613,7 @@ pub fn pay_ability_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
 pub fn pay_additional_costs(_g: &mut Game, _card: u8, _from: u8, _idx: u8) {
     v11_k1::pay_additional_costs(_g, _card); // v1.1 K1
     levia::pay_additional_costs(_g, _card, _from); // v2: 無作為に捨てる・墓地から 3 枚追放
+    levia_k2::pay_additional_costs(_g, _card, _from); // v2 K2
 }
 
 pub fn card_play_triggers(_g: &mut Game, _card: u8, _from: u8) {}
@@ -677,6 +679,7 @@ pub fn on_attack(g: &mut Game, card: u8, from: u8, _idx: u8) {
     }
     v11_k1::on_attack(g, card, from); // v1.1 K1
     levia::on_attack(g, card, from); // v2
+    levia_k2::on_attack(g); // v2 K2
 }
 
 pub fn on_defense_reaction_resolve(_g: &mut Game, _card: u8, _player: u8) {}
@@ -1019,6 +1022,7 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
         id if v11_k1::is_my_effect(id) => v11_k1::combat_effect_active(g, id), // v1.1 K1
         id if v11_k2::is_my_effect(id) => true,
         id if levia::is_my_effect(id) => levia::combat_effect_active(g, id), // v2
+        id if levia_k2::is_my_effect(id) => levia_k2::combat_effect_active(id), // v2 K2
         _ => false,
     }
 }
@@ -1045,6 +1049,7 @@ pub fn effect_name(id: u8) -> &'static str {
         id if v11_k2::is_my_effect(id) => v11_k2::effect_name(id),
         id if v11_k4::is_my_effect(id) => v11_k4::effect_name(id),
         id if levia::is_my_effect(id) => levia::effect_name(id), // v2
+        id if levia_k2::is_my_effect(id) => levia_k2::effect_name(id), // v2 K2
         _ => "?",
     }
 }
@@ -1079,6 +1084,7 @@ pub fn effect_card(id: u8) -> u8 {
         id if v11_k2::is_my_effect(id) => v11_k2::effect_card(id),
         id if v11_k4::is_my_effect(id) => v11_k4::effect_card(id),
         id if levia::is_my_effect(id) => levia::effect_card(id), // v2
+        id if levia_k2::is_my_effect(id) => levia_k2::effect_card(id), // v2 K2
         _ => 0,
     }
 }
@@ -1113,6 +1119,7 @@ pub fn hit_effects(g: &mut Game, hero: bool) {
     }
     // 攻撃に付いた効果のヒット時の誘発は、今ターンの効果を後ろから見て積む（NetworkingLibraries.php:2044-2050）
     // v1.1 K1: Loot the Hold / Arsenal と並びを混ぜるため、cc_hit_seq ではなく今ターンの効果（active）を後ろから見る
+    levia_k2::hit_effects(g, a); // v2 K2: Soul Harvest
     v11_k1::effect_hit_triggers(g, m);
 }
 
@@ -1645,11 +1652,11 @@ pub fn in_transit(g: &Game, p: u8) -> (usize, usize) {
             f.player == p
                 && (f.op == OP_C_TIP_GOES
                     || (f.op == crate::flow::OP_GOESWHERE
-                        && matches!(((f.p >> 8) & 0xf) as u8, F_HAND | F_ARS | F_GY)
+                        && matches!(((f.p >> 8) & 0xf) as u8, F_HAND | F_ARS | F_GY | F_BANISH)
                         && (f.p & 0xff) as u8 != TIP_THE_BARKEEP_BLUE))
         })
         .count();
-    let gy = (g.pend_from == F_GY && g.current == p) as usize;
+    let gy = ((g.pend_from == F_GY || g.pend_from == F_BANISH) && g.current == p) as usize;
     let tip = tip + v11_k2::in_transit(g, p); // v1.1 K2: OPT で見ている間はデッキから取り除かれている
     (tip, gy)
 }

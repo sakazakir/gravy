@@ -1492,7 +1492,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "rockyard_rodeo_blue",
@@ -1630,7 +1630,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v2",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "gauntlets_of_tyrannical_rex",

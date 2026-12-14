@@ -69,12 +69,14 @@ impl Game {
             }
             PH_OK => out.push(Action::PASS),
             PH_OPT => cards::v11_k2::legal_opt(self, out), // v1.1 K2
+            cards::levia_k2::PH_K2_MULTI => cards::levia_k2::legal_multi(self, out), // v2 K2
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ | PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_CHOOSEDECK | PH_MAYCHOOSEDECK => {
                 self.gen_option_moves(out);
                 if self.phase == PH_MAYCHOOSEMZ || self.phase == PH_MAYCHOOSEHAND || self.phase == PH_MAYCHOOSEDECK {
                     out.push(Action::PASS);
                 }
             }
+            PH_BUTTON if cards::levia_k2::legal_modes(self, out) => {} // v2 K2: 追放からプレイする許可
             PH_BUTTON => {
                 for i in 0..self.n_opts as usize {
                     if self.opts[i].idx == BTN_ATTACK && !cards::button_attack_affordable(self) {
@@ -172,6 +174,7 @@ impl Game {
             crate::cards::v11_k1::Z_THEIRARS => self.p[th].arsenal, // v1.1 K1
             crate::cards::v11_k2::Z_OPT => o.idx, // v1.1 K2: OPT で見ているカード（ID そのもの）
             Z_MYARS => self.p[me].arsenal,
+            crate::cards::levia_k2::Z_K2_MISC => o.idx, // v2 K2: 番号そのもの
             _ => 0,
         }
     }
@@ -232,6 +235,7 @@ impl Game {
                 if me.arsenal != 0 && cards::hand_playable(self, p, me.arsenal, phase, main_ok, F_ARS, strict) && !(shortcut && cards::is_shortcut_action(me.arsenal, F_ARS)) {
                     out.push(Action::new(A_ARS_PLAY, 0));
                 }
+                cards::levia_k2::banish_moves(self, p, phase, main_ok, strict, shortcut, out); // v2 K2: 追放領域
                 // 墓地（watery grave）
                 if strict && self.has_effect(E_GRAVY, p) && me.chr[0].status != 0 {
                     for (gi, &g) in me.grave.as_slice().iter().enumerate() {
@@ -452,6 +456,7 @@ impl Game {
             A_NO => self.continue_dq(Lr::No),
             A_CHOOSE => {
                 let (zone, card) = (a.zone(), a.card());
+                if cards::levia_k2::apply_choose(self, zone, card) { return; } // v2 K2: 追放からのプレイ
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
                     if o.zone == zone && self.opt_action_card(o) == card {
@@ -664,7 +669,7 @@ impl Game {
             }
         }
         for l in self.layers() {
-            if l.kind == LK_CARD && l.player as usize == p && (l.from == F_HAND || l.from == F_GY || l.from == F_ARS) {
+            if l.kind == LK_CARD && l.player as usize == p && (l.from == F_HAND || l.from == F_GY || l.from == F_ARS || l.from == F_BANISH) {
                 // 墓地からプレイした層はまだ墓地に残っている（支払い後に取り除く）
                 n += 1;
             }

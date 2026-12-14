@@ -1,5 +1,5 @@
 {
-  "name": "levia_k2_a（K2 の照合用: Deadwood Rumbler・Beast Within・Doomsday。人間のリストではない）",
+  "name": "levia_k2_a（K2 の照合用: Deadwood Rumbler・Beast Within・Doomsday・Soul Harvest・Shadowrealm Horror。人間のリストではない）",
   "hero": "levia_shadowborn_abomination",
   "weapons": [
     "hexagore_the_death_hydra"
@@ -32,6 +32,8 @@
     "deadwood_rumbler_blue": 3,
     "beast_within_yellow": 3,
     "doomsday_blue": 1,
-    "fearless_confrontation_blue": 3
+    "fearless_confrontation_blue": 3,
+    "soul_harvest_blue": 1,
+    "shadowrealm_horror_red": 3
   }
 }

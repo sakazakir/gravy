@@ -31,6 +31,7 @@ pub const F_GY: u8 = 3;
 pub const F_EQUIP: u8 = 4; // ヒーロー・装備（idx = スロット）
 pub const F_PLAY: u8 = 5; // 場の Ally・アイテム（idx = スロット）
 pub const F_DECK: u8 = 6;
+pub const F_BANISH: u8 = 7; // v2 K2: 追放領域からプレイ（idx = 追放領域の位置。支払いの後に取り除く）
 
 /// 装備（ヒーロー含む）1 枠。Talishar の CharacterPieces の一部。
 #[derive(Clone, Copy, Default)]
@@ -205,6 +206,7 @@ pub fn phase_name(p: u8) -> &'static str {
         PH_MAYCHOOSEDECK => "MAYCHOOSEDECK",
         crate::cards::v11_k1::PH_CHOOSETRIG => "CHOOSETRIGGERS", // v1.1 K1
         PH_OPT => "OPT",
+        crate::cards::levia_k2::PH_K2_MULTI => "MULTICHOOSEDISCARD", // v2 K2
         _ => "?",
     }
 }
@@ -292,6 +294,8 @@ pub struct Game {
     pub pend_from: u8,
     pub pend_idx: u8,
     pub pend_ability: u8,
+    /// v2 K2: 追放からプレイする許可（CS_BanishPlayMode。cards/levia_k2.rs の MODE_*、未定は 0xff）
+    pub k2_ban_mode: u8,
     pub pend_target: u8, // 攻撃対象: 0 ヒーロー、1+uid 下位 8 ビット…ではなく Ally の uid を別に持つ
     pub pend_target_uid: u16,
     pub pend_paid: i8,
@@ -572,6 +576,7 @@ impl Game {
 
     /// 追放領域の添字 i のカードを取り除く（印の bitset も詰める）。戻り値は FACE_DOWN を落としたカード。
     pub fn banish_remove(&mut self, player: u8, i: usize) -> u8 {
+        crate::cards::levia_k2::on_banish_remove(self, player, i); // v2 K2: 追放からプレイする許可の位置を直す
         let p = &mut self.p[player as usize];
         let c = p.banish.remove(i);
         p.ban_tt = bits_remove(p.ban_tt, i);

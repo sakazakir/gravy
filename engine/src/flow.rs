@@ -816,6 +816,7 @@ impl Game {
         let cur = self.current as usize;
         let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
         if playing {
+            if self.pend_from == F_BANISH { cards::levia_k2::apply_banish_mode(self); } // v2 K2
             let cost = cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability);
             self.p[cur].need += cost;
             self.p[cur].need += cards::v11_k4::cost_modifier(self, self.pend_card, self.pend_from); // v1.1 K4: Give No Quarter
@@ -923,6 +924,7 @@ impl Game {
                     self.p[pl].grave.remove(i);
                 }
             }
+            if from == F_BANISH { cards::levia_k2::remove_played_from_banish(self, card, idx); } // v2 K2
             if self.phase != PH_B || self.n_layers > 0 {
                 cards::card_play_triggers(self, card, from);
             }

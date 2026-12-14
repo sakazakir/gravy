@@ -101,7 +101,15 @@ fn rig_from(g: &Game, log: &Value, next: &Value) -> gravy_engine::game::Rig {
                 card_by_id(n).map(|c| (c, down))
             })
             .collect();
-        let new_ban: Vec<(u8, bool)> = if ban_next.len() > ban_now { ban_next[ban_now..].to_vec() } else { vec![] };
+        // v2 K2: 追放からプレイした手では追放領域が先に 1 枚減る。今の並びのうち次にも残っている分（前から突き合わせる）の後ろが新しい分
+        let mut kept = 0;
+        for &c in pl.banish.as_slice() {
+            if kept < ban_next.len() && ban_next[kept].0 == c & 0x7f {
+                kept += 1;
+            }
+        }
+        let _ = ban_now;
+        let new_ban: Vec<(u8, bool)> = ban_next[kept..].to_vec();
         // 捨てるカードの候補
         let push_hand = |c: u8, r: &mut gravy_engine::game::Rig| {
             // v2 K2: 「1 枚引いてから無作為に捨てる」（Deadwood Rumbler）は引いたカード（今のデッキの一番上）も候補
@@ -152,6 +160,26 @@ fn rig_from(g: &Game, log: &Value, next: &Value) -> gravy_engine::game::Rig {
 }
 
 /// 1 局を再生。戻り値: (一致した手数, 止まった理由)
+/// 複数選択の組（エンジンの 1 枚ずつの選び方を最後までたどる）を、記録の正規化入力と同じ文字列にして集める。
+fn multi_sets(g: &Game, path: &mut Vec<u8>, out: &mut BTreeSet<String>) {
+    let mut l = ActionList::default();
+    g.legal(&mut l);
+    for &a in l.as_slice() {
+        path.push(a.card());
+        if path.len() == 6 {
+            let mut names: Vec<&str> = path.iter().map(|&c| gravy_engine::cards_gen::CARDS[c as usize].id).collect();
+            names.sort();
+            let items: Vec<Value> = names.iter().map(|n| serde_json::json!({"zone": "mygrave", "card": n})).collect();
+            out.insert(serde_json::json!({"t": "multi", "items": items}).to_string());
+        } else {
+            let mut h = g.clone();
+            h.step(a);
+            multi_sets(&h, path, out);
+        }
+        path.pop();
+    }
+}
+
 fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
     let text = std::fs::read_to_string(path).expect("trace");
     let mut lines = text.lines();
@@ -199,6 +227,29 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
         }
         if row["input"].is_null() {
             return (matched, if row.get("stop").is_some() { "打ち切り（記録側）".into() } else { "終局".into() });
+        }
+        // v2 K2: 複数選択（MULTICHOOSEDISCARD）。エンジンは 1 枚ずつ 6 手に分けるので、組の集合を比べてから順に与える
+        if row["input"]["t"] == "multi" {
+            let tk: BTreeSet<String> = row["legal"].as_array().map(|a| a.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
+            let mut ek = BTreeSet::new();
+            multi_sets(&g, &mut Vec::new(), &mut ek);
+            if ek != tk {
+                return (matched, format!("合法手 #{} (複数選択): engine {} 組 / talishar {} 組", row["k"], ek.len(), tk.len()));
+            }
+            let mut ids: Vec<u8> = row["input"]["items"].as_array().map(|a| a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x["card"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
+            ids.sort();
+            if let Some(next) = rows.get(ri + 1) {
+                g.rig = rig_from(&g, &row["log"], &next["state"]);
+            }
+            for c in ids {
+                g.legal(&mut l);
+                let Some(&a) = l.as_slice().iter().find(|a| a.kind() == A_CHOOSE && a.card() == c) else {
+                    return (matched, format!("入力が見つからない #{}（複数選択の {}）", row["k"], c));
+                };
+                g.step(a);
+            }
+            matched += 1;
+            continue;
         }
         g.legal(&mut l);
         let ek: BTreeSet<String> = l.as_slice().iter().map(|&a| g.normalize(a).to_string()).collect();

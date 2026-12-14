@@ -167,6 +167,7 @@ fn from_name(f: u8) -> &'static str {
         F_HAND => "HAND",
         F_ARS => "ARS",
         F_GY => "GY",
+        F_BANISH => "BANISH", // v2 K2
         F_EQUIP => "EQUIP",
         F_PLAY => "PLAY",
         F_DECK => "DECK",
@@ -341,6 +342,7 @@ pub fn normalize(&self, a: Action) -> Value {
         A_NO => json!({"t": "no"}),
         A_CHOOSE => {
             let (z, mut c) = (a.zone(), a.card());
+            if let Some(v) = crate::cards::levia_k2::normalize_choose(z, c) { return v; } // v2 K2
             // 裏向きで出る「デッキの上」は行動番号にカードを持たない（legal.rs opt_action_card）。Talishar の入力との照合には
             // 選択肢が指すカードの名前を使う（記録の正規化入力は MYDECK-0 のカード名）
             if let Some(o) = g.opts[..g.n_opts as usize].iter().find(|o| o.zone == z && g.is_hidden_deck_top(**o)) {

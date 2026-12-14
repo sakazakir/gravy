@@ -198,6 +198,7 @@ impl Game {
             pend_from: 0,
             pend_idx: 0,
             pend_ability: AB_NONE,
+            k2_ban_mode: 0xff, // v2 K2
             pend_target: 0,
             pend_target_uid: 0,
             pend_paid: 0,

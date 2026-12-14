@@ -20,6 +20,118 @@ pub const OP_K2_BLAS_OPTS: u8 = 73;
 /// MZREMOVE → MULTIBANISH "HAND,NA"（MONTalent.php:137-138）
 pub const OP_K2_BLAS_DO: u8 = 74;
 
+/// Soul Harvest の追加コスト: FINDINDICES "GY"（表向きの墓地。MONCards.php:3646-3647）
+pub const OP_K2_SH_FIND: u8 = 75;
+/// MULTICHOOSEDISCARD（6 枚ちょうど）を 1 枚ずつ選ぶ（下の「複数選択の分け方」）
+pub const OP_K2_SH_PICK: u8 = 76;
+/// VALIDATECOUNT 6 → SpecificLogic（MONCards.php:3665-3677）
+pub const OP_K2_SH_DO: u8 = 77;
+
+/// 追放からのプレイで、使える許可が 2 つ以上のときの BUTTONINPUT（NetworkingLibraries.php:3488-3496）
+pub const OP_K2_MODE_PROMPT: u8 = 78;
+/// SETCLASSSTATE CS_BanishPlayMode（:3495）
+pub const OP_K2_MODE_SET: u8 = 79;
+
+// ---- 選択のゾーン（11・13）----
+/// 追放領域のカード（優先権のある判断点では「追放からプレイ」= mode 14。正規化入力 {"t":"play","from":"banish"}）
+pub const Z_MYBANISH: u8 = 11;
+/// K2 の小さい選択（行動の種類を増やさないため、カードの欄を番号に使う）: 0..3 = 追放からのプレイの許可（MODE_*）
+pub const Z_K2_MISC: u8 = 13;
+/// 追放からプレイする許可（GetBanishPlayModes の並び、NetworkingLibraries.php:2615-2636）
+pub const MODE_GATE: u8 = 0;
+pub const MODE_HORROR: u8 = 1;
+pub const MODE_HUNGER: u8 = 2;
+pub const MODE_PAY: u8 = 3;
+const MODE_NAMES: [&str; 4] = ["Gate_to_iArathael", "Shadowrealm_Horror", "Blasmophet_the_Insatiable_Hunger", "Pay_resources"];
+
+// ---- フェイズ（28〜33）----
+/// MULTICHOOSEDISCARD（Soul Harvest）。Talishar は 6 枚の組を 1 回の入力（mode 19）で選ぶ。エンジンは行動の表を
+/// 増やさないよう、同じフェイズのまま 1 枚ずつ 6 回選ぶ（カード ID の昇順でだけ選べるので、選び方は名前の多重集合と 1 対 1）。
+/// 意図した 1:1 からの違い（engine/TODO.md）。replay は "multi" の入力を 6 手に分けて与える。
+pub const PH_K2_MULTI: u8 = 28;
+/// 選び終えた選択肢の印（Opt.zone。選択のゾーン 0..15 の外）。
+const ZM_PICKED: u8 = 0xF0;
+
+// ---- 今ターンの効果（110〜125）----
+/// "shadowrealm_horror_red-BUFF"（+1。MSTCards.php:2095,2103）
+pub const E_HORROR_BUFF: u8 = 110;
+/// "shadowrealm_horror_red-GOAGAIN"（MSTCards.php:2096,2107）
+pub const E_HORROR_GA: u8 = 111;
+/// "shadowrealm_horror_red-PLAY"（追放した 3 枚のうち 1 枚をプレイできる。MONBrute.php:93-96）。uid = 追放領域の位置 | 枚数<<8
+pub const E_HORROR_PLAY: u8 = 112;
+/// "soul_harvest_blue-n"（n = 1..6、+n。MONCards.php:3675,3684）。ID は E_SOUL1 + n - 1
+pub const E_SOUL1: u8 = 113;
+pub const E_SOUL6: u8 = 118;
+
+/// "gate_to_iarathael"（追放領域の 1 枚をプレイできる。IARCards.php:903-950）。uid = 追放領域の位置 | 1<<8
+pub const E_GATE: u8 = 119;
+/// "blasmophet_the_insatiable_hunger"（追放領域の Blood Debt の A・AA を 1 回プレイできる。IARCards.php:1444-1506）
+pub const E_HUNGER: u8 = 120;
+
+#[inline]
+pub fn is_my_effect(id: u8) -> bool {
+    (110..=125).contains(&id)
+}
+
+pub fn effect_name(id: u8) -> &'static str {
+    match id {
+        E_HORROR_BUFF => "shadowrealm_horror_red-BUFF",
+        E_HORROR_GA => "shadowrealm_horror_red-GOAGAIN",
+        E_HORROR_PLAY => "shadowrealm_horror_red-PLAY",
+        E_GATE => "gate_to_iarathael",
+        E_HUNGER => "blasmophet_the_insatiable_hunger",
+        113 => "soul_harvest_blue-1",
+        114 => "soul_harvest_blue-2",
+        115 => "soul_harvest_blue-3",
+        116 => "soul_harvest_blue-4",
+        117 => "soul_harvest_blue-5",
+        118 => "soul_harvest_blue-6",
+        _ => "?",
+    }
+}
+
+pub fn effect_card(id: u8) -> u8 {
+    match id {
+        E_HORROR_BUFF | E_HORROR_GA | E_HORROR_PLAY => SHADOWREALM_HORROR_RED,
+        E_SOUL1..=E_SOUL6 => SOUL_HARVEST_BLUE,
+        _ => 0,
+    }
+}
+
+/// CombatEffectActive（攻撃に当たり、CleanUpCombatEffects で消える）: Horror の BUFF・GOAGAIN（MSTCards.php:2099-2101）と
+/// Soul Harvest（MONCards.php:3679-3681）。-PLAY はターンの終わりまで残る。
+#[inline]
+pub fn combat_effect_active(id: u8) -> bool {
+    matches!(id, E_HORROR_BUFF | E_HORROR_GA | E_SOUL1..=E_SOUL6)
+}
+
+/// 攻撃が始まったとき、今ターンの効果をこの攻撃に当てる（levia::on_attack と同じ形）。
+pub fn on_attack(g: &mut Game) {
+    let m = g.main;
+    for k in 0..g.n_eff as usize {
+        let e = g.eff[k];
+        if e.player != m || e.active {
+            continue;
+        }
+        match e.id {
+            E_HORROR_BUFF => g.chain[0].pow_mod += 1,
+            E_HORROR_GA => g.cc_ga = true,
+            E_SOUL1..=E_SOUL6 => g.chain[0].pow_mod += (e.id - E_SOUL1 + 1) as i8,
+            _ => continue,
+        }
+        g.eff[k].active = true;
+    }
+}
+
+/// ヒーローに当たったときの誘発（HeroHitTrigger。Soul Harvest、MONCards.php:3687-3689）。解決では相手の soul の枚数だけ
+/// ライフを失わせるが、このプールの相手は soul を持たないので何も起きない（:3691-3694）。層だけ積む。
+#[inline]
+pub fn hit_effects(g: &mut Game, a: ChainCard) {
+    if a.card == SOUL_HARVEST_BLUE {
+        g.add_layer(Layer { kind: LK_TRIGGER, player: g.main, card: a.card, ability: TR_HIT, ..Default::default() });
+    }
+}
+
 // ---- 誘発の種類（Layer.ability、50〜69）----
 /// 攻撃時の誘発（AddLayer("TRIGGER", …, "ATTACKTRIGGER")。Deadwood Rumbler、MONCards.php:966）
 pub const TR_K2_ATTACK: u8 = 50;
@@ -29,7 +141,10 @@ pub const TR_K2_GRAVE: u8 = 51;
 /// この担当が実装したカード。
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(c, DEADWOOD_RUMBLER_BLUE | BEAST_WITHIN_YELLOW | DOOMSDAY_BLUE | BLASMOPHET_THE_SOUL_HARVESTER)
+    matches!(
+        c,
+        DEADWOOD_RUMBLER_BLUE | BEAST_WITHIN_YELLOW | DOOMSDAY_BLUE | BLASMOPHET_THE_SOUL_HARVESTER | SOUL_HARVEST_BLUE | SHADOWREALM_HORROR_RED
+    )
 }
 
 #[inline]
@@ -54,6 +169,11 @@ pub fn is_instant_card(c: u8) -> bool {
 pub fn play_restricted(g: &Game, p: u8, c: u8) -> bool {
     match c {
         DOOMSDAY_BLUE => g.blood_debt_count(p) < 6,
+        // MONCards.php:3641-3644 は墓地の枚数（裏向きも数える）。表向きが 6 枚未満だと追加コストの VALIDATECOUNT で
+        // 巻き戻る（行き止まり）ので、合法手には表向き 6 枚以上を求める
+        SOUL_HARVEST_BLUE => grave_face_up(g, p) < 6,
+        // MSTCards.php:2089-2091
+        SHADOWREALM_HORROR_RED => g.p[p as usize].grave.len() < 3,
         _ => false,
     }
 }
@@ -72,6 +192,229 @@ pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8,
         TY_INSTANT => matches!(phase, PH_M | PH_A | PH_D | PH_INSTANT) && !play_restricted(g, p, c) && afford(info.cost),
         _ => false,
     })
+}
+
+#[inline]
+fn grave_face_up(g: &Game, p: u8) -> usize {
+    g.p[p as usize].grave.as_slice().iter().filter(|&&c| c & FACE_DOWN == 0).count()
+}
+
+/// PH_K2_MULTI の合法手: まだ選んでいないカードのうち、直前に選んだカード以上の ID で、そこから先の残りで 6 枚に届くもの。
+pub fn legal_multi(g: &Game, out: &mut ActionList) {
+    let opts = &g.opts[..g.n_opts as usize];
+    let mut picked = 0usize;
+    let mut last = 0u8;
+    for o in opts {
+        if o.zone == ZM_PICKED {
+            picked += 1;
+            last = last.max(g.p[g.current as usize].grave.c[o.idx as usize] & 0x7f);
+        }
+    }
+    let need = 6usize.saturating_sub(picked);
+    let mut seen = 0u128;
+    for o in opts {
+        if o.zone != Z_MYGRAVE {
+            continue;
+        }
+        let c = g.opt_card(*o);
+        if c < last || seen >> c & 1 != 0 {
+            continue;
+        }
+        seen |= 1u128 << c;
+        let avail = opts.iter().filter(|x| x.zone == Z_MYGRAVE && g.opt_card(**x) >= c).count();
+        if avail >= need {
+            out.push(Action::choose(Z_MYGRAVE, c));
+        }
+    }
+}
+
+/// PayAdditionalCosts（この担当のカード。手札・アーセナル・追放からのプレイ）。
+pub fn pay_additional_costs(g: &mut Game, card: u8, from: u8) {
+    if from == F_EQUIP || from == F_PLAY {
+        return;
+    }
+    let p = g.current;
+    match card {
+        // MONCards.php:3646-3653
+        SOUL_HARVEST_BLUE => {
+            g.add_dq(OP_K2_SH_FIND, p, 0, false);
+            g.add_dq(OP_K2_SH_PICK, p, 0, true);
+            g.add_dq(OP_K2_SH_DO, p, 0, true);
+        }
+        // MSTCards.php:2093-2097
+        SHADOWREALM_HORROR_RED => {
+            let n = levia::random_banish3_gy(g, p);
+            if n > 0 {
+                g.add_effect(E_HORROR_BUFF, p, 0);
+            }
+            if n > 1 {
+                g.add_effect(E_HORROR_GA, p, 0);
+            }
+            // 3 枚とも 6 以上（Diabolic Offering の数え方を含む）なら、その 3 枚のうち 1 枚をこのターンにプレイできる
+            // （MONBrute.php:82-96。追放した 3 枚は追放領域の末尾に並ぶ）
+            if n >= 3 {
+                let len = g.p[p as usize].banish.len();
+                g.add_effect(E_HORROR_PLAY, p, ((len - 3) as u16) | 3 << 8);
+            }
+        }
+        _ => {}
+    }
+}
+
+// ======================= 追放からのプレイ =======================
+// 許可の印は今ターンの効果の uid に「追放領域の位置 | 枚数<<8」で持つ（Talishar は追放カードの uniqueID の一覧）。追放領域は
+// 末尾にだけ足されるので、印の付いたカードは並んだままで、取り除きのたびに on_banish_remove で位置と枚数を直す。
+
+#[inline]
+fn window(uid: u16) -> (usize, usize) {
+    ((uid & 0xff) as usize, (uid >> 8) as usize)
+}
+
+/// 追放領域からカードが取り除かれたとき（game.rs banish_remove から）。
+#[inline]
+pub fn on_banish_remove(g: &mut Game, player: u8, i: usize) {
+    for k in 0..g.n_eff as usize {
+        let e = g.eff[k];
+        if e.player == player && matches!(e.id, E_HORROR_PLAY | E_GATE) {
+            let (base, len) = window(e.uid);
+            if i < base {
+                g.eff[k].uid -= 1;
+            } else if i < base + len {
+                g.eff[k].uid -= 1 << 8;
+            }
+        }
+    }
+}
+
+fn window_effect(g: &Game, p: u8, id: u8, pos: usize) -> Option<usize> {
+    (0..g.n_eff as usize).find(|&k| {
+        let e = g.eff[k];
+        let (base, len) = window(e.uid);
+        e.id == id && e.player == p && pos >= base && pos < base + len
+    })
+}
+
+/// GetBanishPlayModes（NetworkingLibraries.php:2615-2636）: 追放領域の位置 pos のカードをプレイできる許可（MODE_* のビット）。
+/// 0 なら PlayableFromBanish が偽（CardDictionary.php:4107-4135。このプールで当たる分: TT の印、Horror、Gate、Hunger）。
+pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
+    let me = &g.p[p as usize];
+    let c = me.banish.c[pos];
+    if c & FACE_DOWN != 0 {
+        return 0;
+    }
+    let info = ci(c);
+    let mut m = 0u8;
+    if g.n_eff > 0 {
+        if window_effect(g, p, E_GATE, pos).is_some() {
+            m |= 1 << MODE_GATE;
+        }
+        if info.ty != TY_EQUIP && window_effect(g, p, E_HORROR_PLAY, pos).is_some() {
+            m |= 1 << MODE_HORROR;
+        }
+        if info.blood_debt && matches!(info.ty, TY_ACTION | TY_ATTACK) && g.has_effect(E_HUNGER, p) {
+            m |= 1 << MODE_HUNGER;
+        }
+    }
+    if pos < 128 && me.ban_tt >> pos & 1 != 0 {
+        m |= 1 << MODE_PAY;
+    }
+    m
+}
+
+/// 優先権のある判断点（M・A・D・INSTANT）で、追放領域からプレイできるカードを足す（mode 14。NetworkingLibraries.php:213-226）。
+/// 同じ名前のカードは先頭の 1 枚だけ（正規化入力はカード名）。
+pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, shortcut: bool, out: &mut ActionList) {
+    let me = &g.p[p as usize];
+    if g.n_eff == 0 && me.ban_tt == 0 {
+        return;
+    }
+    let mut seen = 0u128;
+    for pos in 0..me.banish.len() {
+        let c = me.banish.c[pos];
+        if c & FACE_DOWN != 0 || seen >> c & 1 != 0 || banish_modes(g, p, pos) == 0 {
+            continue;
+        }
+        if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict) && !(shortcut && super::is_shortcut_action(c, F_BANISH)) {
+            seen |= 1u128 << c;
+            out.push(Action::choose(Z_MYBANISH, c));
+        }
+    }
+}
+
+/// A_CHOOSE のうち、決定キューの選択肢でないもの（追放からのプレイ）。処理したら true。
+pub fn apply_choose(g: &mut Game, zone: u8, card: u8) -> bool {
+    if zone != Z_MYBANISH || !matches!(g.phase, PH_M | PH_A | PH_D | PH_INSTANT) {
+        return false;
+    }
+    let p = g.current;
+    let n = g.p[p as usize].banish.len();
+    if let Some(pos) = (0..n).find(|&i| g.p[p as usize].banish.c[i] == card && banish_modes(g, p, i) != 0) {
+        g.play_card(card, F_BANISH, pos as u8);
+    }
+    true
+}
+
+/// 正規化入力（照合用）: 追放からのプレイと、許可のボタン。
+pub fn normalize_choose(zone: u8, card: u8) -> Option<serde_json::Value> {
+    match zone {
+        Z_MYBANISH => Some(serde_json::json!({"t": "play", "from": "banish", "card": ci(card).id})),
+        Z_K2_MISC if card < 4 => Some(serde_json::json!({"t": "button", "label": MODE_NAMES[card as usize]})),
+        _ => None,
+    }
+}
+
+/// AddPrePitchDecisionQueue の追放の分（NetworkingLibraries.php:3487-3497）: 許可が 1 つならそれに決め、2 つ以上ならボタンで選ぶ。
+pub fn add_prepitch_dq(g: &mut Game, from: u8, idx: u8) {
+    if from != F_BANISH {
+        return;
+    }
+    let p = g.current;
+    let m = banish_modes(g, p, idx as usize);
+    g.k2_ban_mode = 0xff;
+    if m.count_ones() == 1 {
+        g.k2_ban_mode = m.trailing_zeros() as u8;
+    } else if m != 0 {
+        g.add_dq(OP_K2_MODE_PROMPT, p, m as u16, false);
+        g.add_dq(OP_K2_MODE_SET, p, 0, true);
+    }
+}
+
+/// ApplyBanishPlayMode（NetworkingLibraries.php:2638-2660。PlayCard の 2 回目、コストを決める前 :2827）: 使った許可の効果を消す。
+pub fn apply_banish_mode(g: &mut Game) {
+    let p = g.current;
+    let pos = g.pend_idx as usize;
+    let k = match g.k2_ban_mode {
+        MODE_GATE => window_effect(g, p, E_GATE, pos),
+        MODE_HORROR => window_effect(g, p, E_HORROR_PLAY, pos),
+        MODE_HUNGER => g.find_effect(E_HUNGER, p),
+        _ => None,
+    };
+    if let Some(k) = k {
+        g.remove_effect_at(k);
+    }
+    g.k2_ban_mode = 0xff;
+}
+
+/// 支払いの後、追放領域からプレイしたカードを取り除く（NetworkingLibraries.php:3139-3141）。
+pub fn remove_played_from_banish(g: &mut Game, card: u8, idx: u8) {
+    let p = g.current;
+    let me = &g.p[p as usize];
+    let i = idx as usize;
+    let pos = if i < me.banish.len() && me.banish.c[i] == card { Some(i) } else { me.banish.find(card) };
+    if let Some(i) = pos {
+        g.banish_remove(p, i);
+    }
+}
+
+/// PH_BUTTON の合法手（許可のボタン）。K2 の選択肢でなければ false。
+pub fn legal_modes(g: &Game, out: &mut ActionList) -> bool {
+    if g.n_opts == 0 || g.opts[0].zone != Z_K2_MISC {
+        return false;
+    }
+    for o in &g.opts[..g.n_opts as usize] {
+        out.push(Action::choose(Z_K2_MISC, o.idx));
+    }
+    true
 }
 
 // ======================= 追放の小道具 =======================
@@ -234,6 +577,77 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             }
             _ => Ret::Static(Lr::Pass),
         },
+        OP_K2_MODE_PROMPT => {
+            g.n_opts = 0;
+            for m in 0..4 {
+                if f.p >> m & 1 != 0 {
+                    g.opts[g.n_opts as usize] = Opt { zone: Z_K2_MISC, idx: m };
+                    g.n_opts += 1;
+                }
+            }
+            prompt(g, PH_BUTTON, g.pend_card)
+        }
+        OP_K2_MODE_SET => {
+            if let Lr::Mz(Z_K2_MISC, m) = last {
+                g.k2_ban_mode = m;
+            }
+            Ret::Static(last)
+        }
+        OP_K2_SH_FIND => {
+            let mg = g.p[pl].grave;
+            g.n_opts = 0;
+            for i in 0..mg.len() {
+                if mg.c[i] & FACE_DOWN == 0 {
+                    push_opt(g, Z_MYGRAVE, i);
+                }
+            }
+            match g.n_opts {
+                // 6 枚に足りない: Talishar は VALIDATECOUNT で巻き戻す。合法手で外してあるので来ない
+                0..=5 => Ret::Static(Lr::Pass),
+                // ちょうど 6 枚: 選ぶ余地が無く、自動で全部（AI/PlayerMacros.php の複数選択の近道。記録に判断点が出ない）
+                6 => {
+                    for o in g.opts[..6].iter_mut() {
+                        o.zone = ZM_PICKED;
+                    }
+                    Ret::Static(Lr::Num(6))
+                }
+                _ => prompt(g, PH_K2_MULTI, SOUL_HARVEST_BLUE),
+            }
+        }
+        OP_K2_SH_PICK => {
+            let Lr::Mz(Z_MYGRAVE, i) = last else { return Ret::Static(last) };
+            let n = g.n_opts as usize;
+            if let Some(o) = g.opts[..n].iter_mut().find(|o| o.zone == Z_MYGRAVE && o.idx == i) {
+                o.zone = ZM_PICKED;
+            }
+            if g.opts[..n].iter().filter(|o| o.zone == ZM_PICKED).count() < 6 {
+                g.prepend_dq(OP_K2_SH_PICK, p, 0, true);
+                return prompt(g, PH_K2_MULTI, SOUL_HARVEST_BLUE);
+            }
+            Ret::Static(Lr::Num(6))
+        }
+        OP_K2_SH_DO => {
+            // 選んだ添字の大きい方から墓地を取り除いて追放する（Discard→Banish。from "DISCARD"、mod "-"）。
+            // Blood Debt の枚数 n が 1 以上なら "soul_harvest_blue-n"
+            let mut bd = 0u8;
+            let mut k = g.n_opts as usize;
+            while k > 0 {
+                k -= 1;
+                let o = g.opts[k];
+                if o.zone != ZM_PICKED || o.idx as usize >= g.p[pl].grave.len() {
+                    continue;
+                }
+                let c = g.p[pl].grave.remove(o.idx as usize) & 0x7f;
+                bd += ci(c).blood_debt as u8;
+                let pow = levia::modified_power(g, c, p);
+                g.banish_card(c, p, F_GY, BM_NONE, p, pow);
+            }
+            g.n_opts = 0;
+            if bd > 0 {
+                g.add_effect(E_SOUL1 + bd.min(6) - 1, p, 0);
+            }
+            Ret::Static(Lr::Num(bd as i16))
+        }
         _ => {
             debug_assert!(false, "unknown K2 op {}", f.op);
             Ret::Static(last)
