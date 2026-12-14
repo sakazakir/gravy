@@ -511,7 +511,7 @@ def test_redo_stops_when_heldout_states_change():
     obs, cobs, mask = rand_inputs(n=256, seed=3)
     # 判定の局面: 観測がほぼ 0 → 多くのユニットが働かない。確かめの局面: ふつうの観測
     quiet = torch.zeros_like(obs)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="判定に使わなかった"):
         surgery.redo(ck, quiet, torch.zeros_like(cobs), val=(obs, cobs, mask))
     out = surgery.redo(ck, obs, cobs, val=(obs, cobs, mask))  # 同じ局面なら変わらない
     assert out["surgery"][-1]["heldout"]["kl_max"] < 1e-9
@@ -528,3 +528,7 @@ def test_resume_rejects_architecture_args_that_differ(tmp_path):
     surgery.main([src, grown, "--res-blocks", "2"])
     rec = run.main(["--out", str(tmp_path / "c"), "--resume", grown, "--iters", "3", "--quiet"])  # 作り替えたものは通る
     assert rec["iter"] == 3
+    rec = run.main(["--out", str(tmp_path / "d"), "--resume", grown, "--iters", "3", "--res-blocks", "2", "--quiet"])  # 同じ型の引数も通る
+    assert rec["iter"] == 3
+    with pytest.raises(SystemExit):  # 略記は受け付けない（明示した型の引数を見落とさないため）
+        run.main(["--out", str(tmp_path / "e"), "--resume", src, "--iters", "3", "--res-block", "2", "--quiet"])

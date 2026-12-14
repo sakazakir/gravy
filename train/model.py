@@ -12,7 +12,7 @@
     種類は action_table の (kind, zone) の組（A_CHOOSE はゾーンごとに別の種類）。あまり出ない (種類, カード) の組も、
     同じカードの他の種類での学習から埋め込みを借りられる。
 - 足せる部品（既定は無し。無ければ今までと同じ MLP で、重みの名前も同じ）:
-  - `res_blocks` / `v_res_blocks`: 幹（最後の隠れ層）と頭の間に残差ブロック `x + W2·ReLU(W1·LayerNorm(x))` を足す。
+  - `res_blocks` / `v_res_blocks`: 幹（最後の隠れ層）と頭の間に残差ブロック `x + α·W2·ReLU(W1·LayerNorm(x))`（α は 0 で始まる）を足す。
   - `attn`: カードの種類ごとのトークンに attention をかける枝（`CardAttention`）を足す。
   どちらも出力に 0 で始まるスカラーを掛けるので、足した直後は足す前と同じ関数（学習済みの重みに後から足せる。`train/surgery.py`）。
 """

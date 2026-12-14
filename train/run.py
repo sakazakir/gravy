@@ -29,7 +29,8 @@ from .ppo import Collector, PPOConfig, RolloutBuffer, compute_advantages, make_o
 
 
 def build_parser():
-    ap = argparse.ArgumentParser(description="Gravy の 2 席自己対戦 PPO")
+    # 略記（--res-block など）を受け付けない: 再開のときに明示した型の引数を argv から見つけるため（explicit_arch）
+    ap = argparse.ArgumentParser(description="Gravy の 2 席自己対戦 PPO", allow_abbrev=False)
     ap.add_argument("--env", default="toy")
     ap.add_argument("--decks", nargs="+", default=None, help="gravy: デッキ JSON のパス（1 つなら両席、2 つなら席 0・席 1）")
     ap.add_argument("--max-decisions", type=int, default=None,
@@ -223,7 +224,9 @@ def arch_signature(cfg: dict) -> dict:
     at = cfg.get("attn")
     return dict(width=cfg.get("width"), depth=cfg.get("depth"), v_width=cfg.get("v_width") or cfg.get("width"),
                 v_depth=cfg.get("v_depth") or cfg.get("depth"), head=cfg.get("head") or "linear", res_blocks=rb, v_res_blocks=vrb,
-                res_expand=int(cfg.get("res_expand") or 2) if (rb or vrb) else None, attn_d=int(at["d"]) if at else 0)
+                res_expand=int(cfg.get("res_expand") or 2) if (rb or vrb) else None, attn_d=int(at["d"]) if at else 0,
+                attn_heads=int(at.get("heads", 4)) if at else None, attn_layers=int(at.get("layers", 1)) if at else None,
+                attn_expand=int(at.get("expand", 2)) if at else None)
 
 
 def check_compat(saved: dict, now: dict):
@@ -254,7 +257,8 @@ def prune(out, keep, keep_age: float = 0.0, now: float | None = None):
 
 # 型を決める引数（再開のときに明示したら、チェックポイントの型と同じか確かめる）
 ARCH_FLAGS = {"--width": "width", "--depth": "depth", "--v-width": "v_width", "--v-depth": "v_depth", "--head": "head",
-              "--res-blocks": "res_blocks", "--v-res-blocks": "v_res_blocks", "--res-expand": "res_expand", "--attn-dim": "attn_dim"}
+              "--res-blocks": "res_blocks", "--v-res-blocks": "v_res_blocks", "--res-expand": "res_expand", "--attn-dim": "attn_dim",
+              "--attn-heads": "attn_heads", "--attn-layers": "attn_layers", "--attn-expand": "attn_expand"}
 
 
 def explicit_arch(argv) -> set:
@@ -342,11 +346,15 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
         a_sig, c_sig = arch_signature(net_config), arch_signature(ck["net_config"])
         if given:  # 明示した型の引数は、チェックポイントの args より優先して比べる（args は再開で上書きされるため）
             cfg = dict(ck["net_config"])
+            at = dict(cfg.get("attn") or {})
             for k, v in given.items():
                 if k == "attn_dim":
-                    cfg["attn"] = {"d": int(v)} if v else None
+                    at["d"] = int(v)
+                elif k in ("attn_heads", "attn_layers", "attn_expand"):
+                    at[k[len("attn_"):]] = int(v)
                 else:
                     cfg[k] = v
+            cfg["attn"] = at if at.get("d") else None
             a_sig = arch_signature(cfg)
         if a_sig != c_sig:
             diff = {k: (a_sig[k], c_sig[k]) for k in a_sig if a_sig[k] != c_sig[k]}
