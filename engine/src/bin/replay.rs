@@ -114,8 +114,30 @@ impl RandLog {
     }
     fn was_banished(&self, c: u8) -> bool {
         let n = gravy_engine::cards_gen::CARDS[c as usize & 0x7f].name;
-        self.banished.iter().any(|x| x.contains(n))
+        // ログの行から名前を完全一致で探す（"Vigor" ⊂ "Vigorous Smashup" のような部分一致を避ける。PR #22 再レビュー R6）。
+        // 1 行に複数の名前が並ぶことがあるので、区切り（", " と " and "）で分けた各片と比べる。名前自体がカンマを含むカード
+        // （"Blasmophet, the Soul Harvester" など）は、行全体の中で前後が名前の境目になっている出現も数える
+        self.banished.iter().any(|x| name_in_line(x, n))
     }
+}
+
+/// line の中に name が「名前として」出てくるか（前後が英数字でない、かつ後ろに ", the" などの続きが付かない）。
+fn name_in_line(line: &str, name: &str) -> bool {
+    let b = line.as_bytes();
+    let mut from = 0;
+    while let Some(k) = line[from..].find(name) {
+        let s = from + k;
+        let e = s + name.len();
+        let pre_ok = s == 0 || !(b[s - 1] as char).is_alphanumeric();
+        let post_ok = e == b.len() || !(b[e] as char).is_alphanumeric();
+        // "Blasmophet" の後ろに ", the …" が続くなら、それは別の（長い）名前の一部
+        let longer = gravy_engine::cards_gen::CARDS.iter().any(|c| c.name.len() > name.len() && c.name.starts_with(name) && line[s..].starts_with(c.name));
+        if pre_ok && post_ok && !longer {
+            return true;
+        }
+        from = s + 1;
+    }
+    false
 }
 
 /// 次の行の state から、この手で Talishar が無作為に選んだ結果を読む（v2）。

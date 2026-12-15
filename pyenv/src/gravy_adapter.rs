@@ -173,6 +173,9 @@ pub fn parse_side(txt: &str, min_cards: usize) -> Result<SideConfig, String> {
 #[derive(Clone, Default)]
 pub struct DeckPool {
     pub players: Vec<Player>,
+    /// 席のデッキに v2（Levia など、ID > N_V11）のカードがあるか。Game::new が Config から決める Game.v2 を、席を入れ替える
+    /// reset_at で作り直すために持つ（PR #22 再レビュー R1）
+    pub v2: Vec<bool>,
     pub ids: Vec<i32>,
     /// 重みの累積（整数。最後の値が合計）
     pub cum: Vec<u64>,
@@ -187,10 +190,12 @@ impl DeckPool {
             return Err("デッキが多すぎる".into());
         }
         let mut players = Vec::with_capacity(decks.len());
+        let mut v2 = Vec::with_capacity(decks.len());
         for (k, d) in decks.iter().enumerate() {
             let side = parse_side(d, min_cards).map_err(|e| format!("デッキ {k}: {e}"))?;
             let g = Game::new(&Config { p: [side.clone(), side], first: 0, turn: 0 }, 0);
             players.push(g.p[0]);
+            v2.push(g.v2);
         }
         let ids = match ids {
             Some(v) => {
@@ -228,7 +233,7 @@ impl DeckPool {
         if acc == 0 {
             return Err("weights の合計が 0".into());
         }
-        Ok(DeckPool { players, ids, cum })
+        Ok(DeckPool { players, v2, ids, cum })
     }
 
     #[inline]
@@ -429,13 +434,16 @@ impl EnvCore for GravyEnv {
         self.g = Game::new(&cfg.base, seed);
         // デッキの選択（席ごとに独立。固定があればそれ）。乱数は切り混ぜとは別の系列
         let mut drng = Rng::new(splitmix64(seed ^ 0x6465_636b_7069_636b));
+        let mut v2 = false;
         for k in 0..2 {
             let pool = &cfg.pools[k];
             let fixed = cfg.assign[k].get(env).copied().unwrap_or(-1);
             let idx = if fixed >= 0 { fixed as usize } else { pool.pick(&mut drng) };
             self.g.p[k] = pool.players[idx];
             self.deck_ids[k] = pool.ids[idx];
+            v2 |= pool.v2[idx];
         }
+        self.g.v2 = v2;
         let mut rng = Rng::new(splitmix64(seed ^ 0x6772_6176_7900_0001));
         for k in 0..2 {
             let p = &mut self.g.p[k];

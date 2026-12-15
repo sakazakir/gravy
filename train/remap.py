@@ -372,6 +372,17 @@ def needs_remap(cfg: dict) -> bool:
     """チェックポイントの観測の版・次元・行動数が今のエンジンと違うか（gravy の型だけ。obs_version の無い型は写さない）。"""
     if cfg.get("obs_version") is None:
         return False
+    # 先にエンジン（gravy_py）の次元と比べる。同じなら並びの表（エンジンのソースを読む）を作らない（PR #22 再レビュー R5b）
+    try:
+        from .envs import _import_gravy_py
+
+        g = _import_gravy_py()
+        E = g.GravyVecEnv
+        cur = {"obs_version": int(g.GRAVY_OBS_VERSION), "obs_dim": E.OBS_DIM, "cobs_dim": E.COBS_DIM, "n_actions": E.N_ACTIONS}
+        if all(int(cfg.get(k) or -1) == int(v) for k, v in cur.items()):
+            return False
+    except Exception:
+        pass
     cur = current_layout()
     return any(int(cfg.get(k) or -1) != int(cur[k]) for k in ("obs_version", "obs_dim", "cobs_dim", "n_actions"))
 

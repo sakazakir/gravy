@@ -90,6 +90,9 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
     行動の種類が A_BUTTON でないのは、行動の種類・番号を増やさないため。K1 の A_BANISH は入れていない（種類 17 はレビュー 重大3・4 の A_ALT、N_ACTIONS 3260）。
   - A_CHOOSE のゾーン（4 ビット、16 個）は 0〜15 が全部埋まった（11 MYBANISH、13 K2_MISC、15 K3）。次に選択のゾーンが要るときは
     既存の番号の意味を変えずに、行動の種類を後ろに足す（ACTION_BLOCKS の末尾）。
+  - （推測）解決前の Gate の層の対象が追放から離れたとき: エンジンはどのカードにも当たらない E_GATE の効果を足す（GATE_TARGET_GONE、
+    levia_k2.rs）。Talishar は消えた uid のまま効果を足すと読んだだけで、局面を作って確かめていない（PR #22 再レビュー R7）。
+    この効果は Fallen Herald の効果の添字と観測 `k2.*.eff.gate` に効く。
   - 許可のボタンは記録で "Blasmophet_the_Insatiable_Hunger" が 1 回出ただけ。"Gate_to_iArathael"・"Shadowrealm_Horror"・"Pay_resources"
     の組み合わせは記録に無い（GetBanishPlayModes の並びはコードの読み: NetworkingLibraries.php:2615-2636）。
   - replay の捨てるカードの推定（rig_from）は「次の行で手札の枚数が減ったカード」に絞り、候補が残らなければ絞らない。捨てた後に同名の

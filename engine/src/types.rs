@@ -358,18 +358,19 @@ pub fn action_table() -> Vec<(u8, i16, i16, i16)> {
         .collect()
 }
 
-/// 同じ名前の選択肢を状態の組に分ける（A_ALT の組の番号を数える。固定長・確保なし）。
+/// 同じ名前の選択肢を状態の組に分ける（A_ALT の組の番号を数える。固定長・確保なし）。容量は合法手の上限と同じ
+/// （Circlet の相手の追放の選択肢は表向き全部になりうる。PR #22 再レビュー R4）。
 /// `add(カード, 状態の鍵)` は (組の番号 v, 新しい組か) を返す。v はそのカードで何組目か（0 = 1 組目）。
 #[derive(Clone, Copy)]
 pub struct VariantSet {
-    card: [u8; 32],
-    key: [u32; 32],
+    card: [u8; MAX_LEGAL],
+    key: [u32; MAX_LEGAL],
     n: usize,
 }
 
 impl Default for VariantSet {
     fn default() -> Self {
-        VariantSet { card: [0; 32], key: [0; 32], n: 0 }
+        VariantSet { card: [0; MAX_LEGAL], key: [0; MAX_LEGAL], n: 0 }
     }
 }
 
@@ -385,7 +386,7 @@ impl VariantSet {
                 v += 1;
             }
         }
-        if self.n < 32 {
+        if self.n < MAX_LEGAL {
             self.card[self.n] = card;
             self.key[self.n] = key;
             self.n += 1;

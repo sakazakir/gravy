@@ -94,6 +94,10 @@ class Policy:
         torch.set_num_threads(threads)
         self.torch = torch
         ck = torch.load(path, map_location="cpu", weights_only=False)
+        # 古い観測の版のチェックポイントは今のエンジンの形へ名前で写す（train/remap.py。PR #22 再レビュー R8）
+        from train.remap import needs_remap, remap_ckpt
+        if needs_remap(ck["net_config"]):
+            ck = remap_ckpt(ck)
         self.cfg = dict(ck["net_config"])
         self.net = net_from_config(ck["net_config"])
         self.net.load_state_dict(ck["model"])
