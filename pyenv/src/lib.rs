@@ -435,6 +435,8 @@ mod py {
             // 裏向きで出る「デッキの上を破壊」（カードによらない番号。legal.rs opt_action_card）
             A_CHOOSE if a.zone() == Z_MYDECK && a.card() == 0 => format!("{kind}:mydeck:(top)"),
             A_CHOOSE => format!("{kind}:{}:{}", zone_name(a.zone()), card_name(a.card())),
+            // v2: 状態の違う同名の 2 組目以降（組の番号 1..=MAX_ALT とカード）
+            A_ALT => format!("{kind}:{}:{}", a.alt_v(), card_name(a.card())),
             _ => format!("{kind}:{}", a.arg()),
         }
     }
@@ -469,6 +471,8 @@ mod py {
                 TY_DR => "DR",
                 TY_BLOCK => "B",
                 TY_RESOURCE => "R",
+                TY_WEAPON => "W",
+                TY_INSTANT => "I",
                 _ => "",
             };
             let sub = match c.sub {
@@ -481,6 +485,7 @@ mod py {
                 SUB_ALLY => "Ally",
                 SUB_AURA => "Aura",
                 SUB_GEM => "Gem",
+                SUB_FLAIL => "Flail",
                 _ => "",
             };
             d.set_item("index", i)?;
@@ -497,6 +502,8 @@ mod py {
             d.set_item("power", c.power)?;
             d.set_item("block", c.block)?;
             d.set_item("legendary", c.legendary)?;
+            d.set_item("talent", c.talent)?; // v2: タレントのビット（TL_*）
+            d.set_item("blood_debt", c.blood_debt)?;
             d.set_item("implemented", c.implemented && i != 0)?;
             out.push(d);
         }
@@ -513,6 +520,8 @@ mod py {
         d.set_item("max_copies", ga::MAX_COPIES)?;
         d.set_item("max_legendary_copies", ga::MAX_LEGENDARY_COPIES)?;
         d.set_item("max_equip", ga::MAX_EQUIP)?;
+        d.set_item("max_weapons", ga::MAX_WEAPONS)?; // v2
+        d.set_item("generic_class", gravy_engine::types::CL_GENERIC)?; // v2: class_allowed のクラスのビット
         d.set_item("max_ally_cards", gravy_engine::game::MAX_ALLY)?;
         d.set_item("banned", ga::banned_cc())?;
         Ok(d)

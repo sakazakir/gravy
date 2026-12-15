@@ -313,14 +313,7 @@ impl Game {
                     }
                 }
                 // 支払い中のカードの層に対象を書き込む（後から別のカードを使っても対象が混ざらない）
-                let tgt = if self.pend_target == 1 { self.pend_target_uid } else { 0 };
-                for li in 0..self.n_layers as usize {
-                    let l = &mut self.layers[li];
-                    if l.kind == LK_CARD && l.card == self.pend_card && l.from == self.pend_from && l.player == f.player {
-                        l.target = tgt;
-                        break;
-                    }
-                }
+                self.write_pending_layer_target(f.player);
                 Ret::Static(last)
             }
             OP_ABILITYCHOICE => {
@@ -362,39 +355,8 @@ impl Game {
                 }
                 Ret::Static(last)
             }
-            OP_DMGPREV_OPTS => {
-                // GetDamagePreventionIndices: このプールでは Sawbones の効果（CURRENTTURNEFFECTS）だけ
-                self.n_opts = 0;
-                for i in 0..self.n_eff as usize {
-                    let e = self.eff[i];
-                    if e.id == E_SAWBONES && e.player == f.player {
-                        self.opts[self.n_opts as usize] = Opt { zone: Z_EFFECT, idx: i as u8 };
-                        self.n_opts += 1;
-                    }
-                }
-                if self.n_opts == 0 {
-                    return Ret::Static(Lr::Pass);
-                }
-                self.phase = PH_CHOOSEMZ;
-                self.prompt_card = SAWBONES_DOCK_HAND_YELLOW;
-                Ret::Prompt
-            }
-            OP_DMGPREV_DO => {
-                // PROCESSDAMAGEPREVENTION（GameLogic.php:3164-3200）: 選んだ効果で防ぎ、残っていればまた選ばせる
-                let mut dmg = f.p as i16;
-                if let Lr::Mz(Z_EFFECT, i) = last {
-                    if (i as usize) < self.n_eff as usize {
-                        self.remove_effect_at(i as usize);
-                        dmg -= 1; // Sawbones: 次のダメージを 1 防ぐ
-                    }
-                }
-                let dmg = dmg.max(0);
-                self.dqvar[1] = Lr::Num(dmg);
-                if dmg > 0 {
-                    self.add_damage_prevention_selection(f.player, dmg);
-                }
-                Ret::Static(last)
-            }
+            OP_DMGPREV_OPTS => self.dmgprev_opts(f),
+            OP_DMGPREV_DO => self.dmgprev_do(f, last),
             OP_FINALIZEDAMAGE => {
                 let dmg = self.dqvar_damage();
                 if dmg > 0 {
@@ -432,34 +394,7 @@ impl Game {
                 self.phase = PH_ORDERTRIG;
                 Ret::Prompt
             }
-            OP_ORDER_PLAYER => {
-                // GameLogic.php:3590-3608: その人の PRETRIGGER のカードの種類が 2 つ以上なら ORDERTRIGGERS で順番を聞く。
-                // 選択肢は DefaultTriggerOrderCardIDs（下から上の順。NetworkingLibraries.php:1606-1617）。
-                let p = f.player;
-                self.n_opts = 0;
-                let mut uniq = 0u8;
-                for k in (0..self.n_layers as usize).rev() {
-                    let l = self.layers[k];
-                    if l.kind == LK_PRETRIGGER && l.player == p && (self.n_opts as usize) < 8 {
-                        let c = cards::v11_k3::order_key(&l); // v1.1 K3: WATERYGRAVE はカードと別の鍵
-                        if !self.opts[..self.n_opts as usize].iter().any(|o| o.idx == c) {
-                            uniq += 1;
-                        }
-                        self.opts[self.n_opts as usize] = Opt { zone: 0, idx: c };
-                        self.n_opts += 1;
-                    }
-                }
-                if uniq > 1 {
-                    self.prepend_dq(OP_APPLYORDER, p, 0, false);
-                    self.phase = PH_ORDERTRIG;
-                    Ret::Prompt
-                } else {
-                    self.n_opts = 0;
-                    // ADDPRELAYERTOSTACK "FIRST" を枚数分: 一番下の PRETRIGGER を TRIGGER にして一番上へ（GameLogic.php:3504-3518）
-                    self.move_pretriggers_first(p);
-                    Ret::Static(last)
-                }
-            }
+            OP_ORDER_PLAYER => self.order_player(f, last),
             OP_APPLYORDER => {
                 let mut seq = [0u8; 8];
                 let n = self.n_opts as usize;
@@ -516,7 +451,97 @@ impl Game {
         self.prepend_dq(OP_ORDER_PLAYER, first, 0, false);
     }
 
+    /// OP_ORDER_PLAYER（dmgprev_opts と同じ理由で exec_op から分ける）。
+    #[inline(never)]
+    fn order_player(&mut self, f: Frame, last: Lr) -> Ret {
+        // GameLogic.php:3590-3608: その人の PRETRIGGER のカードの種類が 2 つ以上なら ORDERTRIGGERS で順番を聞く。
+        // 選択肢は DefaultTriggerOrderCardIDs（下から上の順。NetworkingLibraries.php:1606-1617）。
+        let p = f.player;
+        self.n_opts = 0;
+        let mut uniq = 0u8;
+        for k in (0..self.n_layers as usize).rev() {
+            let l = self.layers[k];
+            if l.kind == LK_PRETRIGGER && l.player == p && (self.n_opts as usize) < 8 {
+                let c = cards::v11_k3::order_key(&l); // v1.1 K3: WATERYGRAVE はカードと別の鍵
+                if !self.opts[..self.n_opts as usize].iter().any(|o| o.idx == c) {
+                    uniq += 1;
+                }
+                self.opts[self.n_opts as usize] = Opt { zone: 0, idx: c };
+                self.n_opts += 1;
+            }
+        }
+        if uniq > 1 {
+            self.prepend_dq(OP_APPLYORDER, p, 0, false);
+            self.phase = PH_ORDERTRIG;
+            Ret::Prompt
+        } else {
+            self.n_opts = 0;
+            // ADDPRELAYERTOSTACK "FIRST" を枚数分: 一番下の PRETRIGGER を TRIGGER にして一番上へ（GameLogic.php:3504-3518）
+            self.move_pretriggers_first(p);
+            Ret::Static(last)
+        }
+    }
+
+    /// OP_DMGPREV_OPTS。exec_op（continue_dq に展開される）の中に置くと、効果の列をなめるループの番地の前計算が
+    /// continue_dq の毎回の前置きに乗るので分ける（PR #22 レビュー 重大5）。
+    #[inline(never)]
+    fn dmgprev_opts(&mut self, f: Frame) -> Ret {
+        // GetDamagePreventionIndices: このプールでは Sawbones の効果（CURRENTTURNEFFECTS）だけ
+        self.n_opts = 0;
+        for i in 0..self.n_eff as usize {
+            let e = self.eff[i];
+            if (e.id == E_SAWBONES || cards::levia_k1::is_prevention(e.id)) && e.player == f.player {
+                self.opts[self.n_opts as usize] = Opt { zone: Z_EFFECT, idx: i as u8 };
+                self.n_opts += 1;
+            }
+        }
+        if self.n_opts == 0 {
+            return Ret::Static(Lr::Pass);
+        }
+        self.phase = PH_CHOOSEMZ;
+        self.prompt_card = cards::effect_card(self.eff[self.opts[0].idx as usize].id);
+        Ret::Prompt
+    }
+
+    /// OP_DMGPREV_DO（dmgprev_opts と同じ理由で分ける）。
+    #[inline(never)]
+    fn dmgprev_do(&mut self, f: Frame, last: Lr) -> Ret {
+        // PROCESSDAMAGEPREVENTION（GameLogic.php:3164-3200）: 選んだ効果で防ぎ、残っていればまた選ばせる
+        let mut dmg = f.p as i16;
+        if let Lr::Mz(Z_EFFECT, i) = last {
+            if (i as usize) < self.n_eff as usize {
+                if cards::levia_k1::is_prevention(self.eff[i as usize].id) {
+                    dmg -= cards::levia_k1::prevent(self, i as usize, dmg); // v2 K1: Fallen Herald（残りの量まで）
+                } else {
+                    self.remove_effect_at(i as usize);
+                    dmg -= 1; // Sawbones: 次のダメージを 1 防ぐ
+                }
+            }
+        }
+        let dmg = dmg.max(0);
+        self.dqvar[1] = Lr::Num(dmg);
+        if dmg > 0 {
+            self.add_damage_prevention_selection(f.player, dmg);
+        }
+        Ret::Static(last)
+    }
+
+    /// 支払い中のカードの層に攻撃対象を書く。層を全部なめるループが continue_dq に展開されると、展開したループの
+    /// 番地の前計算が continue_dq の毎回の前置きに乗る（ミラーで命令数 約 3%。callgrind）ので展開しない。
+    #[inline(never)]
+    fn write_pending_layer_target(&mut self, player: u8) {
+        let tgt = if self.pend_target == 1 { self.pend_target_uid } else { 0 };
+        for li in 0..self.n_layers as usize {
+            let l = &mut self.layers[li];
+            if l.kind == LK_CARD && l.card == self.pend_card && l.from == self.pend_from && l.player == player {
+                l.target = tgt;
+                break;
+            }
+        }
+    }
+
     /// ADDPRELAYERTOSTACK "FIRST" を、その人の PRETRIGGER の数だけ。
+    #[inline(never)] // 層を全部なめるループが continue_dq に展開されると前置きが重くなる（callgrind）
     fn move_pretriggers_first(&mut self, p: u8) {
         loop {
             let Some(k) = (0..self.n_layers as usize).rev().find(|&k| self.layers[k].kind == LK_PRETRIGGER && self.layers[k].player == p) else {
@@ -531,6 +556,7 @@ impl Game {
 
     /// ApplyTriggerOrder（NetworkingLibraries.php:1655-1680）: 列の順に、そのカードの一番下の PRETRIGGER を TRIGGER にして一番上へ。
     /// 列の後ろほど上（先に解決）。
+    #[inline(never)] // 層を全部なめるループが continue_dq に展開されると前置きが重くなる（callgrind）
     fn apply_trigger_order(&mut self, p: u8, cards: &[u8]) {
         for &c in cards {
             if let Some(k) = (0..self.n_layers as usize).rev().find(|&k| {
@@ -679,6 +705,7 @@ impl Game {
                 self.ab_idx[l.player as usize] = if cards::is_modal(l.card) && l.ability != AB_NONE { l.ability } else { play_index_ab(l.from, l.idx) };
                 self.layer_resolved = true;
                 self.play_card_effect(l);
+                self.p[l.player as usize].die_roll = 0; // v2: ClearDieRoll（CardLogic.php:628）
             }
             LK_ENDTURN => self.end_step(),
             LK_ENDPHASE => self.finish_turn_pass(),
@@ -815,9 +842,13 @@ impl Game {
         let cur = self.current as usize;
         let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
         if playing {
+            if self.v2 && self.pend_from == F_BANISH { cards::levia_k2::apply_banish_mode(self); } // v2 K2
             let cost = cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability);
             self.p[cur].need += cost;
             self.p[cur].need += cards::v11_k4::cost_modifier(self, self.pend_card, self.pend_from); // v1.1 K4: Give No Quarter
+            if self.v2 {
+                self.p[cur].need += cards::levia::cost_modifier(self, self.pend_card, self.pend_from); // v2: Savage Sash
+            }
             if self.p[cur].need < 0 {
                 self.p[cur].need = 0;
             }
@@ -886,6 +917,7 @@ impl Game {
             // EquipPayAdditionalCosts / AllyPayAdditionalCosts
             cards::pay_zone_costs(self, card, from, idx);
             let can_instant = cards::can_play_as_instant_paid(self, card, from, idx);
+            if self.v2 { cards::levia_k3::assign_effects(self, card, from); } // v2 K3: AssignEffectToCard（Battle Clearing Bellow）
             self.p[pl].cards_played += 1;
             if from == F_GY && ci(card).watery_grave {
                 self.p[pl].wg_played += 1;
@@ -905,7 +937,7 @@ impl Game {
                 }
                 // CS_NumActionsPlayed は「解決した能力の種類」が I でないとき（NetworkingLibraries.php:3097）。手札から出した
                 // （墓地からも）Chum・Anka・Sawbones は GetResolvedAbilityType が "I" を返す（runner で確認: 種類 "" から GetAbilityType に落ちる）
-                let ally_hand_i = from != F_PLAY && cards::is_modal(card) && card != FEARLESS_CONFRONTATION_BLUE;
+                let ally_hand_i = from != F_PLAY && cards::is_modal(card) && card != FEARLESS_CONFRONTATION_BLUE && !cards::levia_k1::modal(card);
                 if at != AT_I && !ally_hand_i {
                     self.p[pl].actions_played += 1;
                 }
@@ -921,6 +953,7 @@ impl Game {
                     self.p[pl].grave.remove(i);
                 }
             }
+            if from == F_BANISH { cards::levia_k2::remove_played_from_banish(self, card, idx); } // v2 K2
             if self.phase != PH_B || self.n_layers > 0 {
                 cards::card_play_triggers(self, card, from);
             }
@@ -945,8 +978,8 @@ impl Game {
             if !resolving_now {
                 // 攻撃の待ち行列（AttackQueue）: このプールでは起きない想定（TODO）
             }
-            if !is_block && info.ty != TY_DR {
-                // ApplyAttackTargets
+            if !is_block && info.ty != TY_DR && !cards::levia_k3::equip_is_instant(card) {
+                // ApplyAttackTargets（防御として乗る Quickdodge Flexors は対象を書かない: NetworkingLibraries.php:4813）
                 self.attack_target_ally = l.target;
                 // CCS_AttackTarget の文字列（THEIRALLY-<添字×15>）はこの時点の添字のまま残る（照合用）
                 let d = 1 - self.main as usize;
@@ -1080,7 +1113,8 @@ impl Game {
     }
 
     // ======================= コンバット =======================
-    /// GetTargetOfAttack: 攻撃なら対象を決める（相手の Ally がいれば選択）。
+    /// GetTargetOfAttack: 攻撃なら対象を決める（相手の Ally がいれば選択）。continue_dq に展開させない（dmgprev_opts と同じ理由）。
+    #[inline(never)]
     fn get_target_of_attack(&mut self, player: u8) {
         let card = self.pend_card;
         if !cards::is_attack_play(self, card, self.pend_from, self.pend_ability) {
@@ -1195,6 +1229,7 @@ impl Game {
     /// DestroyAlly: 墓地へ（Chum の効果も消す）。
     pub fn destroy_ally(&mut self, player: u8, i: usize) {
         let a = self.p[player as usize].remove_ally(i);
+        if self.v2 { cards::levia_k2::ally_removed(self, a); } // v2 K2: RemoveAllyEffects（Hunger の効果）
         cards::v11_k3::ally_destroyed(self, player, a); // v1.1 K3: 死亡時の能力（AllyDestroyedAbility）は墓地より先
         // RemoveAllyEffects: Chum の「攻撃対象にしなければならない」。相手の最初の Chum の効果の対象がこの Ally のときだけ
         // それを消す（AllyAbilities.php:118。2 つ目以降の効果の対象が死んでも残る。trace g2008 #482）
@@ -1291,6 +1326,8 @@ impl Game {
         self.cc_hit_n = 0;
         self.cc_leyline = 0;
         self.cc_fearless = 0;
+        self.cc_k3 = 0; // v2 K3
+        self.cc_k3_name = 0;
         if chain_closed {
             self.reset_combat_chain_state();
             self.phase = PH_M;
@@ -1368,6 +1405,10 @@ impl Game {
                 for i in 0..self.p[pl].n_allies as usize {
                     let c = self.p[pl].allies[i].card;
                     self.p[pl].allies[i].life = ci(c).ally_health;
+                    // v2 K2: UpdateAllyHealth は status も 2 に戻す（AllyAbilities.php:542-543。タップしない Blasmophet の「使用済み」）
+                    if self.p[pl].allies[i].status != 0 {
+                        self.p[pl].allies[i].status = 2;
+                    }
                 }
             }
             if !self.p[m].hand.is_empty() && self.p[m].arsenal == 0 {
@@ -1434,7 +1475,11 @@ impl Game {
                 // Hook: Gold を作っていなければ破壊（SEAShared.php:1223 Tap() の endStepUntap）
                 self.destroy_character(self.main, i);
             } else {
-                self.p[m].chr[i].tapped = false;
+                // Goldkiss Rum: Pirate でないヒーローは PREVENTION の効果がある間アンタップしない（SEAShared.php:1258-1261 isUntappedPrevented）
+                let held = i == 0 && !ci(self.p[m].chr[0].card).pirate && self.has_effect(E_GOLDKISS_PREV, m as u8);
+                if !held {
+                    self.p[m].chr[i].tapped = false;
+                }
                 i += 1;
             }
         }
@@ -1473,6 +1518,7 @@ impl Game {
             p.actions_played = 0;
             p.cards_played = 0;
             p.drawn = 0; // v1.1 K4: CS_NumCardsDrawn
+            cards::levia::reset_turn(p); // v2: 追放・無作為の class state
             for i in 0..p.n_allies as usize {
                 p.allies[i].status = 2;
             }
@@ -1490,6 +1536,11 @@ impl Game {
         self.ab_idx = [AB_NONE, AB_NONE]; // ResetMainClassState を両者に（NetworkingLibraries.php:2556,2594）
         self.main = 1 - self.main;
         self.current = self.main;
+        if self.v2 {
+            cards::levia::start_turn(self); // v2: StartTurnAbilities の装備（Carrion Husk）
+            cards::levia_k2::start_turn(self); // v2 K2: AllyStartTurnAbilities（Hunger の効果）
+            cards::levia_k3::start_turn(self); // v2 K3: AuraStartTurnAbilities（Vigor）
+        }
         self.add_layer(Layer { kind: LK_STARTTURN, player: self.main, ..Default::default() });
         self.layer_prio = [true, true];
         self.process_dq();

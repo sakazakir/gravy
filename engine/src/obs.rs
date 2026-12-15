@@ -26,7 +26,11 @@ use crate::types::*;
 /// 観測の版。中身・並びを変えたら上げる（学習済みのネットは版が違うと使えない）。
 /// 版 3（v1.1）: フェイズ 25 種（CHOOSETRIGGERS・OPT）、効果 27 種（v1.1 のカードの効果）と Give No Quarter の残り回数、
 /// Ally のスロット 24・力カウンター、今ターンに引いた枚数、OPT で見ているカード、攻撃対象の区間 25。
-pub const OBS_VERSION: u32 = 3;
+/// 版 4（v2: Levia）: カードの表が 107 種に（NC）、末尾に v2 の区間（追放の裏向き・TT、Blood Debt、6 以上のパワーの数、ダイス、
+/// Levia のカードの効果 7 種、Blood Debt の誘発）。
+/// 版 5（v2 の 47 枚の統合）: カードの表が 110 種に（Hunger・Gate・Vigor のトークン）、Ally の種類に Hunger、v2 の区間の後ろに
+/// K1（k1.*）・K2（k2.*）・K3（v2k3.*）の区間。
+pub const OBS_VERSION: u32 = 5;
 
 /// カードの種類の数（ID 1..N_CARDS-1。0 は「なし」なので入れない）。
 pub const NC: usize = N_CARDS - 1;
@@ -101,9 +105,37 @@ const CHAIN_DIM: usize = 4 + (NC + 1) + 1 + N_FROM + TARGET_DIM + 2 + NC * 2 + 1
 const LAYER_DIM: usize = 1 + N_LK + (NC + 1) + 1 + N_LK + NC * 2;
 const CARDVEC_DIM: usize = NC * 12;
 const KNOW_DIM: usize = 2 * KN_TOP * (NC + 1) + 5 + 6 * NC + OPT_SEEN * (NC + 1);
+/// v2（Levia）の今ターンの効果（cards/levia.rs。この並びが区間の並び）
+const V2_EFF_IDS: [u8; 7] = [
+    crate::cards::levia::E_MAW,
+    crate::cards::levia::E_SCREAM_R,
+    crate::cards::levia::E_SCREAM_B,
+    crate::cards::levia::E_BELLOW,
+    crate::cards::levia::E_BELLOW_GA,
+    crate::cards::levia::E_GAUNT,
+    crate::cards::levia::E_SASH,
+];
+const V2_EFF_NAMES: [&str; 7] = ["eff.endless_maw", "eff.dread_screamer_r", "eff.dread_screamer_b", "eff.bloodrush_bellow", "eff.bloodrush_bellow_ga", "eff.gauntlets_rex", "eff.savage_sash"];
+/// v2 の区間（観測の末尾に足した。既存の区間の名前・並びは変えない）: 席ごとに追放・Blood Debt・6 以上のパワーの数（8）と効果（7）、
+/// 全体に Blood Debt の誘発の層（1）
+const V2_DIM: usize = 2 * (8 + V2_EFF_IDS.len()) + 1;
+/// v2 K1 の今ターンの効果（cards/levia_k1.rs。V2 の区間のさらに後ろに足す。この並びが区間の並び）。
+/// トークン（Blasmophet, the Insatiable Hunger・Gate to i'Arathael）の効果は K2 の区間（k2.*.eff.hunger・eff.gate）にある
+const K1_EFF_IDS: [u8; 2] = [crate::cards::levia_k1::E_LASH, crate::cards::levia_k1::E_HERALD];
+const K1_EFF_NAMES: [&str; 2] = ["eff.consuming_lash", "eff.fallen_herald"];
+/// v2 K1 の区間: 席ごとに効果 2 種の数と Fallen Herald の残りの軽減量（1）
+const K1_DIM: usize = 2 * (K1_EFF_IDS.len() + 1);
+
+/// v2 K2 の区間（K1 の後ろ。cards/levia_k2.rs）: 席ごとに効果 6 つと「追放領域のプレイできるカードの数」・
+/// Gate to i'Arathael（オーラ）の数（8）、全体に複数選択のフェイズ・選んだ枚数・追放からのプレイ中・追放からの攻撃（4）
+const K2_DIM: usize = 2 * 8 + 4;
+
+/// v2 K3 の区間（K2 の後ろ。cards/levia_k3.rs）: 席ごとに効果 3 つ・Flexors の破壊予定・Base of the Mountain の追放の数・Vigor の数、
+/// 全体に Exorcism の数（このリンク）
+const V2K3_DIM: usize = 2 * (crate::cards::levia_k3::OBS_EFF_IDS.len() + 3) + 1;
 
 /// 方策の観測の長さ。
-pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM;
+pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM + V2_DIM + K1_DIM + K2_DIM + V2K3_DIM;
 /// critic 用の追加の長さ。
 pub const COBS_DIM: usize = NC * 3 + 2 * TOP_K * (NC + 1);
 
@@ -449,7 +481,11 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
         s.add(b, c);
     }
     let b = s.cards("op.", "cards.banish", 1);
-    for &c in op.banish.as_slice() {
+    for (i, &c) in op.banish.as_slice().iter().enumerate() {
+        // 威圧で裏向きに追放された相手の手札は見えない（枚数は v2 の banish_down に出る）
+        if i < 128 && op.ban_int >> i & 1 != 0 {
+            continue;
+        }
         s.add(b, c);
     }
     let b = s.cards("op.", "cards.arsenal_up", 1);
@@ -512,16 +548,117 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     for (j, name) in OPT_NAMES.iter().enumerate() {
         s.oh("me.", name, NC + 1, if j < k { seen[j] as usize } else { usize::MAX });
     }
+
+    // ---------------- v2（Levia）: 追放・Blood Debt・無作為・効果 ----------------
+    // 追放のカードの内訳（表・裏とも）は上の cards.banish、武器の状態は装備のスロット（EQUIP_CARDS に武器も入る）にある
+    for (who, pre) in [(v, "v2.me."), (o, "v2.op.")] {
+        let pl = &g.p[who as usize];
+        let mut down = 0;
+        let mut tt = 0;
+        for (i, &c) in pl.banish.as_slice().iter().enumerate() {
+            down += (c & FACE_DOWN != 0) as i32;
+            tt += (i < 128 && pl.ban_tt >> i & 1 != 0) as i32;
+        }
+        s.s(pre, "banish_down", down, 10);
+        s.s(pre, "banish_tt", tt, 3);
+        s.s(pre, "blood_debt_in_banish", g.blood_debt_count(who) as i32, 10);
+        s.s(pre, "num6_put", pl.num6_put as i32, 2); // Levia の能力・Graveling Growl・Diabolic Offering が見る
+        s.s(pre, "num6_ban", pl.num6_ban as i32, 2);
+        s.s(pre, "num6_disc", pl.num6_disc as i32, 2);
+        s.s(pre, "bd_banished", pl.bd_banished as i32, 3);
+        s.s(pre, "die_roll", pl.die_roll as i32, 6);
+        let mut eff = [0i32; 7];
+        for e in &g.eff[..g.n_eff as usize] {
+            if e.player == who {
+                if let Some(k) = V2_EFF_IDS.iter().position(|&x| x == e.id) {
+                    eff[k] += 1;
+                }
+            }
+        }
+        for k in 0..V2_EFF_IDS.len() {
+            s.s(pre, V2_EFF_NAMES[k], eff[k], 2);
+        }
+    }
+    let bd = layers.iter().filter(|l| l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT).count();
+    s.s("v2.", "blood_debt_trigger", bd as i32, 1);
+
+    // ---------------- v2 K1: Consuming Lash・Fallen Herald の効果 ----------------
+    for (who, pre) in [(v, "k1.me."), (o, "k1.op.")] {
+        let mut eff = [0i32; K1_EFF_IDS.len()];
+        for e in &g.eff[..g.n_eff as usize] {
+            if e.player == who {
+                if let Some(k) = K1_EFF_IDS.iter().position(|&x| x == e.id) {
+                    eff[k] += 1;
+                }
+            }
+        }
+        for k in 0..K1_EFF_IDS.len() {
+            s.s(pre, K1_EFF_NAMES[k], eff[k], 2);
+        }
+        s.s(pre, "fallen_herald_left", crate::cards::levia_k1::herald_left(g, who) as i32, 4);
+    }
+    // ---------------- v2 K2: Horror・Soul Harvest・追放からのプレイ（どれも公開情報）----------------
+    {
+        use crate::cards::levia_k2 as k2;
+        for (who, pre) in [(v, "k2.me."), (o, "k2.op.")] {
+            let mut eff = [0i32; 6];
+            for e in &g.eff[..g.n_eff as usize] {
+                if e.player == who {
+                    match e.id {
+                        k2::E_HORROR_BUFF => eff[0] += 1,
+                        k2::E_HORROR_GA => eff[1] += 1,
+                        k2::E_HORROR_PLAY => eff[2] += 1,
+                        k2::E_SOUL1..=k2::E_SOUL6 => eff[3] += (e.id - k2::E_SOUL1 + 1) as i32,
+                        k2::E_GATE => eff[4] += 1,
+                        k2::E_HUNGER => eff[5] += 1,
+                        _ => {}
+                    }
+                }
+            }
+            s.s(pre, "eff.horror_buff", eff[0], 2);
+            s.s(pre, "eff.horror_ga", eff[1], 2);
+            s.s(pre, "eff.horror_play", eff[2], 2);
+            s.s(pre, "eff.soul_harvest", eff[3], 6);
+            s.s(pre, "eff.gate", eff[4], 2);
+            s.s(pre, "eff.hunger", eff[5], 2);
+            let n = if g.n_eff == 0 && g.p[who as usize].ban_tt == 0 { 0 } else { (0..g.p[who as usize].banish.len()).filter(|&i| k2::banish_modes(g, who, i) != 0).count() };
+            s.s(pre, "banish_playable", n as i32, 3);
+            s.s(pre, "aura.gate", g.p[who as usize].auras.count(crate::cards_gen::GATE_TO_IARATHAEL) as i32, 3);
+        }
+        let multi = g.phase == k2::PH_K2_MULTI || g.turn2 == k2::PH_K2_MULTI;
+        s.s("k2.", "phase_multi", multi as i32, 1);
+        let picked = if multi { g.opts[..g.n_opts as usize].iter().filter(|x| x.zone >= 16).count() } else { 0 };
+        s.s("k2.", "multi_picked", picked as i32, 6);
+        s.s("k2.", "pend_from_banish", (g.pend_card != 0 && g.pend_from == F_BANISH) as i32, 1);
+        s.s("k2.", "attack_from_banish", atk.map_or(false, |c| c.from == F_BANISH) as i32, 1);
+    }
+    for (who, pre) in [(v, "v2k3.me."), (o, "v2k3.op.")] {
+        let pl = &g.p[who as usize];
+        for (k, &id) in crate::cards::levia_k3::OBS_EFF_IDS.iter().enumerate() {
+            let n = g.eff[..g.n_eff as usize].iter().filter(|e| e.player == who && e.id == id).count();
+            s.s(pre, crate::cards::levia_k3::OBS_EFF_NAMES[k], n as i32, 3);
+        }
+        s.s(pre, "flexors_destroy", (pl.k3_flags & crate::cards::levia_k3::PF_FLEX_DESTROY != 0) as i32, 1);
+        s.s(pre, "mountain_banished", pl.k3_mountain as i32, 3);
+        s.s(pre, "vigor", pl.auras.count(crate::cards_gen::VIGOR) as i32, 3);
+    }
+    s.s("v2k3.", "exorcism_link", (g.cc_k3 & crate::cards::levia_k3::CC_EXOR_MASK) as i32, 3);
 }
 
 /// 観測の表に入らない値が局面にあれば、その説明を返す（フェイズ・効果 ID・Ally の数。one-hot は範囲外を黙って落とすので、
 /// 新しいフェイズ・効果を足したときに観測へ足し忘れたことを selfplay の不変量とテストで見つける）。対局の経路の外。
 pub fn uncovered(g: &Game) -> Option<String> {
-    if g.phase as usize >= N_PHASES || g.turn2 as usize >= N_PHASES {
+    let k2ph = |p: u8| p == crate::cards::levia_k2::PH_K2_MULTI; // v2 K2: 末尾の k2. の区間にある
+    if (g.phase as usize >= N_PHASES && !k2ph(g.phase)) || (g.turn2 as usize >= N_PHASES && !k2ph(g.turn2)) {
         return Some(format!("phase {} / turn2 {} が N_PHASES {} の外", g.phase, g.turn2, N_PHASES));
     }
     for e in &g.eff[..g.n_eff as usize] {
-        if EFF_SLOT[e.id as usize] == 0xFF {
+        if EFF_SLOT[e.id as usize] == 0xFF
+            && !V2_EFF_IDS.contains(&e.id)
+            && !K1_EFF_IDS.contains(&e.id)
+            && !crate::cards::levia_k2::is_my_effect(e.id)
+            && !crate::cards::levia_k3::OBS_EFF_IDS.contains(&e.id)
+        {
             return Some(format!("効果 ID {} が EFF_IDS に無い", e.id));
         }
     }

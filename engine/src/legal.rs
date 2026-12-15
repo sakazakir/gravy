@@ -69,18 +69,20 @@ impl Game {
             }
             PH_OK => out.push(Action::PASS),
             PH_OPT => cards::v11_k2::legal_opt(self, out), // v1.1 K2
+            cards::levia_k2::PH_K2_MULTI => cards::levia_k2::legal_multi(self, out), // v2 K2
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ | PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_CHOOSEDECK | PH_MAYCHOOSEDECK => {
                 self.gen_option_moves(out);
                 if self.phase == PH_MAYCHOOSEMZ || self.phase == PH_MAYCHOOSEHAND || self.phase == PH_MAYCHOOSEDECK {
                     out.push(Action::PASS);
                 }
             }
+            PH_BUTTON if cards::levia_k2::legal_modes(self, out) => {} // v2 K2: 追放からプレイする許可
             PH_BUTTON => {
                 for i in 0..self.n_opts as usize {
                     if self.opts[i].idx == BTN_ATTACK && !cards::button_attack_affordable(self) {
                         continue;
                     }
-                    if self.opts[i].idx == BTN_INSTANT && !cards::v11_k3::button_instant_affordable(self) {
+                    if self.opts[i].idx == BTN_INSTANT && !(cards::v11_k3::button_instant_affordable(self) && cards::levia_k1::button_instant_affordable(self)) {
                         continue;
                     }
                     out.push(Action::new(A_BUTTON, self.opts[i].idx));
@@ -114,18 +116,79 @@ impl Game {
         if cards::v11_k3::is_ally_slot_prompt(self) {
             return cards::v11_k3::ally_slot_moves(self, out); // v1.1 K3: Moray の対象（Ally をスロットで区別）
         }
+        let mut vs = VariantSet::default();
         for i in 0..self.n_opts as usize {
             let o = self.opts[i];
-            if o.zone == 8 {
+            if let Some(key) = self.opt_class_key(o) {
+                // v2（PR #22 レビュー 重大3・4）: 追放のカード・今ターンの効果は、同じ名前でも状態の鍵が違えば別の手
+                let c = self.opt_alt_card(o);
+                let (v, new) = vs.add(c, key);
+                if new {
+                    if let Some(a) = variant_action(v, c, self.opt_base_action(o)) {
+                        out.push(a);
+                    }
+                }
+            } else if o.zone == 8 {
                 out.push(Action::new(A_TARGET, 0));
-            } else if o.zone == Z_EFFECT {
-                out.push(Action::new(A_EFFECT, self.eff[o.idx as usize].id));
             } else if self.phase == PH_CHOOSEMZ && self.is_target_prompt() {
                 out.push(Action::new(A_TARGET, 1 + o.idx));
             } else {
                 out.push(Action::choose(o.zone, self.opt_action_card(o)));
             }
         }
+    }
+
+    /// 状態で選び分ける選択肢（追放のカード・今ターンの効果）の鍵。それ以外は None（今までどおり名前で 1 手）。
+    /// - 自分の追放（Gate の対象など MYBANISH）・相手の追放（Circlet の THEIRBANISH）: `levia_k2::banish_class`
+    /// - 今ターンの効果（ダメージを防ぐ効果）: 効果 ID と、Fallen Herald なら残りの量（Talishar の NumUses。IARCards.php:6642-6652 の
+    ///   FloatingPrevention は効果の添字ごとに残りを減らす）
+    pub fn opt_class_key(&self, o: Opt) -> Option<u32> {
+        match o.zone {
+            crate::cards::levia_k2::Z_MYBANISH => Some(crate::cards::levia_k2::banish_class(self, self.current, o.idx as usize)),
+            crate::cards::levia_k3::Z_K3 if self.prompt_card == CIRCLET_OF_ETERNAL_END => {
+                Some(crate::cards::levia_k2::banish_class(self, 1 - self.current, o.idx as usize))
+            }
+            Z_EFFECT => {
+                let e = self.eff[o.idx as usize];
+                let uses = if cards::levia_k1::is_prevention(e.id) { e.uid as u32 } else { 0 };
+                Some(e.id as u32 | uses << 8)
+            }
+            _ => None,
+        }
+    }
+
+    /// 状態で選び分ける選択肢の A_ALT のカード（効果は効果のカード）。
+    #[inline]
+    fn opt_alt_card(&self, o: Opt) -> u8 {
+        if o.zone == Z_EFFECT {
+            crate::cards::effect_card(self.eff[o.idx as usize].id) & 0x7f
+        } else {
+            self.opt_action_card(o)
+        }
+    }
+
+    /// 状態で選び分ける選択肢の 1 組目の手（今までの行動）。
+    #[inline]
+    pub fn opt_base_action(&self, o: Opt) -> Action {
+        if o.zone == Z_EFFECT {
+            Action::new(A_EFFECT, self.eff[o.idx as usize].id & 63) // v2 K1: 区間は 64（Fallen Herald 102 → 38）
+        } else {
+            Action::choose(o.zone, self.opt_action_card(o))
+        }
+    }
+
+    /// A_ALT（組の番号 v、カード）が指す選択肢（その組の最初の選択肢）。
+    pub fn alt_opt(&self, v: u8, card: u8) -> Option<Opt> {
+        let mut vs = VariantSet::default();
+        for o in &self.opts[..self.n_opts as usize] {
+            let Some(key) = self.opt_class_key(*o) else { continue };
+            let c = self.opt_alt_card(*o);
+            let (k, new) = vs.add(c, key);
+            if new && c == card && k == v {
+                return Some(*o);
+            }
+        }
+        None
     }
 
     /// 「デッキの上を破壊」の選択肢か（Jittery 系・Blood in the Water の MAYCHOOSEMULTIZONE の MYDECK-0）。Talishar の画面は
@@ -172,20 +235,35 @@ impl Game {
             crate::cards::v11_k1::Z_THEIRARS => self.p[th].arsenal, // v1.1 K1
             crate::cards::v11_k2::Z_OPT => o.idx, // v1.1 K2: OPT で見ているカード（ID そのもの）
             Z_MYARS => self.p[me].arsenal,
+            crate::cards::levia_k2::Z_K2_MISC => o.idx, // v2 K2: 番号そのもの
+            crate::cards::levia_k2::Z_MYBANISH => self.p[me].banish.c[i] & 0x7f, // v2 K2
+            crate::cards::levia_k3::Z_K3 => crate::cards::levia_k3::opt_card(self, o), // v2 K3
             _ => 0,
         }
     }
 
     /// 優先権のある判断点（M/INSTANT/A/D/B/P）で、パス以外の手を out に足す。
     /// strict = true: 合法手（払えない手・解決ステップの近道を除く。TALISHAR_PROTOCOL.md §3.3・§5.2）。
-    /// strict = false: Talishar の HasPlayableCard（IsPlayable だけ。資源を見ない。墓地は見ない）。自動パスの判定用。
+    /// strict = false: Talishar の HasPlayableCard（IsPlayable だけ。資源を見ない。墓地は見ない）。自動パスの判定用で、
+    /// 空かどうかだけが意味を持つ（1 つ見つかった後は途中で戻ることがある）。
     pub fn gen_moves(&self, p: u8, phase: u8, out: &mut ActionList, strict: bool) {
         let pl = p as usize;
         let me = &self.p[pl];
         match phase {
             PH_P => {
+                // v2: 追加コストで手札を 1 枚捨てるカードの支払い中は、払い終えた後に手札が 1 枚残るピッチだけ
+                // （残らない筋は Talishar が巻き戻す = 行き止まり。tools/talishar/legal.php LegalStateAlive）
+                let keep = (strict && self.v2 && self.pend_from != F_EQUIP && self.pend_from != F_PLAY && cards::levia::requires_discard(self.pend_card)) as usize;
                 for &c in me.hand.as_slice() {
-                    if ci(c).pitch > 0 {
+                    let pv = ci(c).pitch;
+                    if pv > 0 {
+                        if keep > 0 {
+                            let rest = me.need as i32 - me.res as i32 - pv as i32;
+                            let ok = if rest <= 0 { me.hand.len() >= 2 } else { cards::affordable_keep(self, p, me.need - pv, c, keep) };
+                            if !ok {
+                                continue;
+                            }
+                        }
                         out.push(Action::new(A_HAND, c));
                     }
                 }
@@ -221,6 +299,13 @@ impl Game {
                 if me.arsenal != 0 && cards::hand_playable(self, p, me.arsenal, phase, main_ok, F_ARS, strict) && !(shortcut && cards::is_shortcut_action(me.arsenal, F_ARS)) {
                     out.push(Action::new(A_ARS_PLAY, 0));
                 }
+                // strict = false（has_playable）は空かどうかだけを見るので、1 つ見つかれば残りを数えない
+                if !strict && !out.is_empty() {
+                    return;
+                }
+                if self.v2 {
+                    cards::levia_k2::banish_moves(self, p, phase, main_ok, strict, shortcut, out); // v2 K2: 追放領域
+                }
                 // 墓地（watery grave）
                 if strict && self.has_effect(E_GRAVY, p) && me.chr[0].status != 0 {
                     for (gi, &g) in me.grave.as_slice().iter().enumerate() {
@@ -250,6 +335,9 @@ impl Game {
                         if cards::item_playable(self, p, c, phase, main_ok, strict) && !(shortcut && cards::is_shortcut_action(c, F_PLAY)) {
                             out.push(Action::new(A_ITEM, c));
                         }
+                    }
+                    if self.v2 {
+                        cards::levia_k2::aura_moves(self, p, phase, strict, out); // v2 K2: オーラの起動（Gate to i'Arathael）
                     }
                     // Ally
                     for i in 0..me.n_allies as usize {
@@ -349,6 +437,8 @@ impl Game {
             self.phase = PH_OVER;
             self.current = 0;
         }
+        // v2: 使わなかった無作為の上書きはこの手で捨てる（game.rs Rig）
+        self.rig = Rig::default();
     }
 
     /// step の後、合法手が 1 つの間は自動で進める（学習・探索用の薄いラッパー）。
@@ -398,6 +488,7 @@ impl Game {
                 }
                 self.play_card(c, F_EQUIP, arg);
             }
+            A_ITEM if cards::levia_k2::apply_aura(self, arg) => {} // v2 K2: オーラの起動
             A_ITEM => {
                 let Some(i) = self.p[pl].items.find(arg) else { return };
                 self.play_card(arg, F_PLAY, i as u8);
@@ -439,6 +530,7 @@ impl Game {
             A_NO => self.continue_dq(Lr::No),
             A_CHOOSE => {
                 let (zone, card) = (a.zone(), a.card());
+                if cards::levia_k2::apply_choose(self, zone, 0, card) { return; } // v2 K2: 追放からのプレイ
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
                     if o.zone == zone && self.opt_action_card(o) == card {
@@ -457,10 +549,18 @@ impl Game {
             A_BUTTON => self.continue_dq(Lr::Num(arg as i16)),
             A_ORDER => self.continue_dq(Lr::Num(arg as i16)),
             A_OPT => self.continue_dq(Lr::Num(arg as i16)), // v1.1 K2
+            A_ALT => {
+                // v2（PR #22 レビュー 重大3・4）: 同じ名前で状態の違う 2 組目以降
+                let (v, card) = (a.alt_v(), a.card());
+                if cards::levia_k2::apply_choose(self, cards::levia_k2::Z_MYBANISH, v, card) { return; }
+                if let Some(o) = self.alt_opt(v, card) {
+                    self.continue_dq(Lr::Mz(o.zone, o.idx));
+                }
+            }
             A_EFFECT => {
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
-                    if o.zone == Z_EFFECT && self.eff[o.idx as usize].id == arg {
+                    if o.zone == Z_EFFECT && self.eff[o.idx as usize].id & 63 == arg {
                         self.continue_dq(Lr::Mz(Z_EFFECT, o.idx));
                         return;
                     }
@@ -573,6 +673,7 @@ impl Game {
 
     /// InterchangeableChoices: 同じゾーンで同じ状態のカードだけなら選ぶ意味がない。
     fn interchangeable(&self) -> bool {
+        if let Some(r) = cards::levia_k2::interchangeable(self) { return r; } // v2 K2: Unique の規則・Gate の対象
         let z = self.opts[0].zone;
         if !matches!(z, Z_MYHAND | Z_MYGRAVE | Z_MYITEMS | Z_MYALLY) {
             return false;
@@ -632,9 +733,10 @@ impl Game {
     /// 終局までの手数の上限などに使う、ゾーンのカード総数（不変量の確認用）。
     pub fn card_count(&self, p: usize) -> usize {
         let me = &self.p[p];
-        let grave = me.grave.as_slice().iter().filter(|&&c| !matches!(ci(c).ty, TY_EQUIP | TY_HERO | TY_TOKEN)).count();
-        let mut n = me.hand.len() + me.deck.len() + grave + me.pitch.len() + me.banish.len() + (me.arsenal != 0) as usize;
-        n += me.allies().len();
+        let grave = me.grave.as_slice().iter().filter(|&&c| !matches!(ci(c).ty, TY_EQUIP | TY_HERO | TY_TOKEN | TY_WEAPON)).count();
+        let banish = me.banish.as_slice().iter().filter(|&&c| !matches!(ci(c).ty, TY_EQUIP | TY_HERO | TY_TOKEN | TY_WEAPON)).count();
+        let mut n = me.hand.len() + me.deck.len() + grave + me.pitch.len() + banish + (me.arsenal != 0) as usize;
+        n += me.allies().iter().filter(|a| ci(a.card).ty != TY_TOKEN).count(); // v2 K1: トークンの Ally（Blasmophet）は数えない
         n += me.auras.as_slice().iter().filter(|&&c| ci(c).ty != TY_TOKEN).count();
         // チェインの上
         for i in 0..self.n_chain as usize {
@@ -650,7 +752,7 @@ impl Game {
             }
         }
         for l in self.layers() {
-            if l.kind == LK_CARD && l.player as usize == p && (l.from == F_HAND || l.from == F_GY || l.from == F_ARS) {
+            if l.kind == LK_CARD && l.player as usize == p && (l.from == F_HAND || l.from == F_GY || l.from == F_ARS || l.from == F_BANISH) {
                 // 墓地からプレイした層はまだ墓地に残っている（支払い後に取り除く）
                 n += 1;
             }

@@ -99,6 +99,8 @@ CARD_WEIGHT = {"compass_of_sunken_depths": 0.3, "gravy_bones_shipwrecked_looter"
 
 # v1.1 で足したカード・装備（data/pool_v11.txt）は重くする（96 局で各カードが 30 回以上出るように）。v1 のプールだけの局の重みは変わらない。
 V11 = set(decklib.read_pool("pool_v11.txt")) - set(decklib.read_pool("pool.txt"))
+# v2（Levia）のカードも同じ重みにする（Gravy 対 Levia の記録で、相手のカード・武器・装備の起動が多く出るように）
+V11 |= set(decklib.read_pool("pool_levia.txt")) - set(decklib.read_pool("pool.txt"))
 V11_WEIGHT = 2.0
 V11_EQUIP_BLOCK_WEIGHT = 6.0
 
@@ -112,6 +114,7 @@ def weight(n):
 
 def check_point(t, legal, cands, phase):
     """(a)(b) の検査。結果の辞書を返す（問題が無ければ bad は空）。"""
+    legal = [x for x in legal if x["n"]["t"] != "multi_pool"]  # gravy（v2 K2）: 組を選ぶ前の一覧は試さない
     listed = {json.dumps(x["n"], sort_keys=True) for x in legal}
     listed_raw = {json.dumps(x["r"], sort_keys=True) for x in legal}
     others = []
@@ -148,12 +151,15 @@ def play_game(args_tuple):
     spec があれば局ごと・席ごとのデッキを seed から選ぶ（入力の選び方の乱数とは別の乱数。spec なしの局は以前と同じ）。"""
     seed, deck, out, tal, max_moves, check_p = args_tuple[:6]
     spec = args_tuple[6] if len(args_tuple) > 6 else None
+    deck2 = args_tuple[7] if len(args_tuple) > 7 else None
     rng = random.Random(seed * 7919 + 1)
     deck_info = None
     if spec:
         drng = random.Random(seed * 104729 + 17)
         d1, d2, deck_info = decklib.pick_decks(seed, drng, spec["decks"], spec.get("swap_max"), spec.get("swap_from", "all"))
         sc = scenario(d1, d2, seed)
+    elif deck2:
+        sc = scenario(deck, deck2, seed)   # v2: 席ごとのデッキ（p1 = --deck、p2 = --deck2）
     else:
         sc = scenario(deck, deck, seed)
     t = Talishar(sc, tal)
@@ -161,7 +167,8 @@ def play_game(args_tuple):
     path = os.path.join(out, f"g{seed}.jsonl")
     stats = {"seed": seed, "moves": 0, "winner": 0, "errors": [], "check_points": 0, "check_bad": 0, "excluded": 0}
     with open(path, "w") as f:
-        head = {"v": 1, "talishar_commit": commit, "seed": seed, "scenario": sc}
+        # 版 2（PR #22 レビュー 重大3・4）: legal.php が追放のカード・今ターンの効果を状態の組で分ける（2 組目以降に "i"）
+        head = {"v": 2, "talishar_commit": commit, "seed": seed, "scenario": sc}
         if deck_info:
             head["decks"] = deck_info   # どのリストから作ったか・入れ替えた札（エンジンは scenario だけを読む）
         f.write(json.dumps(head) + "\n")
@@ -194,7 +201,23 @@ def play_game(args_tuple):
             i = choose(rng, state["phase"], legal)
             rec["input"] = legal[i]["n"]
             rec["raw"] = legal[i]["r"]
-            res = t.send(legal[i]["r"])
+            if legal[i]["n"]["t"] == "multi_pool":
+                # gravy（v2 K2）: 複数選択は legal.php が選べるカードの一覧だけを返すので、ここで組を選ぶ
+                n, r = legal[i]["n"], legal[i]["r"]
+                size = rng.randint(n["min"], n["max"])
+                js = sorted(rng.sample(range(len(r["pool"])), size))
+                # 同じ正規化のカードは前のものから使う（エンジンは名前で選び、先頭の同名のカードを取る: levia_k2.rs OP_K2_SH_PICK）
+                key = lambda j: json.dumps(n["items"][j], sort_keys=True)
+                want = sorted(key(j) for j in js)
+                js = []
+                for j in range(len(r["pool"])):
+                    if key(j) in want:
+                        want.remove(key(j))
+                        js.append(j)
+                items = sorted((n["items"][j] for j in js), key=lambda x: json.dumps(x, separators=(",", ":"), ensure_ascii=False))
+                rec["input"] = {"t": "multi", "items": items}
+                rec["raw"] = {"p": r["p"], "mode": 19, "chk": [r["pool"][j] for j in js]}
+            res = t.send(rec["raw"])
             rec["log"] = res.get("log", [])
             # Talishar が乱数を使ったか（シャッフル・無作為の効果）。シャッフルはログの行で誰のデッキかを見る。
             sh = sorted({int(l.split("Player ")[1][0]) for l in rec["log"] if "deck was shuffled" in l and "Player " in l})
@@ -217,6 +240,7 @@ def play_game(args_tuple):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--deck", default=os.path.join(ROOT, "data/decks/gravy_best_1207.json"))
+    ap.add_argument("--deck2", default=None, help="p2 のデッキ（v2: Gravy 対 Levia。省略すると両者 --deck）")
     ap.add_argument("--decks", nargs="+", help="デッキのディレクトリか複数のファイル。局ごと・席ごとに seed で選ぶ（--deck より優先）")
     ap.add_argument("--swap", type=int, default=None, metavar="K",
                     help="入れ替えデッキ: 選んだリストから 0〜K 枚をプールの他のカードに入れ替え、装備も部位ごとに無作為に選ぶ")
@@ -242,7 +266,7 @@ def main():
                 continue
             ok.append(p_)
         spec = {"decks": ok, "swap_max": a.swap, "swap_from": a.swap_from}
-    jobs = [(s, a.deck, a.out, a.talishar, a.max_moves, a.check) + ((spec,) if spec else ()) for s in range(a.seed0, a.seed0 + a.games)]
+    jobs = [(s, a.deck, a.out, a.talishar, a.max_moves, a.check, spec, a.deck2) for s in range(a.seed0, a.seed0 + a.games)]
     if a.jobs > 1:
         with ProcessPoolExecutor(a.jobs) as ex:
             results = list(ex.map(play_game, jobs))

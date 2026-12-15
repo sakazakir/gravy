@@ -346,11 +346,21 @@ function LegalPrompt($p)
         $list = ($params[1] ?? "") === "" ? [] : explode(",", $params[1]);
         $min = count($params) > 2 ? intval($params[2]) : 0;
         $min = min($min, count($list));
-        foreach (LegalSubsets(count($list), $min, min($max, count($list))) as $s) {
-          $items = array_map(fn($j) => LegalMultiItem($p, $phase, $list[$j]), $s);
-          usort($items, fn($a, $b) => strcmp(json_encode($a), json_encode($b)));
-          $out[] = ["n" => ["t" => "multi", "items" => $items], "r" => ["p" => $p, "mode" => 19, "chk" => array_map("strval", $s)]];
+        // gravy（v2 K2）: 組をすべて並べると C(k, 6) 個になる（墓地 30 枚の Soul Harvest で 2^30 の走査が終わらなかった）ので、
+        // 選べるカードの一覧（pool）と枚数の範囲だけを 1 つの入力として返す。組は record.py が seed つきで選び（"multi" の入力に直す）、
+        // replay はエンジンの選べるカードの一覧と比べる。行き止まりの判定はしない（LegalInputs・LegalStateAlive で生きているとみなす）
+        // FINDINDICES "GY"（GameLogic.php:319-325）は Discard::TotalCards（配列の要素数 = 枚数の 3 倍、Classes/Discard.php:40-42）まで
+        // 回すので、墓地に無い添字（カードの無い選択肢）が並ぶ。画面には出ない（選べない）ので一覧から外す（engine/TODO.md）
+        $items = [];
+        $keys = [];
+        foreach ($list as $j => $o) {
+          $it = LegalMultiItem($p, $phase, $o);
+          if (is_numeric($it["card"])) continue;
+          $items[] = $it;
+          $keys[] = strval($j);
         }
+        $out[] = ["n" => ["t" => "multi_pool", "items" => $items, "min" => $min, "max" => min($max, count($items))],
+          "r" => ["p" => $p, "mode" => 19, "pool" => $keys, "min" => $min, "max" => min($max, count($items))]];
         break;
       }
       // 知らないプロンプト: 生の選択肢をそのまま mode 16 で出す（record.py が "unknown_prompt" として数える）
@@ -407,6 +417,7 @@ function LegalAccepted()
   if (($turn[0] ?? "") == "OVER" || intval($GLOBALS["winner"]) != 0) return [];
   $p = intval($currentPlayer);
   $all = in_array($turn[0], LEGAL_PRIORITY_PHASES, true) ? LegalPriority($p) : LegalPrompt($p);
+  $all = LegalSplitClasses($p, $all);
   $seen = [];
   $out = [];
   foreach ($all as $x) {
@@ -418,6 +429,60 @@ function LegalAccepted()
   return $out;
 }
 
+// gravy（v2、PR #22 レビュー 重大3・4）: 追放のカード（追放からのプレイ mode 14、MYBANISH・THEIRBANISH の選択肢）と今ターンの効果
+// （CURRENTTURNEFFECTS の選択肢）は、同じ名前でも状態が違えば別の入力にする（Talishar は添字ごとに聞く）。同じ名前の中で最初に出た
+// 状態の組は今までの形のまま、2 組目以降は "i"（その組の最初の位置。追放は BanishPieces、効果は CurrentTurnEffectPieces で割った添字）を足す。
+// 状態の分け方はエンジンの levia_k2::banish_class・Game::opt_class_key と同じ。
+function LegalSplitClasses($p, $all)
+{
+  $classes = [];
+  foreach ($all as $j => $x) {
+    $c = LegalClassOf($p, $x);
+    if ($c === null) continue;
+    [$i, $key] = $c;
+    $nk = json_encode($x["n"]);
+    if (!isset($classes[$nk])) $classes[$nk] = [];
+    if (!isset($classes[$nk][$key])) $classes[$nk][$key] = $i;
+    if (array_key_first($classes[$nk]) !== $key) $all[$j]["n"]["i"] = $classes[$nk][$key];
+  }
+  return $all;
+}
+
+// 入力 x が状態で分ける対象なら [位置, 状態の鍵]、そうでなければ null。
+function LegalClassOf($p, $x)
+{
+  global $currentTurnEffects;
+  $r = $x["r"];
+  if (($x["n"]["t"] ?? "") == "play" && ($x["n"]["from"] ?? "") == "banish" && ($r["mode"] ?? null) === 14) {
+    $off = intval($r["card"]);
+    return [intdiv($off, BanishPieces()), LegalBanishClass($p, $off)];
+  }
+  if (($r["mode"] ?? null) !== 16 || !is_string($r["card"] ?? null)) return null;
+  if (preg_match('/^(MY|THEIR)BANISH-(\d+)$/', $r["card"], $m)) {
+    $off = intval($m[2]);
+    return [intdiv($off, BanishPieces()), LegalBanishClass($m[1] == "MY" ? $p : 3 - $p, $off)];
+  }
+  if (preg_match('/^CURRENTTURNEFFECTS-(\d+)$/', $r["card"], $m)) {
+    $off = intval($m[1]);
+    // 効果のカードと残りの回数（NumUses = piece 3。Fallen Herald の残りの軽減量: OMNShared.php:135-147 FloatingPrevention）
+    return [intdiv($off, CurrentTurnEffectPieces()), "k" . ($currentTurnEffects[$off] ?? "") . "|" . ($currentTurnEffects[$off + 3] ?? 0)];
+  }
+  return null;
+}
+
+// 追放（持ち主 owner）の配列の位置 off のカードの状態の鍵: カード・mod（TT・INT・裏向き）・Gate の許可があるか・どの Horror の許可に入るか
+// （GetBanishPlayModes の FindSpecificEffect、NetworkingLibraries.php:2615-2620）。
+function LegalBanishClass($owner, $off)
+{
+  global $CurrentTurnEffects;
+  $b = GetBanish($owner);
+  $mod = $b[$off + 1] ?? "-";
+  $uid = $b[$off + 2] ?? "-";
+  $gate = $CurrentTurnEffects->FindSpecificEffect("gate_to_iarathael", $uid, $owner)->Index() != -1 ? 1 : 0;
+  $horror = $CurrentTurnEffects->FindSpecificEffect("shadowrealm_horror_red-PLAY", $uid, $owner)->Index();
+  return "k" . ($b[$off] ?? "") . "|" . ($mod == "TT" ? 1 : 0) . "|" . ($mod == "INT" ? 1 : 0) . "|" . (isFaceDownMod($mod) ? 1 : 0) . "|$gate|$horror";
+}
+
 // 今の判断点の合法な入力の一覧。Talishar が受け付ける入力のうち、その後どう答えても対局が進まなくなる
 // （払えないコストのピッチ、選択肢の無いプロンプト）ものを除く。Talishar は払えないカードのプレイも受け付けるが、
 // 人はそこで undo するしかない（docs/TALISHAR_PROTOCOL.md「行き止まりの除外」）。終局なら空。
@@ -427,7 +492,7 @@ function LegalInputs()
   $out = [];
   $saved = $GLOBALS["lastWrittenGamestate"];
   foreach ($acc as $x) {
-    if ($x["n"]["t"] == "pass" || LegalLeadsAlive($saved, $x["r"], 0)) $out[] = $x;
+    if ($x["n"]["t"] == "pass" || $x["n"]["t"] == "multi_pool" || LegalLeadsAlive($saved, $x["r"], 0)) $out[] = $x;
   }
   LegalRestore($saved);
   PuzzleBeginStep(1);
@@ -455,12 +520,20 @@ function LegalStateAlive($depth)
     $res = GetResources($p);
     $have = intval($res[0] ?? 0);
     foreach (GetHand($p) as $i => $c) if (IsPlayable($c, "P", "HAND", $i, $r, $p, $turn[3] ?? "")) $have += intval(PitchValue($c));
-    return $have >= intval($res[1] ?? 0);
+    if ($have < intval($res[1] ?? 0)) return false;
+    // gravy（v2）: 払い終えた後に追加コストで巻き戻る（RunStep の "reverted"）ピッチしか無ければ行き止まり。ピッチを 1 枚ずつ試す
+    // （4 段まで。それより深い連鎖は進められるとみなす）。
+    if ($depth >= 4) return true;
+    $acc = LegalAccepted();
+    $here = $GLOBALS["lastWrittenGamestate"];
+    foreach ($acc as $x) if ($x["n"]["t"] != "pass" && LegalLeadsAlive($here, $x["r"], $depth)) return true;
+    return false;
   }
   if (in_array($phase, LEGAL_PRIORITY_PHASES, true)) return true;
   if ($depth >= 4) return true;   // 深いプロンプトの連鎖は進められるとみなす（推測。record.py の "no legal input" で確かめる）
   $acc = LegalAccepted();
   if (!$acc) return false;
+  if ($acc[0]["n"]["t"] == "multi_pool") return $acc[0]["n"]["max"] >= $acc[0]["n"]["min"] && $acc[0]["n"]["min"] <= count($acc[0]["n"]["items"]); // gravy（v2 K2）
   $here = $GLOBALS["lastWrittenGamestate"];
   foreach ($acc as $x) if (LegalLeadsAlive($here, $x["r"], $depth)) return true;
   return false;

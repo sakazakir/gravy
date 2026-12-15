@@ -1,0 +1,38 @@
+{
+ "name": "gravy_k3_circlet（K3 の照合用。gravy_best_1207 に Circlet of Eternal End と Exorcism。人間のリストそのものではない）",
+ "hero": "gravy_bones_shipwrecked_looter",
+ "weapons": [],
+ "equip": [
+  "circlet_of_eternal_end",
+  "dead_threads",
+  "gold_baited_hook",
+  "mage_master_boots",
+  "compass_of_sunken_depths"
+ ],
+ "deck": {
+  "anka_drag_under_yellow": 3,
+  "avast_ye_blue": 3,
+  "blood_in_the_water_red": 3,
+  "call_to_the_grave_blue": 3,
+  "chart_the_high_seas_blue": 3,
+  "chum_friendly_first_mate_yellow": 3,
+  "conqueror_of_the_high_seas_red": 3,
+  "golden_tipple_blue": 3,
+  "jittery_bones_blue": 3,
+  "murderous_rabble_blue": 3,
+  "portside_exchange_blue": 3,
+  "prismatic_leyline_yellow": 3,
+  "riggermortis_yellow": 3,
+  "saltwater_swell_blue": 3,
+  "sawbones_dock_hand_yellow": 3,
+  "scooba_salty_sea_dog_yellow": 3,
+  "sunken_treasure_blue": 3,
+  "tip_the_barkeep_blue": 3,
+  "fearless_confrontation_blue": 2,
+  "loan_shark_yellow": 2,
+  "back_alley_breakline_blue": 1,
+  "riches_of_tropal_dhani_yellow": 1,
+  "exorcism_red": 3,
+  "violent_gusto_red": 3
+ }
+}

@@ -21,14 +21,20 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (名前, ファイル)。後ろに足すだけ（並べ替えると ID が変わる）
-POOLS = [("v1", "data/pool.txt"), ("v11", "data/pool_v11.txt")]
+POOLS = [("v1", "data/pool.txt"), ("v11", "data/pool_v11.txt"), ("v2", "data/pool_levia.txt")]
 MAX_CARD_ID = 127
 
-TY = {"C": "TY_HERO", "E": "TY_EQUIP", "T": "TY_TOKEN", "A": "TY_ACTION", "AA": "TY_ATTACK", "DR": "TY_DR", "B": "TY_BLOCK", "R": "TY_RESOURCE"}
+TY = {"C": "TY_HERO", "E": "TY_EQUIP", "T": "TY_TOKEN", "A": "TY_ACTION", "AA": "TY_ATTACK", "DR": "TY_DR", "B": "TY_BLOCK", "R": "TY_RESOURCE",
+      "W": "TY_WEAPON", "I": "TY_INSTANT"}
 # サブタイプ。"Block"（Block カードの印）は型 B で分かるので SUB_NONE のまま（v1 の挙動を変えない）
 SUB = {"": "SUB_NONE", "Head": "SUB_HEAD", "Off-Hand": "SUB_OFFHAND", "Chest": "SUB_CHEST", "Arms": "SUB_ARMS", "Legs": "SUB_LEGS",
-       "Item": "SUB_ITEM", "Ally": "SUB_ALLY", "Aura": "SUB_AURA", "Block": "SUB_NONE", "Gem": "SUB_GEM"}
-CLASS_BITS = {"PIRATE": "CL_PIRATE", "NECROMANCER": "CL_NECRO", "GENERIC": "CL_GENERIC"}
+       "Item": "SUB_ITEM", "Ally": "SUB_ALLY", "Aura": "SUB_AURA", "Block": "SUB_NONE", "Gem": "SUB_GEM",
+       # v2（Levia）: Hexagore（武器 Flail）、Blasmophet（トークンの Demon Ally。Ally として扱う）
+       "Flail": "SUB_FLAIL", "Demon,Ally": "SUB_ALLY"}
+# "NONE" はクラスなし（Soul Harvest などの Shadow だけのカード）
+CLASS_BITS = {"PIRATE": "CL_PIRATE", "NECROMANCER": "CL_NECRO", "GENERIC": "CL_GENERIC", "BRUTE": "CL_BRUTE", "NONE": None}
+# タレント（CardTalent）。"NONE" はなし
+TALENT_BITS = {"SHADOW": "TL_SHADOW", "NONE": None}
 
 
 def read_pool(path):
@@ -83,7 +89,7 @@ def gen(order):
     out = []
     w = out.append
     w("// 自動生成（tools/gen_cards.py）。手で書き換えない。")
-    w("// カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt）に 1 から。0 は「なし」。")
+    w("// カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt → data/pool_levia.txt）に 1 から。0 は「なし」。")
     w("// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 127（types::MAX_CARD_ID）。")
     w("#![allow(dead_code)]")
     w("")
@@ -92,13 +98,15 @@ def gen(order):
     w(f"pub const N_CARDS: usize = {len(order) + 1};")
     w(f"/// v1（data/pool.txt）のカードの数（ID 1..=N_V1）")
     w(f"pub const N_V1: usize = {sum(1 for _, p in order if p == 'v1')};")
+    w(f"/// v1.1 までのカードの数（ID 1..=N_V11。v2 = Levia のカードはその後ろ）")
+    w(f"pub const N_V11: usize = {sum(1 for _, p in order if p in ('v1', 'v11'))};")
     for i, (cid, _) in enumerate(order):
         w(f"pub const {cid.upper()}: u8 = {i + 1};")
     w("")
     w("pub static CARDS: [CardInfo; N_CARDS] = [")
     w('    CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, '
       'watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, '
-      'temper: false, implemented: false },')
+      'temper: false, blood_debt: false, talent: 0, implemented: false },')
     for cid, _ in order:
         c = cards[cid]
         cls = [x for x in c["class"].split(",") if x]
@@ -109,21 +117,25 @@ def gen(order):
             sys.exit(f"{cid}: 知らないサブタイプ {c['subtype']!r}（SUB と types.rs の SUB_* に足す）")
         name = c["name"].replace('"', '\\"')
         color = c["pitch"] if c["pitch"] in (1, 2, 3) else 0  # Talishar の ColorContains はピッチ値で決まる
-        cl = " | ".join(CLASS_BITS[x] for x in cls) or "0"
-        health = c["ally_health"] if c["subtype"] == "Ally" or c["type"] == "C" else 0
+        cl = " | ".join(CLASS_BITS[x] for x in cls if CLASS_BITS[x]) or "0"
+        tls = [x for x in c.get("talent", "NONE").split(",") if x]
+        if any(x not in TALENT_BITS for x in tls):
+            sys.exit(f"{cid}: 知らないタレント {tls}（TALENT_BITS と types.rs の TL_* に足す）")
+        tl = " | ".join(TALENT_BITS[x] for x in tls if TALENT_BITS[x]) or "0"
+        health = c["ally_health"] if SUB[c["subtype"]] == "SUB_ALLY" or c["type"] == "C" else 0
         w(f'    CardInfo {{ id: "{cid}", name: "{name}", ty: {TY[c["type"]]}, sub: {SUB[c["subtype"]]}, '
           f'pirate: {rs_bool("PIRATE" in cls)}, necro: {rs_bool("NECROMANCER" in cls)}, cost: {c["cost"]}, pitch: {c["pitch"]}, '
           f'power: {c["power"]}, block: {c["block"]}, go_again: {rs_bool(c["go_again"])}, watery_grave: {rs_bool(c["watery_grave"])}, '
           f'high_tide: {rs_bool(c["high_tide"])}, blade_break: {rs_bool(c["blade_break"])}, battleworn: {rs_bool(c["battleworn"])}, '
           f'ally_health: {health}, color: {color}, class: {cl}, legendary: {rs_bool(c["legendary"])}, temper: {rs_bool(c["temper"])}, '
-          f'implemented: {rs_bool(c.get("implemented", False))} }},')
+          f'blood_debt: {rs_bool(c.get("blood_debt", False))}, talent: {tl}, implemented: {rs_bool(c.get("implemented", False))} }},')
     w("];")
     w("")
-    allies = [cid for cid, _ in order if cards[cid]["subtype"] == "Ally"]
-    equips = [cid for cid, _ in order if cards[cid]["type"] in ("C", "E")]
+    allies = [cid for cid, _ in order if SUB[cards[cid]["subtype"]] == "SUB_ALLY"]
+    equips = [cid for cid, _ in order if cards[cid]["type"] in ("C", "E", "W")]
     w("/// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。")
     w(f"pub const ALLY_CARDS: [u8; {len(allies)}] = [{', '.join(a.upper() for a in allies)}];")
-    w("/// 表にあるヒーロー・装備のカード（ID 順）。観測の装備スロットの one-hot の並び。")
+    w("/// 表にあるヒーロー・武器・装備のカード（ID 順）。観測の装備スロットの one-hot の並び。")
     w(f"pub const EQUIP_CARDS: [u8; {len(equips)}] = [{', '.join(a.upper() for a in equips)}];")
     w("")
     w("/// Talishar の文字列 ID からカード ID を引く（設定・照合用。対局の経路では使わない）。")

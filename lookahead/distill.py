@@ -121,6 +121,11 @@ def main(argv=None):
             opt.step()
         print(f"epoch {ep + 1}", evaluate())
     ck = torch.load(a.ckpt, map_location="cpu", weights_only=False)
+    if ck.get("net_config", {}).get("obs_version") is not None:
+        # 古い版のチェックポイントは load_agent が中で写している。写した形で保存しないと読めないファイルになる（PR #22 再レビュー R2）
+        from train.remap import needs_remap, remap_ckpt
+        if needs_remap(ck["net_config"]):
+            ck = remap_ckpt(ck)
     ck["model"] = new.state_dict()
     ck["distill"] = dict(src=a.ckpt, labels=paths, epochs=a.epochs, lr=a.lr, anchor_coef=a.anchor_coef, c_q=c_q)
     torch.save(ck, a.out)

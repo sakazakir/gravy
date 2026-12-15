@@ -29,6 +29,21 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
   - 記録の入れ替えデッキ（`tools/talishar/decks.py` swap_deck）は Ally を 24 枚までに抑える。Ally 25 枚以上のデッキは設定が拒否する
     （K3 の記録の 3 局 g43234・g43240・g43304 は再生できない）。
 
+- **v2（Levia）の土台・基本のカード（2026-12-14、担当 L0）**:
+  - Blasmophet, the Levia Consumed への変身（Levia, Redeemed がインベントリにあるとき、Blood Debt で 13 を上から越えると YESNO。
+    CardLogic.php:2325-2331）は扱わない。runner はシナリオの `inventory`（make_scenario.py が Levia のデッキに `[]` を明示する）を使う。
+    インベントリが空でないシナリオは Config が拒否する。
+  - RandomBanish3GY（MONBrute.php:56-78）: 墓地の表向きが 3 枚未満で 3 枚以上あると Talishar は引き直しを続けて止まらない。エンジンは
+    表向きが無くなったら止める（記録で起きたら Talishar 側で確かめる）。
+  - （統合で済み）追放からプレイする合法手・TT の印の許可は K2（levia_k2.rs）、威圧（INT）と終了フェイズに手札へ戻す処理・
+    Hooves の誘発は K3（levia_k3.rs）が入れた。
+  - 6 以上のパワーの判定（ModifiedPowerValue）は Diabolic Offering・Rockyard Rodeo の `*` だけ。チェインの上のカードを追放するときの
+    「リンクの今のパワー」（CardSetters.php:128-139）は使っていない（基本のカードでチェインから追放するのは Engulfing Shadows・Carrion Husk
+    だけで、どちらもパワー 0）。
+  - 片手の武器 2 本（CC の規則）はデッキの規則で扱わない（`MAX_WEAPONS` = 1。プールの武器は 2H の Hexagore だけ）。
+  - policy_fuzz（serve の並走）は無作為の結果の上書き（`Game.rig`）を使っていない。Levia を相手にする並走では捨てる・墓地から追放・
+    ダイスで食い違う（replay だけが合わせる）。
+
 ## 簡略化（意図した違い）
 
 - **払えない手を合法手から外す**: Talishar の IsPlayable は資源を見ないが、エンジンは払えないプレイを出さない
@@ -44,6 +59,61 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - **装備の uses・アイテムの piece**: Talishar の値は traces で一定なので持たない（README「比べない項目」）。
 - **Ally の「相手ヒーローに与えたダメージ」「どこから出たか」**: このプールの規則で読まれないので持たない。
 - **NumActionsPlayed などのカウンター**: 規則で読まないものは照合のためだけに持つ。それ以外の class state（CardsEnteredGY など）は持たない。
+- **v2 K2: Soul Harvest の複数選択（MULTICHOOSEDISCARD）**: Talishar は 6 枚の組を 1 回の入力（mode 19）で選ぶが、エンジンは
+  `PH_K2_MULTI` で 1 枚ずつ 6 回、カード ID の昇順でだけ選ぶ（組は名前の多重集合と 1 対 1。同名のカードは墓地の前のものを取る）。
+  判断点が 1:1 でない。記録は `legal.php` が選べるカードの一覧（`multi_pool`）を返し、`record.py` が組を選ぶとき同名は前から取る
+  （墓地の並びをエンジンと揃えるため）。replay は一覧を名前の多重集合で比べる。
+- **v2 K2: FINDINDICES "GY" の空の選択肢**: Talishar は Discard::TotalCards（配列の要素数 = 枚数の 3 倍、Classes/Discard.php:40-42）まで
+  添字を並べる（GameLogic.php:319-325）ので、Soul Harvest の選択肢に墓地に無い添字が混ざり、ProcessInput はそれも受け付ける
+  （選ぶと "-" を追放する）。画面に出ないので `legal.php` で外し、エンジンは持たない。
+- **v2: 状態の違う同名の選択肢（PR #22 レビュー 重大3・4 で直した）**: 追放のカード（追放からのプレイ・Gate の対象・Circlet）と
+  今ターンの効果（Fallen Herald の残りの量）は、状態の鍵（`levia_k2::banish_class`・`Game::opt_class_key`）ごとに 1 手。2 組目以降は
+  `A_ALT`（種類 17、組の番号 1..=3 × カード）。残り:
+  - 同じ名前で 5 組以上あると 5 組目からは合法手に出ない（`MAX_ALT` = 3。debug では止まる）。記録ではまだ 2 組まで。
+  - 鍵に入れていないもの: Gate の層（解決前）から対象として指されていること、Talishar の追放の mod の空文字列・"NA"・"-" の違い
+    （エンジンは区別しない。InterchangeableChoices はこれで偽になる: 下の「新しい記録で見つかった違い」）。
+  - 版 1 の記録（"i" の無いもの）は replay が名前で比べる（前と同じ照合）。
+- **新しい記録で見つかった違い（2026-12-15、版 2 の 128 局 /tmp/fix22/rec_new。どちらも PR #22 の重大3 の修正の前のエンジンでも同じ所で止まる）**:
+  - gravy_k3_mountain_vs_levia_all_b/g87205 #100: Gate の対象（同名 3 枚、状態の鍵は同じ）で Talishar は聞くが、エンジンは入れ替え可能と
+    みなして自動で選ぶ。Talishar の InterchangeableChoices（AI/PlayerMacros.php:264-294）は uid 以外の全部を比べ、追放の mod が
+    ""・"NA" と違う（BanishCardForPlayer に渡す mod が経路で違う）。エンジンは mod を BM_NONE 1 つにまとめているので見分けられない。
+    直すには追放の位置ごとに mod の種類を持つ（印の bitset を足す）必要がある。
+  - levia_all_b_vs_gravy_k3_circlet/g87504 #129: 相手の手番に Doomsday（Instant）で Blasmophet を出し Unique の規則で Hunger を選んだ後、
+    Talishar は Jittery Bones の解決で何も聞かずにチェインを閉じるが、エンジンは Jittery Bones の MAYCHOOSEMULTIZONE を出す。
+    原因は切り分けていない（推測: Unique の規則の決定キューが Jittery Bones の決定キューの続きと混ざる）。
+  - 記録の検査（--check 0.3）で「一覧に無いが受け付けられた」: Carrion Husk のブロック（99 件）、Levia のヒーローの能力（6 件）、
+    アーセナル・手札からのプレイ（6 件）。追放・効果の "i" の入力では出ていない。これまでの統合の記録は --check なしだった。
+
+- **v2 の統合（2026-12-14、担当 統合）**:
+  - 追放からのプレイは K2 の形に一本化した: プレイは `A_CHOOSE(Z_MYBANISH=11, カード)`（mode 14、正規化入力 {"t":"play","from":"banish"}）、
+    許可が 2 つ以上のときのボタン（BUTTONINPUT、mode 17）は `A_CHOOSE(Z_K2_MISC=13, MODE_*)`（正規化入力 {"t":"button"}）。ボタンなのに
+    行動の種類が A_BUTTON でないのは、行動の種類・番号を増やさないため。K1 の A_BANISH は入れていない（種類 17 はレビュー 重大3・4 の A_ALT、N_ACTIONS 3260）。
+  - A_CHOOSE のゾーン（4 ビット、16 個）は 0〜15 が全部埋まった（11 MYBANISH、13 K2_MISC、15 K3）。次に選択のゾーンが要るときは
+    既存の番号の意味を変えずに、行動の種類を後ろに足す（ACTION_BLOCKS の末尾）。
+  - （推測）解決前の Gate の層の対象が追放から離れたとき: エンジンはどのカードにも当たらない E_GATE の効果を足す（GATE_TARGET_GONE、
+    levia_k2.rs）。Talishar は消えた uid のまま効果を足すと読んだだけで、局面を作って確かめていない（PR #22 再レビュー R7）。
+    この効果は Fallen Herald の効果の添字と観測 `k2.*.eff.gate` に効く。
+  - 許可のボタンは記録で "Blasmophet_the_Insatiable_Hunger" が 1 回出ただけ。"Gate_to_iArathael"・"Shadowrealm_Horror"・"Pay_resources"
+    の組み合わせは記録に無い（GetBanishPlayModes の並びはコードの読み: NetworkingLibraries.php:2615-2636）。
+  - replay の捨てるカードの推定（rig_from）は「次の行で手札の枚数が減ったカード」に絞り、候補が残らなければ絞らない。捨てた後に同名の
+    カードを引き、別の同名のカードが同じ手でプレイ中に墓地へ行く筋が重なると見分けられない（記録ではまだ出ていない）。
+  - 速さ（PR #22 レビュー 重大5）: 統合した版はミラーで main（b98fc6f、v2 なし）より legal+step 約 +8%、step_auto 約 +6% 遅かった。
+    直したこと: (1) `Game.v2`（Config に v2 のカード = ID > N_V11 が 1 枚でもあれば真）を足し、v2 の誘発・判定の呼び出しを
+    `if g.v2` の中に入れた（手札を捨てた数 Num6PowDisc を数える `levia::card_discarded` だけは class state なので常に呼ぶ）。
+    (2) continue_dq に展開されていた層・効果の列をなめるループ（支払い中の層への対象の書き込み、OP_DMGPREV_*、OP_ORDER_PLAYER、
+    GetTargetOfAttack、ApplyTriggerOrder など）を `#[inline(never)]` の関数に分けた（展開すると、ループの番地の前計算が
+    continue_dq の毎回の前置きに乗っていた。callgrind で約 3%）。(3) hand_playable・equip_playable の v2 の分を展開しない関数に分け、
+    ミラーの道に v2 の分を含めない。(4) has_playable（strict = false）は 1 つ見つかれば残りを数えない。
+    callgrind（200 局）の命令数は 2,040M → 1,904M（main 1,784M。差のうち 48M は clone の計測の memcpy で、Game が 2696 → 2960 バイトに
+    なった分。1 手の計測には入らない）。
+  - 速さ（bench 2000 局・2021424 手、main と交互に 4 回ずつ、taskset で 1 コア）: legal+step 中央値 561 → 577 ns/手（約 +2.9%）、
+    step_auto 837 → 884 ns/判断（約 +5.6%）。同じ機械で 1 回ずつ交互に 8〜12 組回した比の中央値は legal+step 1.017〜1.031、
+    step_auto 1.027〜1.044。ばらつき（同じバイナリで ±8%）が差より大きく、step_auto は +3% に収まったと言い切れない。
+    残りの差は合法手の列挙（gen_moves +22M、hand_playable +12M）と、関数が大きくなって展開されなくなった小さな関数の呼び出し
+    （play_card_paid・play_card_second・close_dq・is_modal など、合わせて約 +20M）に散っている（推測: v1.1・v2 の判定が足されて
+    レジスタの退避が増えた分）。
+  - Gravy 対 Levia（`bench 2000 ../data/decks/gravy_best_1207.json ../data/decks_levia/levia_all_a.json`、4 回の中央値）:
+    legal+step 748 ns/手（平均 184.9 手/局）、step_auto 1030 ns/判断。ミラーより 1 手あたり約 1.3 倍遅い（v2 の判定を通るため）。
 
 ## 推測（runner での確認が足りないもの）
 
@@ -87,7 +157,7 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 
 ## 他の担当へ
 
-- `N_ACTIONS` は 528 → 2868 → 2876（v1.1 K2 の `A_OPT`。カード ID の上限 128 で固定の割り当て。表は README「行動番号」）。`Action` のビット割りが
+- `N_ACTIONS` は 528 → 2868 → 2876（v1.1 K2 の `A_OPT`）→ 3260（v2 の `A_ALT`。カード ID の上限 128 で固定の割り当て。表は README「行動番号」）。`Action` のビット割りが
   種類<<11 | 引数 に変わり、`Action::arg()` は u16 を返す。`A_CHOOSE` は `Action::choose(zone, card)`。`types::action_table()`・`types::kind_name()`。
 - 観測は版 3（プール 59 枚で OBS_DIM 3611、COBS_DIM 657。版 2 で相手のリストを知っている前提の `op.cards.unseen` を外し、版 3 で v1.1 の
   フェイズ・効果・Ally 24 枠・OPT を足した。README「観測の版」）。

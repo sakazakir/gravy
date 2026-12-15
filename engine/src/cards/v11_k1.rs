@@ -307,6 +307,7 @@ fn discard_hand(g: &mut Game, p: u8, i: usize) -> u8 {
     }
     let c = g.p[pl].hand.remove(i);
     g.kn_hand_public(p, c);
+    super::levia::card_discarded(g, p, c); // v2: CardDiscarded（CS_Num6PowDisc）
     g.add_graveyard_from(c, p, F_HAND, false);
     c
 }

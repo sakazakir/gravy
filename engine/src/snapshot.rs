@@ -41,6 +41,7 @@ fn zone_prefix(z: u8) -> &'static str {
         Z_EFFECT => "CURRENTTURNEFFECTS",
         crate::cards::v11_k1::Z_THEIRARS => "THEIRARS", // v1.1 K1
         Z_MYARS => "MYARS",
+        crate::cards::levia_k2::Z_MYBANISH => "MYBANISH", // v2 K2
         _ => "THEIRCHAR",
     }
 }
@@ -56,12 +57,16 @@ impl Game {
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ => opts
                 .iter()
                 .map(|o| {
+                    if o.zone == crate::cards::levia_k3::Z_K3 {
+                        return crate::cards::levia_k3::mz_string(self, *o); // v2 K3
+                    }
                     // MZ の添字は配列の要素数をかけた位置（DiscardPieces 3、ItemPieces 14、AllyPieces 15）
                     let k = match o.zone {
                         Z_MYGRAVE | Z_THEIRGRAVE => 3,
                         Z_MYITEMS | Z_THEIRITEMS => 14,
                         Z_MYALLY | Z_THEIRALLY => 15,
                         Z_EFFECT => 4, // CurrentTurnEffectPieces
+                        crate::cards::levia_k2::Z_MYBANISH => 3, // v2 K2: BanishPieces
                         _ => 1,
                     };
                     format!("{}-{}", zone_prefix(o.zone), o.idx as usize * k)
@@ -70,7 +75,7 @@ impl Game {
                 .join(","),
             PH_BUTTON => {
                 let ability = if self.pend_from == F_HAND { "Ability" } else { "Instant" };
-                opts.iter().map(|o| if o.idx == BTN_INSTANT { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
+                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if o.idx == BTN_INSTANT { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
             }
             _ => "-".to_string(),
         }
@@ -80,7 +85,9 @@ impl Game {
         let layers = self.layers();
         let n = layers.len();
         let lname: Vec<&str> = layers.iter().map(layer_name).collect();
-        let lcards: Vec<&str> = layers.iter().take(n.saturating_sub(1)).map(|l| id(l.card)).collect();
+        // v2: Blood Debt の誘発の層のカードは "BLOODDEBT"（CurrentEffectAbilities.php:2365）
+        let lcards: Vec<&str> =
+            layers.iter().take(n.saturating_sub(1)).map(|l| if l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT { "BLOODDEBT" } else if crate::cards::levia_k3::is_cardless_trigger(l) { "INTIMIDATE" } else { id(l.card) }).collect();
         let lplayers: Vec<u8> = layers.iter().take(n.saturating_sub(1)).map(|l| l.player + 1).collect();
         let chain: Vec<&str> = self.chain[..self.n_chain as usize].iter().map(|c| id(c.card)).collect();
         // runner.php の Stride(array_slice($combatChain, 1)) も最後の 1 枚を含まない
@@ -138,7 +145,10 @@ impl Game {
                 "hand": ids(p.hand.as_slice()),
                 "deck": ids(p.deck.as_slice()),
                 "grave": ids(p.grave.as_slice()),
-                "banish": ids(p.banish.as_slice()),
+                // runner.php: 裏向き（mod "DOWN"）は ":down"、威圧（"INT"）は ":int" を付ける
+                "banish": p.banish.as_slice().iter().enumerate().map(|(i, &c)| {
+                    if i < 128 && p.ban_int >> i & 1 != 0 { format!("{}:int", id(c)) } else if c & FACE_DOWN != 0 { format!("{}:down", id(c)) } else { id(c).to_string() }
+                }).collect::<Vec<_>>(),
                 "pitch": ids(p.pitch.as_slice()),
                 "arsenal": if p.arsenal != 0 { vec![id(p.arsenal)] } else { vec![] },
                 "auras": ids(p.auras.as_slice()),
@@ -162,6 +172,7 @@ fn from_name(f: u8) -> &'static str {
         F_HAND => "HAND",
         F_ARS => "ARS",
         F_GY => "GY",
+        F_BANISH => "BANISH", // v2 K2
         F_EQUIP => "EQUIP",
         F_PLAY => "PLAY",
         F_DECK => "DECK",
@@ -208,7 +219,17 @@ impl Game {
                     "NumActionsPlayed": p.actions_played.to_string(),
                     "NumCardsPlayed": p.cards_played.to_string(),
                     "NumCardsDrawn": p.drawn.to_string(), // v1.1 K4
+                    // v2（Levia）: 追放・無作為
+                    "Num6PowBan": p.num6_ban.to_string(),
+                    "Num6PowPutIntoBanish": p.num6_put.to_string(),
+                    "CardsBanished": p.banished_n.to_string(),
+                    "Num6PowDisc": p.num6_disc.to_string(),
+                    "NumBloodDebtBanished": p.bd_banished.to_string(),
+                    "DieRoll": p.die_roll.to_string(),
+                    "HighestRoll": p.high_roll.to_string(),
                 },
+                // v2: 追放の各位置の「このターンにプレイしてよい」（mod "TT"）
+                "banish_tt": (0..p.banish.len()).map(|i| i < 128 && p.ban_tt >> i & 1 != 0).collect::<Vec<_>>(),
             });
         }
         out
@@ -256,7 +277,15 @@ pub fn talishar_x(t: &Value) -> Value {
                 "NumActionsPlayed": csv("NumActionsPlayed"),
                 "NumCardsPlayed": csv("NumCardsPlayed"),
                 "NumCardsDrawn": csv("NumCardsDrawn"), // v1.1 K4
+                "Num6PowBan": csv("Num6PowBan"),
+                "Num6PowPutIntoBanish": csv("Num6PowPutIntoBanish"),
+                "CardsBanished": csv("CardsBanished"),
+                "Num6PowDisc": csv("Num6PowDisc"),
+                "NumBloodDebtBanished": csv("NumBloodDebtBanished"),
+                "DieRoll": csv("DieRoll"),
+                "HighestRoll": csv("HighestRoll"),
             },
+            "banish_tt": arr("banish").iter().map(|b| b[1].as_str() == Some("TT")).collect::<Vec<_>>(),
         });
     }
     out
@@ -275,6 +304,7 @@ fn zone_name(z: u8) -> &'static str {
         Z_THEIRALLY => "theirally",
         crate::cards::v11_k1::Z_THEIRARS => "theirarsenal", // v1.1 K1（推測: 自動で選ばれるので記録には出ない見込み）
         Z_MYARS => "myarsenal",
+        crate::cards::levia_k2::Z_MYBANISH => "mybanish", // v2 K2（正規化入力は levia_k2::normalize_choose。ここは表示用）
         _ => "theirchar",
     }
 }
@@ -307,6 +337,7 @@ pub fn normalize(&self, a: Action) -> Value {
                 json!({"t": "ability", "zone": "char", "card": id(c)})
             }
         }
+        A_ITEM if arg == crate::cards_gen::GATE_TO_IARATHAEL => json!({"t": "aura", "card": id(arg)}), // v2 K2: オーラの起動
         A_ITEM => json!({"t": "item", "card": id(arg)}),
         A_ALLY if crate::cards::v11_k3::is_ally_slot_prompt(g) => json!({"t": "choose", "zone": "myally", "card": id(g.p[p].allies[arg as usize].card), "slot": arg}), // v1.1 K3
         A_ALLY => json!({"t": "ally", "slot": arg, "card": id(g.p[p].allies[arg as usize].card)}),
@@ -318,6 +349,7 @@ pub fn normalize(&self, a: Action) -> Value {
         A_NO => json!({"t": "no"}),
         A_CHOOSE => {
             let (z, mut c) = (a.zone(), a.card());
+            if let Some(v) = crate::cards::levia_k2::normalize_choose(g, z, c) { return v; } // v2 K2
             // 裏向きで出る「デッキの上」は行動番号にカードを持たない（legal.rs opt_action_card）。Talishar の入力との照合には
             // 選択肢が指すカードの名前を使う（記録の正規化入力は MYDECK-0 のカード名）
             if let Some(o) = g.opts[..g.n_opts as usize].iter().find(|o| o.zone == z && g.is_hidden_deck_top(**o)) {
@@ -325,7 +357,8 @@ pub fn normalize(&self, a: Action) -> Value {
                     c = g.opt_card(*o) & 0x7f;
                 }
             }
-            let mut v = json!({"t": "choose", "zone": zone_name(z), "card": id(c)});
+            let zn = if z == crate::cards::levia_k3::Z_K3 { crate::cards::levia_k3::zone_name(g) } else { zone_name(z) }; // v2 K3
+            let mut v = json!({"t": "choose", "zone": zn, "card": id(c)});
             if z == Z_MYALLY || z == Z_THEIRALLY {
                 // 選択肢の添字を slot に
                 for o in &g.opts[..g.n_opts as usize] {
@@ -355,8 +388,32 @@ pub fn normalize(&self, a: Action) -> Value {
             let perm = crate::flow::order_permutation(&cards[..n], arg as usize).unwrap_or([0; 8]);
             json!({"t": "order", "cards": perm[..n].iter().map(|&c| crate::cards::v11_k3::order_key_name(c)).collect::<Vec<_>>()})
         }
-        A_EFFECT => json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(arg))}),
+        A_EFFECT => {
+            // v2 K1: 引数は効果 ID の下 6 ビット。選択肢から元の効果を引く
+            let e = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone == Z_EFFECT).map(|o| g.eff[o.idx as usize].id).find(|&e| e & 63 == arg).unwrap_or(arg);
+            json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(e))})
+        }
         A_OPT => crate::cards::v11_k2::normalize_opt(g, arg), // v1.1 K2
+        A_ALT => {
+            // v2（PR #22 レビュー 重大3・4）: 1 組目と同じ形に "i"（その組の最初の追放の位置・効果の添字）を足す（legal.php LegalSplitClasses）
+            let (v, c) = (a.alt_v(), a.card());
+            let (base, i) = if crate::cards::levia_k2::is_banish_play_phase(g) {
+                (Action::choose(crate::cards::levia_k2::Z_MYBANISH, c), crate::cards::levia_k2::banish_play_pos(g, v, c).map(|x| x as i64))
+            } else {
+                match g.alt_opt(v, c) {
+                    Some(o) => (g.opt_base_action(o), Some(o.idx as i64)),
+                    None => (a, None),
+                }
+            };
+            match i {
+                Some(i) => {
+                    let mut j = g.normalize(base);
+                    j["i"] = json!(i);
+                    j
+                }
+                None => json!({"t": "alt", "v": v, "card": id(c)}),
+            }
+        }
         A_BUTTON => {
             let label = if arg == BTN_ATTACK {
                 "Attack"

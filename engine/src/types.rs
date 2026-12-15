@@ -9,6 +9,8 @@ pub const TY_ATTACK: u8 = 5; // "AA"
 pub const TY_DR: u8 = 6; // "DR"
 pub const TY_BLOCK: u8 = 7; // "B"
 pub const TY_RESOURCE: u8 = 8; // "R"
+pub const TY_WEAPON: u8 = 9; // "W"（v2: Hexagore。キャラクターの配列の 2 番目 = chr[1]）
+pub const TY_INSTANT: u8 = 10; // "I"（v2: Doomsday）
 
 pub const SUB_NONE: u8 = 0;
 pub const SUB_HEAD: u8 = 1;
@@ -20,11 +22,16 @@ pub const SUB_ITEM: u8 = 6;
 pub const SUB_ALLY: u8 = 7;
 pub const SUB_AURA: u8 = 8;
 pub const SUB_GEM: u8 = 9; // Eye of Ophidia など（資源カードの Gem）
+pub const SUB_FLAIL: u8 = 10; // v2: 武器の Flail（Hexagore）
 
 /// クラス（CardInfo.class のビット）。
 pub const CL_PIRATE: u8 = 1;
 pub const CL_NECRO: u8 = 2;
 pub const CL_GENERIC: u8 = 4;
+pub const CL_BRUTE: u8 = 8; // v2（Levia）
+
+/// タレント（CardInfo.talent のビット、Talishar の CardTalent）。
+pub const TL_SHADOW: u8 = 1;
 
 /// カード ID の上限（ID は 1..MAX_CARD_ID、0 は「なし」）。墓地の裏向きの印（game::FACE_DOWN = 0x80）が
 /// ID の最上位ビットを使うので 7 ビットまで。行動番号（Action::index）もこの上限で固定して割り当てる。
@@ -55,6 +62,10 @@ pub struct CardInfo {
     pub class: u8,
     pub legendary: bool,
     pub temper: bool,
+    /// v2: Blood Debt（GeneratedHasBloodDebt / カードのクラスの HasBloodDebt）
+    pub blood_debt: bool,
+    /// v2: タレントのビット（TL_*）
+    pub talent: u8,
     /// エンジンが効果を実装済みか（data/cards.json の implemented）。未実装のカードを含むデッキは Config が拒否する
     pub implemented: bool,
 }
@@ -156,8 +167,16 @@ pub const A_BUTTON: u8 = 13; // mode 17: ボタン。引数 = ボタン番号（
 pub const A_ORDER: u8 = 14; // 誘発の順番（ORDERTRIGGERS）。引数 = 違う並びの番号 k（flow.rs order_permutation の数え方、24 個まで）
 pub const A_EFFECT: u8 = 15; // mode 16: 今ターンの効果を選ぶ（CURRENTTURNEFFECTS-i、ダメージを防ぐ効果）。引数 = 効果 ID（E_*）
 pub const A_OPT: u8 = 16; // v1.1 K2: OPT（Eye of Ophidia）の並べ方。引数 = 並びの番号×3 + 上に置く枚数（cards/v11_k2.rs）
-/// 種類の数（A_PASS..=A_EFFECT）。種類を足すときは後ろに足し、ACTION_BLOCKS の後ろに区間を足す（既存の番号を変えない）。
-pub const N_KINDS: usize = 17;
+/// v2（PR #22 レビュー 重大3・4）: 同じ名前で状態の違う選択肢の 2 組目以降。引数 = (組の番号 v − 1)(2 ビット)<<7 | カード(7 ビット)、
+/// v = 1..=MAX_ALT。1 組目（v = 0）は今までの行動（A_CHOOSE・A_EFFECT）のまま。組は判断点の選択肢の並び（追放の位置・効果の添字）で
+/// 最初に出た順に数える。対象: 追放からのプレイ（mode 14）、追放のカードの選択（Gate の対象 MYBANISH・Circlet の THEIRBANISH）、
+/// 今ターンの効果の選択（CURRENTTURNEFFECTS。Fallen Herald の残りの量）。組の分け方は `cards::levia_k2::banish_class`・
+/// `Game::opt_class_key`。正規化入力は 1 組目と同じ形に "i"（その組の最初の位置: 追放の位置・効果の添字）を足したもの
+pub const A_ALT: u8 = 17;
+/// A_ALT の組の番号の上限（1 組目を除く）。超える組は合法手に出ない（debug では止まる。engine/TODO.md）
+pub const MAX_ALT: u8 = 3;
+/// 種類の数（A_PASS..=A_ALT）。種類を足すときは後ろに足し、ACTION_BLOCKS の後ろに区間を足す（既存の番号を変えない）。
+pub const N_KINDS: usize = 18;
 
 pub const BTN_INSTANT: u8 = 0;
 pub const BTN_ATTACK: u8 = 1;
@@ -200,6 +219,7 @@ pub const ACTION_BLOCKS: [usize; N_KINDS] = [
     32,                             // A_ORDER（並びの番号）
     64,                             // A_EFFECT（効果 ID）
     8,                              // A_OPT（v1.1 K2: OPT の並べ方）
+    MAX_ALT as usize * MAX_CARD_ID, // A_ALT（v2: 状態の違う同名の 2 組目以降 × カード）
 ];
 
 const fn block_starts() -> [usize; N_KINDS + 1] {
@@ -217,7 +237,7 @@ pub const ACTION_START: [usize; N_KINDS + 1] = block_starts();
 /// 行動番号の数（方策の logits の長さ）。
 pub const N_ACTIONS: usize = ACTION_START[N_KINDS];
 
-const _: () = assert!(N_ACTIONS == 2876);
+const _: () = assert!(N_ACTIONS == 3260);
 const _: () = assert!(MAX_CARD_ID <= 128);
 
 impl Action {
@@ -230,6 +250,16 @@ impl Action {
     #[inline]
     pub const fn choose(zone: u8, card: u8) -> Action {
         Action(((A_CHOOSE as u16) << 11) | ((zone as u16 & 15) << 7) | (card as u16 & 127))
+    }
+    /// A_ALT（組の番号 v = 1..=MAX_ALT、カード ID）。
+    #[inline]
+    pub const fn alt(v: u8, card: u8) -> Action {
+        Action(((A_ALT as u16) << 11) | (((v as u16).wrapping_sub(1) & 3) << 7) | (card as u16 & 127))
+    }
+    /// A_ALT の組の番号（1..=MAX_ALT）。
+    #[inline]
+    pub const fn alt_v(self) -> u8 {
+        ((self.0 >> 7) & 3) as u8 + 1
     }
     #[inline]
     pub const fn kind(self) -> u8 {
@@ -299,6 +329,7 @@ pub fn kind_name(k: u8) -> &'static str {
         A_ORDER => "order",
         A_EFFECT => "effect",
         A_OPT => "opt",
+        A_ALT => "alt",
         _ => "?",
     }
 }
@@ -307,7 +338,8 @@ pub fn kind_name(k: u8) -> &'static str {
 /// - カード ID: カードを引数に持つ行動（A_HAND・A_ITEM・A_GRAVE・A_TO_ARS・A_PDECK・A_CHOOSE）はその ID（表に無い ID も
 ///   番号としては並ぶ）、それ以外は -1。
 /// - ゾーン: A_CHOOSE のゾーン（Z_*）、それ以外は -1。
-/// - その他の引数: スロット（A_EQUIP・A_ALLY）、対象（A_TARGET）、ボタン、並び、効果 ID。カードの行動と引数の無い行動は -1。
+/// - その他の引数: スロット（A_EQUIP・A_ALLY）、対象（A_TARGET）、ボタン、並び、効果 ID、A_ALT の組の番号。カードの行動と引数の無い行動は -1。
+/// - A_ALT はカード ID（効果の選択では効果のカード）と組の番号 1..=MAX_ALT。
 /// 方策の頭をカードの埋め込みで共有する設計（行動番号 → カード ID）に使う。対局の経路の外（確保あり）。
 pub fn action_table() -> Vec<(u8, i16, i16, i16)> {
     (0..N_ACTIONS)
@@ -318,11 +350,64 @@ pub fn action_table() -> Vec<(u8, i16, i16, i16)> {
             match k {
                 A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => (k, -1, arg, -1),
                 A_CHOOSE => (k, a.zone() as i16, a.card() as i16, -1),
+                A_ALT => (k, -1, a.card() as i16, a.alt_v() as i16),
                 A_EQUIP | A_ALLY | A_TARGET | A_BUTTON | A_ORDER | A_EFFECT | A_OPT => (k, -1, -1, arg),
                 _ => (k, -1, -1, -1),
             }
         })
         .collect()
+}
+
+/// 同じ名前の選択肢を状態の組に分ける（A_ALT の組の番号を数える。固定長・確保なし）。容量は合法手の上限と同じ
+/// （Circlet の相手の追放の選択肢は表向き全部になりうる。PR #22 再レビュー R4）。
+/// `add(カード, 状態の鍵)` は (組の番号 v, 新しい組か) を返す。v はそのカードで何組目か（0 = 1 組目）。
+#[derive(Clone, Copy)]
+pub struct VariantSet {
+    card: [u8; MAX_LEGAL],
+    key: [u32; MAX_LEGAL],
+    n: usize,
+}
+
+impl Default for VariantSet {
+    fn default() -> Self {
+        VariantSet { card: [0; MAX_LEGAL], key: [0; MAX_LEGAL], n: 0 }
+    }
+}
+
+impl VariantSet {
+    #[inline]
+    pub fn add(&mut self, card: u8, key: u32) -> (u8, bool) {
+        let mut v = 0u8;
+        for j in 0..self.n {
+            if self.card[j] == card {
+                if self.key[j] == key {
+                    return (v, false);
+                }
+                v += 1;
+            }
+        }
+        if self.n < MAX_LEGAL {
+            self.card[self.n] = card;
+            self.key[self.n] = key;
+            self.n += 1;
+        } else {
+            debug_assert!(false, "VariantSet overflow");
+        }
+        (v, true)
+    }
+}
+
+/// 組の番号 v の行動: 0 なら base（今までの行動）、1..=MAX_ALT なら A_ALT、それより多い組は None（debug では止める）。
+#[inline]
+pub fn variant_action(v: u8, card: u8, base: Action) -> Option<Action> {
+    if v == 0 {
+        Some(base)
+    } else if v <= MAX_ALT {
+        Some(Action::alt(v, card))
+    } else {
+        debug_assert!(false, "同じ名前で状態の違う組が {} 組を超える", MAX_ALT + 1);
+        None
+    }
 }
 
 /// 合法手の上限。選択肢（両方の墓地の表向きのカードなど）は (ゾーン, カード) で重ならないので、

@@ -258,7 +258,11 @@ foreach ([1, 2] as $p) {
   // CC Levia, Shadowborn Abomination comes with Levia, Redeemed in her inventory (the Kyoto list; fab_jax/cc.py
   // assumes it too): Talishar puts it into play at game start (StartEffects.php:226-228, InventoryStartGameAbilities,
   // not run here) and keeps it in the inventory, which the Blasmophet transform asks for (CardLogic.php:2336).
-  if ($fmt == "cc" && ($d["hero"] ?? "") == "levia_shadowborn_abomination") {
+  // gravy（v2）: シナリオに "inventory" があればそれを使う（空ならインベントリなし。エンジンは変身を扱わない）
+  if (array_key_exists("inventory", $d)) {
+    $inv = &GetInventory($p); $inv = $d["inventory"]; unset($inv);
+    foreach ($d["inventory"] as $c) if ($c == "levia_redeemed") PutPermanentIntoPlay($p, $c);
+  } else if ($fmt == "cc" && ($d["hero"] ?? "") == "levia_shadowborn_abomination") {
     $inv = &GetInventory($p); $inv = ["levia_redeemed"]; unset($inv);
     PutPermanentIntoPlay($p, "levia_redeemed");
   }
@@ -438,6 +442,10 @@ function RunStep($st)
   } catch (Throwable $e) {
     return ["step" => $st, "error" => $e->getMessage()];
   }
+  // gravy（v2）: 追加コストが払えず Talishar が状態を巻き戻した（RevertGamestate。例: RequiresDiscard のカードで捨てる手札が無い、
+  // NetworkingLibraries.php:4035-4041）。人の undo と同じで対局は進まないので、行き止まり（TALISHAR_PROTOCOL.md §5.2）として拒否する。
+  // runner は undo の控え（gamestateBackup_N.txt）を試行のたびに戻さないので、巻き戻し先は本物の対局と違う古い状態になる。
+  if (!empty($GLOBALS["gamestateReverted"])) return ["step" => $st, "error" => "reverted", "state" => Snapshot()];
   $snap = Snapshot();
   if (PuzzleStateKey(explode("\r\n", $lastWrittenGamestate)) === PuzzleStateKey(explode("\r\n", $before)))
     return ["step" => $st, "error" => "input had no effect", "state" => $snap];
@@ -505,9 +513,10 @@ if ($serve) {
   $out($trace[count($trace) - 1]);
   while (($line = fgets(STDIN)) !== false && trim($line) !== "") {
     $GLOBALS["replayLogLines"] = "";
+    $GLOBALS["randAny"] = false; $GLOBALS["randomSeeded"] = false;
     try { $t = RunStep(json_decode($line, true)); } catch (Throwable $e) { $t = ["error" => $e->getMessage()]; }
     // record.py: この入力の間に Talishar が乱数を使った（GetRandom が種を入れた。CoreLibraries.php:50-56,65-94）
-    if (!empty($GLOBALS["randomSeeded"]) && !isset($t["legal"]) && !isset($t["probe"])) $t["rand"] = true;
+    if ((!empty($GLOBALS["randomSeeded"]) || !empty($GLOBALS["randAny"])) && !isset($t["legal"]) && !isset($t["probe"])) $t["rand"] = true;
     // Talishar's game log of this input, as plain text
     $t["log"] = array_values(array_filter(array_map(fn($l) => trim(html_entity_decode(strip_tags($l))),
       explode("\r\n", $GLOBALS["replayLogLines"] ?? ""))));

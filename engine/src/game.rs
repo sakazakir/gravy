@@ -15,6 +15,10 @@ pub const MAX_EFF: usize = 24;
 pub const MAX_CHAIN: usize = 12;
 pub const MAX_PAST: usize = 40;
 pub const MAX_OPTS: usize = 2 * MAX_GRAVE; // 両方の墓地（各 MAX_GRAVE）を並べても溢れない大きさ
+/// v2（Levia）: 追放の上限。Levia は 1 局でデッキの大半（墓地から 3 枚ずつ、デッキの上から）を追放するので、
+/// 自分のデッキ全部（MAX_DECK）＋装備（Carrion Husk など）＋余裕。並びの添字が bitset（u128）に収まること
+pub const MAX_BANISH: usize = 96;
+const _: () = assert!(MAX_BANISH <= 128);
 
 /// 墓地のカードの裏向きの印（カード ID の最上位ビット）。
 pub const FACE_DOWN: u8 = 0x80;
@@ -27,6 +31,7 @@ pub const F_GY: u8 = 3;
 pub const F_EQUIP: u8 = 4; // ヒーロー・装備（idx = スロット）
 pub const F_PLAY: u8 = 5; // 場の Ally・アイテム（idx = スロット）
 pub const F_DECK: u8 = 6;
+pub const F_BANISH: u8 = 7; // v2 K2: 追放領域からプレイ（idx = 追放領域の位置。支払いの後に取り除く）
 
 /// 装備（ヒーロー含む）1 枠。Talishar の CharacterPieces の一部。
 #[derive(Clone, Copy, Default)]
@@ -201,6 +206,7 @@ pub fn phase_name(p: u8) -> &'static str {
         PH_MAYCHOOSEDECK => "MAYCHOOSEDECK",
         crate::cards::v11_k1::PH_CHOOSETRIG => "CHOOSETRIGGERS", // v1.1 K1
         PH_OPT => "OPT",
+        crate::cards::levia_k2::PH_K2_MULTI => "MULTICHOOSEDISCARD", // v2 K2
         _ => "?",
     }
 }
@@ -213,7 +219,16 @@ pub struct Player {
     pub deck: Zone<MAX_DECK>, // 添字 0 が一番上（Talishar と同じ）
     pub grave: Zone<MAX_GRAVE>, // FACE_DOWN ビットつき
     pub pitch: Zone<16>,
-    pub banish: Zone<16>,
+    /// 追放（Talishar の banish。並びは配列と同じ）。FACE_DOWN ビット = 裏向き（mod "DOWN"）
+    pub banish: Zone<MAX_BANISH>,
+    /// 追放の各位置の「このターンにプレイしてよい」印（mod "TT" など。ビット i = banish の添字 i）。v2 の後の担当
+    /// （Shadowrealm Horror など）が使う。`banish_remove` が添字に合わせて詰める。ターンの終わりに消える
+    pub ban_tt: u128,
+    /// 追放の各位置の「威圧（mod "INT"）」の印。終了フェイズに手札に戻る（Scowling Flesh Bag の担当が使う。今は立たない）
+    pub ban_int: u128,
+    /// v2 K3: 印（cards/levia_k3.rs の PF_*。Quickdodge Flexors の破壊予定）と、Base of the Mountain の誘発で追放した枚数（解決の間だけ）
+    pub k3_flags: u8,
+    pub k3_mountain: u8,
     pub arsenal: u8,
     pub arsenal_up: bool,
     pub chr: [Equip; 6],
@@ -232,6 +247,14 @@ pub struct Player {
     pub actions_played: u8, // CS_NumActionsPlayed
     pub cards_played: u8,
     pub drawn: u8, // v1.1 K4: CS_NumCardsDrawn（Balance of Justice が相手の値を読む）
+    // v2（Levia）: 追放・無作為の class state（CardSetters.php BanishCard、CardLogic.php CardDiscarded、CoreLogic.php RollDie）
+    pub num6_ban: u8,   // CS_Num6PowBan（追放した側 = banisher が 6 以上のパワーのカードを追放した数）
+    pub num6_put: u8,   // CS_Num6PowPutIntoBanish（自分の追放領域に 6 以上のパワーのカードが置かれた数。Levia の能力が読む）
+    pub banished_n: u8, // CS_CardsBanished
+    pub num6_disc: u8,  // CS_Num6PowDisc（6 以上のパワーのカードを捨てた数）
+    pub bd_banished: u8, // CS_NumBloodDebtBanished（Blood Debt のカードを追放した数。banisher 側）
+    pub die_roll: u8,   // CS_DieRoll（最後のダイスの目）
+    pub high_roll: u8,  // CS_HighestRoll
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
     /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
     pub card_adj: i8,
@@ -274,6 +297,8 @@ pub struct Game {
     pub pend_from: u8,
     pub pend_idx: u8,
     pub pend_ability: u8,
+    /// v2 K2: 追放からプレイする許可（CS_BanishPlayMode。cards/levia_k2.rs の MODE_*、未定は 0xff）
+    pub k2_ban_mode: u8,
     pub pend_target: u8, // 攻撃対象: 0 ヒーロー、1+uid 下位 8 ビット…ではなく Ally の uid を別に持つ
     pub pend_target_uid: u16,
     pub pend_paid: i8,
@@ -300,6 +325,10 @@ pub struct Game {
     pub cc_hit_n: u8,
     pub cc_leyline: i8,     // Leyline のパワー
     pub cc_fearless: i8,    // Fearless のパワー減
+    /// v2 K3: 今のリンクの攻撃に付いたバフなど（cards/levia_k3.rs の CC_*。リンクの終わりに 0）
+    pub cc_k3: u8,
+    /// v2 K3: Violent Gusto が名前を付けたオーラ（カード ID。0 = なし。リンクの終わりに 0）
+    pub cc_k3_name: u8,
     // 今ターンの効果
     pub eff: [Effect; MAX_EFF],
     pub n_eff: u8,
@@ -314,7 +343,53 @@ pub struct Game {
     /// 自動選択の判定（AI/PlayerMacros.php:351-380 の「Gravy Bones が元で選択肢が全部同じカード」）に使う
     pub ctx: u8,
     pub rng: Rng,
+    /// v2: 無作為の結果の上書き（再生で Talishar の結果に合わせる入口。`Rig`）。空なら状態の中の rng で選ぶ
+    pub rig: Rig,
     pub steps: u32,
+    /// v2: この局に v2（Levia）のカード（ID > N_V11: Levia の札・武器・装備、Gravy 側の対 Levia の札・装備）があるか。無い局（ミラー）は
+    /// v2 の判定・処理を飛ばす（PR #22 レビュー 重大5: 速さ）。トークン（Gate・Hunger など）は v2 のカードからしか出ないので含めて考えなくてよい
+    pub v2: bool,
+}
+
+/// 無作為の処理の結果を外から決める入口（replay.rs が記録の次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方）。
+/// 入れた値は先頭から使い、使わなかった値は次の `step` の終わりに捨てる（`Game::step`）。値が使えない（そのカードが手札に無い、
+/// 添字が範囲外・裏向き）ときは rng で選ぶので、記録と違えば照合の不一致として出る。
+/// - `hand`: 無作為に捨てる（DiscardRandom、CardLogic.php:4450-4465）カードの候補。手札にある最初の候補の、手札の最初の同じカードを捨てる（RandomHandIndex は
+///   名前で並べた手札の目のカードを、手札の最初の位置から探す: CoreLibraries.php:58-63）
+/// - `grave`: 墓地から無作為に追放する（RandomBanish3GY、MONBrute.php:47-100）1 枚ごとの墓地の添字（その時点の並び）
+/// - `die`: ダイスの目（RollDie、CoreLogic.php:1878-1908）
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Rig {
+    pub hand: [u8; 4],
+    pub n_hand: u8,
+    pub grave: [u8; 8],
+    pub n_grave: u8,
+    pub die: [u8; 2],
+    pub n_die: u8,
+}
+
+impl Rig {
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.n_hand == 0 && self.n_grave == 0 && self.n_die == 0
+    }
+}
+
+/// 追放の mod（Talishar の BanishPieces の piece 1）。`Game::banish_card` の引数。
+pub const BM_NONE: u8 = 0; // "-"（や "NA" など、表向きで印なし）
+pub const BM_DOWN: u8 = 1; // "DOWN"（裏向き）
+pub const BM_TT: u8 = 2; // "TT"（このターンにプレイしてよい）
+pub const BM_INT: u8 = 3; // "INT"（威圧。裏向き扱い、終了フェイズに手札へ）
+
+/// u128 の bitset から位置 i を取り除き、上の位置を 1 つ下へ詰める（追放の印を banish の添字に合わせる）。
+#[inline]
+pub fn bits_remove(x: u128, i: usize) -> u128 {
+    if i >= 128 {
+        return x;
+    }
+    let low = x & ((1u128 << i) - 1);
+    let high = if i + 1 >= 128 { 0 } else { (x >> (i + 1)) << i };
+    low | high
 }
 
 pub const CTX_EFFECT: u8 = 0x80;
@@ -458,9 +533,141 @@ impl Game {
         if info.sub == SUB_ALLY {
             self.p[pl].allies_to_grave += 1;
         }
+        // v2: 墓地に置かれる代わりに追放（Engulfing Shadows。AddGraveyardEffect、CardSetters.php:832-835）
+        if self.v2 && crate::cards::levia::grave_replaced(self, card, player, from) {
+            return;
+        }
         // v1.1 K2: 「墓地に置かれたとき」の誘発（Fiddler's Green・Sea Legs。CardSetters.php:851-859）
         crate::cards::v11_k2::grave_trigger(self, card, player, from);
+        if self.v2 {
+            crate::cards::levia_k2::grave_trigger(self, card, player, from, from_deck_by_effect); // v2 K2: Beast Within
+        }
         self.p[pl].grave.push(card);
+    }
+
+    // ---------------- 追放（v2: Levia） ----------------
+    /// 追放する（Talishar の BanishCardForPlayer → BanishCard、CardSetters.php:3-196）。`player` は持ち主（その追放領域へ）、
+    /// `banisher` は追放した側（CS_Num6PowBan・CS_NumBloodDebtBanished が増える側。Talishar の既定は持ち主）。
+    /// `pow` は追放するときのパワー（ModifiedPowerValue。CC からはリンクの今のパワー: CardSetters.php:128-139。
+    /// 呼ぶ側が `cards::levia::banish_power` などで求める）。`from` は F_*（効果の判定用）。
+    /// トークンは追放領域に入らない（:59）。裏向き（DOWN・INT）なら CS_CardsBanished だけ増えて後の効果は起きない（:111-114）。
+    /// 表向きで 6 以上なら CS_Num6PowBan（banisher）と CS_Num6PowPutIntoBanish（持ち主）が増え、Hooves などの誘発（:140-149）は
+    /// `cards::levia::on_banish6` が積む。装備を追放するときの破壊（:160-166）は呼ぶ側が先に `destroy_character_banished` で行う。
+    pub fn banish_card(&mut self, card: u8, player: u8, from: u8, mode: u8, banisher: u8, pow: i16) {
+        let pl = player as usize;
+        let c = card & 0x7f;
+        let info = ci(c);
+        if info.ty != TY_TOKEN {
+            let i = self.p[pl].banish.len();
+            let down = mode == BM_DOWN || mode == BM_INT;
+            self.p[pl].banish.push(if down { c | FACE_DOWN } else { c });
+            if i < 128 {
+                if mode == BM_TT {
+                    self.p[pl].ban_tt |= 1u128 << i;
+                }
+                if mode == BM_INT {
+                    self.p[pl].ban_int |= 1u128 << i;
+                }
+            }
+        }
+        self.p[pl].banished_n = self.p[pl].banished_n.saturating_add(1);
+        if mode == BM_DOWN || mode == BM_INT {
+            return;
+        }
+        let _ = from;
+        let bl = banisher as usize & 1;
+        if pow >= 6 {
+            self.p[bl].num6_ban = self.p[bl].num6_ban.saturating_add(1);
+            self.p[pl].num6_put = self.p[pl].num6_put.saturating_add(1);
+            crate::cards::levia::on_banish6(self, c, player);
+        }
+        if info.blood_debt {
+            self.p[bl].bd_banished = self.p[bl].bd_banished.saturating_add(1);
+        }
+    }
+
+    /// 追放領域の添字 i のカードを取り除く（印の bitset も詰める）。戻り値は FACE_DOWN を落としたカード。
+    pub fn banish_remove(&mut self, player: u8, i: usize) -> u8 {
+        if self.v2 {
+            crate::cards::levia_k2::on_banish_remove(self, player, i); // v2 K2: 追放からプレイする許可の位置を直す
+        }
+        let p = &mut self.p[player as usize];
+        let c = p.banish.remove(i);
+        p.ban_tt = bits_remove(p.ban_tt, i);
+        p.ban_int = bits_remove(p.ban_int, i);
+        c & 0x7f
+    }
+
+    /// 追放領域の表向きの Blood Debt のカードの数（SearchBanish(bloodDebtOnly)。裏向きは数えない: Search.php:212）。
+    pub fn blood_debt_count(&self, player: u8) -> usize {
+        self.p[player as usize].banish.as_slice().iter().filter(|&&c| c & FACE_DOWN == 0 && ci(c).blood_debt).count()
+    }
+
+    // ---------------- 無作為（v2: Levia） ----------------
+    /// 手札から無作為に 1 枚捨てる（DiscardRandom、CardLogic.php:4450-4465）。捨てたカード（無ければ 0）。
+    /// 目は名前で並べた手札の添字で、同じカードは手札の最初の位置のものを捨てる（RandomHandIndex）ので、
+    /// 「手札の無作為な位置のカードの、最初の同じカード」と同じ分布。`rig.hand` があればそのカードを捨てる。
+    /// CardDiscarded（6 以上のパワーなら CS_Num6PowDisc、:4520-4535）と墓地へ（手札から）。
+    pub fn discard_random(&mut self, player: u8) -> u8 {
+        let pl = player as usize;
+        let n = self.p[pl].hand.len();
+        if n == 0 {
+            return 0;
+        }
+        let mut idx = usize::MAX;
+        // 上書きの候補を先頭から見て、手札にある最初のカードを使う（それまでの候補は捨てる）
+        while self.rig.n_hand > 0 && idx == usize::MAX {
+            let want = self.rig.hand[0];
+            self.rig.hand.copy_within(1.., 0);
+            self.rig.n_hand -= 1;
+            if let Some(i) = self.p[pl].hand.find(want) {
+                idx = i;
+            }
+        }
+        if idx == usize::MAX {
+            let r = if n > 1 { self.rng.below(n) } else { 0 };
+            let c = self.p[pl].hand.c[r];
+            idx = self.p[pl].hand.find(c).unwrap_or(r);
+        }
+        let c = self.p[pl].hand.remove(idx);
+        self.kn_hand_public(player, c);
+        crate::cards::levia::card_discarded(self, player, c); // 捨てた数（CS_Num6PowDisc）はどの局でも数える
+        self.add_graveyard_from(c, player, F_HAND, false);
+        c
+    }
+
+    /// 墓地の添字を 1 つ無作為に選ぶ（GetRandom(0, n-1)）。`rig.grave` があればその添字。
+    pub fn random_grave_index(&mut self, player: u8) -> usize {
+        let n = self.p[player as usize].grave.len();
+        if self.rig.n_grave > 0 {
+            let want = self.rig.grave[0] as usize;
+            self.rig.grave.copy_within(1.., 0);
+            self.rig.n_grave -= 1;
+            if want < n && self.p[player as usize].grave.c[want] & FACE_DOWN == 0 {
+                return want;
+            }
+        }
+        self.rng.below(n)
+    }
+
+    /// ダイスを振る（RollDie、CoreLogic.php:1878-1908）。CS_DieRoll・CS_HighestRoll。`rig.die` があればその目。
+    pub fn roll_die(&mut self, player: u8) -> u8 {
+        let r = if self.rig.n_die > 0 {
+            let v = self.rig.die[0];
+            self.rig.die.copy_within(1.., 0);
+            self.rig.n_die -= 1;
+            if (1..=6).contains(&v) {
+                v
+            } else {
+                1 + self.rng.below(6) as u8
+            }
+        } else {
+            1 + self.rng.below(6) as u8
+        };
+        let p = &mut self.p[player as usize];
+        p.die_roll = r;
+        p.high_roll = p.high_roll.max(r);
+        r
     }
 
     /// ライフ回復（Talishar の GainHealth、CoreLogic.php:1153-1190）。v1.1（Fiddler's Green・Chowder）用の共通の入口。

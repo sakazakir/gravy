@@ -458,7 +458,15 @@ fn scenario_zones_are_read_or_rejected() {
     assert_ne!(g.p[0].allies[0].uid, g.p[0].allies[1].uid);
     assert_eq!(g.p[1].n_allies, 0);
     assert_eq!(g.n_layers, 0);
-    let bad = format!(r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#, side(r#","banish":["avast_ye_blue"]"#), side(""));
+    // v2: 追放は置ける（":down" は裏向き）。置いた分は今ターンの数に入れない
+    let ban = format!(r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#, side(r#","banish":["avast_ye_blue","jittery_bones_blue:down"]"#), side(""));
+    let g = Game::new(&gravy_engine::Config::from_scenario_json(&ban).unwrap(), 1);
+    assert_eq!(g.p[0].banish.as_slice(), &[AVAST_YE_BLUE, JITTERY_BONES_BLUE | FACE_DOWN]);
+    assert_eq!(g.p[0].banished_n, 0);
+    // まだ置けないゾーン（オーラ）とインベントリは拒否する
+    let bad = format!(r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#, side(r#","auras":["loan_shark_yellow"]"#), side(""));
+    assert!(gravy_engine::Config::from_scenario_json(&bad).is_err());
+    let bad = format!(r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#, side(r#","inventory":["levia_redeemed"]"#), side(""));
     assert!(gravy_engine::Config::from_scenario_json(&bad).is_err());
 }
 

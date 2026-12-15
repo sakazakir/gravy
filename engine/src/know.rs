@@ -328,6 +328,14 @@ impl Game {
             if pl.arsenal != 0 && !pl.arsenal_up {
                 ch[pl.arsenal as usize] += 1;
             }
+            // 威圧で裏向きに追放された手札は、相手から見ると「手札を離れたが何か分からない」ので khid の置き場として数える
+            // （khand の検査の後に足す。cards/levia_k3.rs の intimidate）
+            let mut int_ban = [0i32; 256];
+            for (i, &c) in pl.banish.as_slice().iter().enumerate() {
+                if i < 128 && pl.ban_int >> i & 1 != 0 {
+                    int_ban[(c & 0x7f) as usize] += 1;
+                }
+            }
             for &c in k.khand.as_slice() {
                 ch[c as usize] -= 1;
                 if ch[c as usize] < 0 {
@@ -363,6 +371,8 @@ impl Game {
                     ch[c as usize] -= 1;
                 } else if cd[c as usize] > 0 {
                     cd[c as usize] -= 1;
+                } else if int_ban[c as usize] > 0 {
+                    int_ban[c as usize] -= 1;
                 } else {
                     return Err(format!("p{p}: どこかにあると知られている {c} が隠れたゾーンに無い"));
                 }

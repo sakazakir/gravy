@@ -1,0 +1,51 @@
+{
+  "name": "levia_all_a（統合の照合用: Levia 側の 35 種のメインと装備を全部混ぜたリスト。人間のリストではない）",
+  "hero": "levia_shadowborn_abomination",
+  "weapons": [
+    "hexagore_the_death_hydra"
+  ],
+  "equip": [
+    "boneseer_skullcap",
+    "carrion_husk",
+    "gauntlets_of_tyrannical_rex",
+    "hooves_of_the_shadowbeast"
+  ],
+  "inventory": [],
+  "deck": {
+    "cleave_the_heavens_red": 2,
+    "feeding_frenzy_red": 2,
+    "dread_screamer_red": 2,
+    "rumbling_hunger_red": 2,
+    "shadowrealm_horror_red": 2,
+    "rockyard_rodeo_blue": 2,
+    "wrecker_romp_blue": 2,
+    "deadwood_rumbler_blue": 2,
+    "blood_harvest": 2,
+    "soul_harvest_blue": 1,
+    "fallen_herald_yellow": 2,
+    "cleave_the_heavens_blue": 2,
+    "diabolic_offering_blue": 2,
+    "bloodrush_bellow_yellow": 2,
+    "endless_maw_red": 2,
+    "doomsday_blue": 1,
+    "beast_within_yellow": 2,
+    "pull_from_beyond_blue": 2,
+    "graveling_growl_red": 2,
+    "dread_screamer_blue": 2,
+    "boneyard_marauder_red": 2,
+    "rites_of_nightfall_blue": 2,
+    "engulfing_shadows_yellow": 2,
+    "goremass_summoning_blue": 2,
+    "graveling_growl_yellow": 2,
+    "mark_of_the_beast_yellow": 2,
+    "feasting_shadowbeast_red": 2,
+    "feeding_frenzy_blue": 1,
+    "vigorous_smashup_yellow": 1,
+    "rumbling_hunger_blue": 1,
+    "beckoning_hunger_red": 1,
+    "battle_clearing_bellow_blue": 1,
+    "consuming_lash_yellow": 1,
+    "exorcism_red": 1,
+    "violent_gusto_red": 1
+  }
+}

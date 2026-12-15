@@ -9,7 +9,7 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | ファイル | 役割 |
 |---|---|
 | `src/game.rs` | 状態（`Game`・`Player`・`Layer`・`Effect` など）。全部固定長の POD（`Copy`）で、ヒープを持たない。ゾーン操作（墓地・アイテム・効果の出し入れ） |
-| `src/types.rs` | カード表の行（`CardInfo`）・行動（`Action` = 種類<<11 \| 引数、`N_ACTIONS` = 2876 の固定添字、`action_table()`）・`ActionList`・固定長の `Zone<N>` |
+| `src/types.rs` | カード表の行（`CardInfo`）・行動（`Action` = 種類<<11 \| 引数、`N_ACTIONS` = 3260 の固定添字、`action_table()`）・`ActionList`・固定長の `Zone<N>` |
 | `src/know.rs` | 既知情報の追跡（デッキの上・下の既知、手札・デッキにあると知られているカード）。規則では読まない（観測と determinize 用） |
 | `src/config.rs` | 開始局面（シナリオ JSON・デッキ JSON から。未実装のカードは拒否）と `Game::new`、`determinize` |
 | `src/flow.rs` | 進行の本体。Talishar の決定キュー（`dq`、`OP_*` の継続フレーム）、層（`LK_*`）、優先権、プレイと支払い、チェイン・ダメージ・リンクの終わり・ターンの終わり |
@@ -82,7 +82,7 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
   カードを実装したら `data/cards.json` の `implemented` を true にして生成し直す。
 - カードが作るトークンもプールに入れる（今のプールで作られるのは Gold と Goldkiss Rum。どちらも表にある）。
 
-## 行動番号（Action::index、N_ACTIONS = 2876）
+## 行動番号（Action::index、N_ACTIONS = 3260）
 
 `Action(u16)` = 種類（5 ビット）<<11 | 引数（11 ビット）。番号は種類ごとの区間（`types::ACTION_BLOCKS`・`ACTION_START`）で、区間の大きさは
 カード ID の上限（128）などの固定の上限なので、**プールが増えても番号は変わらない**。種類を足すときは後ろに足す。
@@ -99,18 +99,20 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | `A_TO_ARS` | 426..=553 | 128 | カード ID |
 | `A_PDECK` | 554..=681 | 128 | カード ID |
 | `A_YES` / `A_NO` | 682 / 683 | 1 / 1 | なし |
-| `A_CHOOSE` | 684..=2731 | 16×128 | ゾーン（`Z_*`、4 ビット）×128 + カード ID。裏向きで出る「デッキの上を破壊」（Jittery 系・Blood in the Water の MYDECK-0）だけはカード 0（`Game::opt_action_card`。カードを番号に入れるとマスクから自分のデッキの上が分かる） |
+| `A_CHOOSE` | 684..=2731 | 16×128 | ゾーン（`Z_*`、4 ビット）×128 + カード ID。裏向きで出る「デッキの上を破壊」（Jittery 系・Blood in the Water の MYDECK-0）だけはカード 0（`Game::opt_action_card`。カードを番号に入れるとマスクから自分のデッキの上が分かる）。v2: ゾーン 11 = 自分の追放（優先権のある判断点では追放からのプレイ mode 14、選択では MYBANISH）、13 = 追放からプレイする許可のボタン（カードの欄が `levia_k2::MODE_*`）、15 = K3 の選択（THEIRBANISH・THEIRAURAS など）。16 個のゾーンは全部埋まった |
 | `A_TARGET` | 2732..=2763 | 32 | 0 ヒーロー、1+相手の Ally スロット |
 | `A_BUTTON` | 2764..=2771 | 8 | ボタン（`BTN_*`） |
 | `A_ORDER` | 2772..=2803 | 32 | 誘発の並びの番号 |
 | `A_EFFECT` | 2804..=2867 | 64 | 今ターンの効果 ID（`E_*`） |
 | `A_OPT` | 2868..=2875 | 8 | OPT（Eye of Ophidia）の並べ方: 並びの番号×3 + 上に置く枚数 |
+| `A_ALT` | 2876..=3259 | 3×128 | v2: 同じ名前で状態の違う選択肢の 2〜4 組目。(組の番号 − 1)×128 + カード ID（効果の選択では効果のカード）。対象は追放からのプレイ・追放のカードの選択（MYBANISH・Circlet の THEIRBANISH）・今ターンの効果の選択。1 組目は今までの `A_CHOOSE`・`A_EFFECT`。正規化入力は 1 組目の形に `"i"`（その組の最初の追放の位置・効果の添字）を足したもの（legal.php `LegalSplitClasses`） |
 
 `types::action_table()` は全番号の（種類、ゾーン or -1、カード ID or -1、その他の引数 or -1）を返す（方策の頭をカードの埋め込みで共有するため）。
 `Action::new(kind, arg)`（引数 8 ビット）・`Action::choose(zone, card)`・`a.kind()`・`a.arg()`（u16）・`a.zone()`・`a.card()`。
 合法手のバッファ `ActionList` は 128 手まで（選択肢は (ゾーン, カード) で重ならないので、70 種類のプールの両方の墓地でも足りる見込み。溢れたら debug で止まる）。
 
-ゾーンの上限: 手札 24、デッキ 80（CC のデッキ 60〜80 枚）、墓地 96、選択肢 192、ピッチ 16、追放 16、アイテム 40、オーラ 6、Ally 24
+ゾーンの上限: 手札 24、デッキ 80（CC のデッキ 60〜80 枚）、墓地 96、選択肢 192、ピッチ 16、追放 96（v2 で 16 から。Levia はデッキの大半を
+追放するので自分のデッキ全部＋装備＋余裕。位置ごとの印 `ban_tt`・`ban_int` は u128 の bitset なので 128 まで）、アイテム 40、オーラ 6、Ally 24
 （1 人の Ally のカードが 24 枚を超えるデッキ・シナリオは `Config` が拒否する。溢れは `Game::overflowed` に残る）。
 
 ## 既知情報（know.rs）と determinize
@@ -136,7 +138,26 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 「自分が知っている上と全員が知っている下」以外を混ぜる。保つもの: カードの総数、viewer の方策の観測（1 バイトも変わらない。tests/obs.rs・
 tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデッキから選んでいる途中の判断点で呼ぶと選択肢と食い違いうる（相手の判断点では呼ばない想定）。
 
-## 観測の版（obs.rs、OBS_VERSION = 3）
+## v2（Levia）の土台（cards/levia.rs）
+
+- **武器**: キャラクターの配列は `[hero, 武器…, 装備…]`（runner.php:48 と同じ。`SideConfig.weapons`、デッキ・シナリオ JSON の `weapons`）。
+  武器の起動は `F_EQUIP` のプレイで、`levia::is_weapon` のカードは攻撃としてチェインに乗る（`is_attack_play`・`goes_on_chain`・能力の種類 AA）。
+  1 ターンに 1 回は Talishar の既定（EquipPayAdditionalCosts: 回数を 1 減らし 0 なら status 1）。デッキの規則は武器 1 つまで（`MAX_WEAPONS`、
+  プールの武器は 2H の Hexagore だけ）、カードのクラス・タレントがヒーローに合うこと（`gravy_adapter::class_allowed`）。
+- **追放**: `Game::banish_card(card, 持ち主, from, mode, banisher, pow)`（CardSetters.php BanishCard）。`BM_DOWN`（裏向き = FACE_DOWN ビット）・
+  `BM_TT`（このターンにプレイしてよい = `ban_tt`）・`BM_INT`（威圧 = `ban_int`）。取り除くのは `banish_remove`（印も詰める）。
+  6 以上のパワーの追放は CS_Num6PowBan（banisher）・CS_Num6PowPutIntoBanish（持ち主）を数え、`levia::on_banish6` を呼ぶ。
+  Snapshot の banish は Talishar と同じく `:down`・`:int` つきの文字列。
+- **Blood Debt**: 終了フェイズの始まりに手番の追放領域の表向きの Blood Debt の枚数で誘発（層のカード 0・`ability` = `TRIG_BLOOD_DEBT`・
+  `idx` = 枚数。Snapshot は "BLOODDEBT"）。Levia は「このターンに 6 以上のパワーが自分の追放領域に置かれた」なら失わない。
+- **無作為**: `Game::discard_random`（DiscardRandom）・`random_grave_index`（RandomBanish3GY の 1 枚）・`roll_die`（RollDie）。
+  乱数は状態の中の `rng`。`Game.rig` に値があればそれを使う（replay が次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方。
+  使わなかった値は `step` の終わりに捨てる）。
+- **大きさ**: `Game` は 2696 → 2960 バイト（追放 16 → 96 枚、印の bitset 2 つ、class state 7 つ、`Rig`）。
+- **`Game.v2`**: 開始局面（Config）に v2 のカード（ID > `N_V11`）が 1 枚でもあれば真。v2 の誘発・判定はこれが真の局だけ呼ぶ
+  （ミラーの速さ。v2 のカードは局の途中で増えない）。
+
+## 観測の版（obs.rs、OBS_VERSION = 5）
 
 - 版 2: カードの種類の次元を表の枚数 `NC`（= 69）に、Ally・装備の one-hot を表の Ally（11 種）・ヒーローと装備（15 種）に。
   **相手のデッキリストは知らない前提**: 版 1 の `op.cards.unseen`（相手の手札＋デッキ＋裏向きアーセナルの合計の内訳）を外し、
@@ -146,6 +167,13 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
   Give No Quarter の残り回数（`eff.gnq_left`）を足した。Ally のスロットを 24 に、Ally の +1 力カウンター（`ally.power`）、攻撃対象の区間を
   ヒーロー＋24 スロットに、今ターンに引いた枚数（`drawn`）、OPT で自分が見ているカード（`me.opt_seen0/1`）。
   プール 59 枚で OBS_DIM 3611、COBS_DIM 657。表に入らないフェイズ・効果は `obs::uncovered` が見つける（selfplay の不変量）。
+- 版 4（v2: Levia）: カードの表が 107 種（`NC`）。末尾に v2 の区間（席ごとに追放の裏向き・TT の数、追放領域の Blood Debt の数、
+  6 以上のパワーの追放・捨てた数、Blood Debt を追放した数、ダイスの目、Levia のカードの効果 7 種。全体に Blood Debt の誘発の層）。
+  既存の区間の名前・並びは変えていない（カードの区間の長さだけ `NC` で伸びる）。武器は装備のスロット（`EQUIP_CARDS` に入る）。
+- 版 5（v2 の 47 枚の統合）: カードの表が 110 種（Hunger・Gate・Vigor のトークン）、Ally の one-hot に Blasmophet, the Insatiable Hunger
+  （14 = 13 種＋その他）。末尾に K1（`k1.{me,op}.`: Consuming Lash・Fallen Herald の効果と軽減の残り、6）、K2（`k2.`: Horror・Soul Harvest・
+  Gate・Hunger の効果、追放からプレイできる数、Gate の数、複数選択、追放からのプレイ・攻撃、20）、K3（`v2k3.`: Bellow・Exorcism・Flexors の
+  効果、Flexors の破壊予定、Base of the Mountain の追放の数、Vigor の数、Exorcism、13）の区間。OBS_DIM 5808、COBS_DIM 1218。
 - カードを表に足すと `NC` が増えて後ろの区間の位置がずれ、`OBS_DIM` が変わる（ID 順なので、新しいカードは各カードの区間の末尾に入る）。
   学習済みのネットを引き継ぐときは `obs_layout()` の区間の名前と ID 順で重みを写す。区間の種類・意味を変えたときは版を上げる。
 
@@ -162,6 +190,7 @@ DUMP_DIFF=1 ./target/release/replay ../traces/g1001.jsonl  # 食い違った時�
 CTX_DIAG=1 ./target/release/replay ../traces/*.jsonl       # $EffectContext の最初の食い違いを出す（診断用、照合には入れない）
 ./target/release/selfplay 1000                             # 1000 局の不変量の確認
 ./target/release/bench 2000                                # 速さ（1 判断の ns）
+./target/release/bench 2000 ../data/decks/gravy_best_1207.json ../data/decks_levia/levia_all_a.json  # 席ごとのデッキ（Gravy 対 Levia）
 python3 tools/lockstep.py --games 5 --seed0 1              # Talishar と並べて自己照合（要 /tmp/Talishar と php）
 python3 tools/lockstep.py --games 12 --seed0 801 --mod defend               # 全部ブロック・Instant 優先（多数ブロックの筋）
 python3 tools/lockstep.py --games 12 --seed0 721 --policy aggro --mod many  # 多数の Ally の筋
@@ -177,12 +206,17 @@ python3 tools/lockstep.py --games 12 --seed0 721 --policy aggro --mod many  # �
    life・hand・deck・grave・banish・pitch・arsenal・auras・items・allies・resources・ally_state・char。プロンプトのときは options。
 2. 合法手の集合（正規化入力）。
    デッキ順は、記録の前の行に `shuffled` があるプレイヤーだけ記録の並びで上書きする（それ以外で並びが違えば不一致）。
+   v2: 無作為の結果（捨てるカード・墓地から追放するカード・ダイスの目）は毎手、次の行の state（墓地・追放の増減）とこの行のログ
+   （「🎲N was rolled.」）から読んで `Game.rig` に入れる（replay.rs `rig_from`）。カードは、その手のログにそのカードを捨てた・追放した行
+   （「X was discarded」「X was banished.」「…were banished.」「banishes a card face down」）があるときだけ入れる（無作為でない手に
+   記録の結果を押し付けない）。読んだ値が使えなければエンジンの乱数で選ぶので、違えば不一致になる。
 3. 厳しい照合（`state.x` と `Game::snapshot_x` / `snapshot::talishar_x`。`--loose` で外せる）:
 
 | 項目 | 比べ方 |
 |---|---|
 | 今ターンの効果 | `効果の名前/プレイヤー` の多重集合（並びは比べない） |
-| class state | NumGoldCreated・NumAllyPutInGraveyard・NumWateryGrave・NextNAACardGoAgain・NumActionsPlayed・NumCardsPlayed |
+| class state | NumGoldCreated・NumAllyPutInGraveyard・NumWateryGrave・NextNAACardGoAgain・NumActionsPlayed・NumCardsPlayed・NumCardsDrawn、v2: Num6PowBan・Num6PowPutIntoBanish・CardsBanished・Num6PowDisc・NumBloodDebtBanished・DieRoll・HighestRoll |
+| 追放の印（v2） | 各位置が "TT" か |
 | 墓地の裏向き | 各カードが "DOWN" か |
 | アーセナルの向き | UP/DOWN |
 | Ally | カード・status・life・tapped |

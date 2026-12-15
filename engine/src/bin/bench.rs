@@ -1,4 +1,6 @@
-//! 速さの計測（1 コア）。使い方: bench [局数=2000] [デッキ JSON=../data/decks/gravy_best_1207.json]
+//! 速さの計測（1 コア）。使い方: bench [局数=2000] [デッキ JSON=../data/decks/gravy_best_1207.json] [2 人目のデッキ JSON]
+//! 2 人目のデッキを渡すと席ごとに別のデッキ（p1 = 1 つ目、p2 = 2 つ目。例: Gravy 対 Levia
+//! `bench 2000 ../data/decks/gravy_best_1207.json ../data/decks_levia/levia_all_a.json`）。省くとミラー。
 //!
 //! 出すもの:
 //! - 1 手の時間（legal で合法手を列挙 + 無作為に 1 つ選んで step）
@@ -20,10 +22,15 @@ fn main() {
     let n: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2000);
     let path = args.get(2).cloned().unwrap_or_else(|| "../data/decks/gravy_best_1207.json".to_string());
     let deck = std::fs::read_to_string(&path).expect("deck json");
+    let deck2 = args.get(3).map(|p| std::fs::read_to_string(p).expect("deck json (2 人目)"));
     let mut l = ActionList::default();
 
     // 初期局面は計測の外で作る（デッキの読み込み・切り混ぜを含めない）
-    let starts: Vec<Game> = (0..n).map(|s| Game::new(&Config::from_deck_json(&deck, s + 1).unwrap(), s + 1)).collect();
+    let config = |s: u64| match &deck2 {
+        Some(d2) => Config::from_deck_jsons(&deck, d2, s).unwrap(),
+        None => Config::from_deck_json(&deck, s).unwrap(),
+    };
+    let starts: Vec<Game> = (0..n).map(|s| Game::new(&config(s + 1), s + 1)).collect();
 
     // 1) legal + step
     let mut steps = 0u64;

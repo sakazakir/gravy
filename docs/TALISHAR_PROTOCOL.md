@@ -302,7 +302,11 @@ test_record.py で確かめる。
 
 1 局 1 ファイル、1 行 1 JSON。
 
-- 1 行目: `{"v":1,"talishar_commit":"<sha>","seed":<int>,"scenario":{…runner.php に渡したもの…}}`
+- 1 行目: `{"v":2,"talishar_commit":"<sha>","seed":<int>,"scenario":{…runner.php に渡したもの…}}`
+  - 版 2（gravy v2、PR #22 レビュー 重大3・4）: 追放のカード（追放からのプレイ mode 14、MYBANISH・THEIRBANISH の選択肢）と今ターンの効果
+    （CURRENTTURNEFFECTS の選択肢）は、同じ名前でも状態（追放は mod の TT・INT・裏向き、Gate の許可、どの Horror の許可か。効果は残りの回数
+    NumUses）が違えば別の入力。同じ名前の中で最初に出た組は今までの形、2 組目以降は `"i"`（その組の最初の位置: 追放の位置、効果の添字）が付く
+    （legal.php `LegalSplitClasses`、エンジンの `A_ALT`）。版 1 の記録はこれらを名前で 1 つにまとめていたので、replay は名前で比べる。
   - v1.1: `record.py --decks`／`--swap` で作った局は `"decks":{"p1":{"base":元のリストのファイル,"k":入れ替えた枚数,"swaps":[[抜いた札,足した札],…],"trimmed":[60 枚にそろえるため抜いた札],"equip":[…]},"p2":…}` が付く（記録のためだけ。エンジンは `scenario` だけを読む）。
   - `scenario`: `p1`/`p2` の `hero`、`weapons`、`equip`、`deck`（上から順）、`hand`（開始時の手札。make_scenario.py: seed でデッキを切り、先頭 4 枚が手札）、
     `first`（先攻）、`format`（`cc`）、`turn`（0）、`talishar`（空）。runner.php はこの手札・デッキを開始時の引きの後で上書きする（「Rig the zones」）。

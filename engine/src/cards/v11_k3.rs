@@ -34,7 +34,7 @@ pub fn is_mine(c: u8) -> bool {
 /// IsPlayRestricted の同じ case（CardDictionary.php:3186-3197）、能力の種類 AA（SEAShared.php:24,26,27、AGBShared.php:8）。
 #[inline]
 pub fn attack_only(c: u8) -> bool {
-    matches!(c, OYSTEN_HEART_OF_GOLD_YELLOW | WAILER_HUMPERDINCK_YELLOW | SWABBIE_YELLOW | LIMPIT_HOP_A_LONG_YELLOW)
+    matches!(c, OYSTEN_HEART_OF_GOLD_YELLOW | WAILER_HUMPERDINCK_YELLOW | SWABBIE_YELLOW | LIMPIT_HOP_A_LONG_YELLOW) || super::levia_k2::ally_attack_only(c) // v2 K2: Blasmophet（トークン）
 }
 
 /// Instant と Attack を選ぶ Ally（Sawbones と同じ組。GetAbilityTypes "I,AA" CardDictionary.php:1259,1262、
@@ -147,6 +147,10 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
 pub fn order_key(l: &Layer) -> u8 {
     if l.ability == TRIG_WATERY_GRAVE {
         ORDER_KEY_WG
+    } else if l.ability == super::levia::TRIG_BLOOD_DEBT && l.card == 0 {
+        super::levia::ORDER_KEY_BD // v2: "BLOODDEBT"
+    } else if super::levia_k3::is_cardless_trigger(l) {
+        super::levia_k3::ORDER_KEY_INT // v2 K3: "INTIMIDATE"
     } else {
         l.card
     }
@@ -156,6 +160,10 @@ pub fn order_key(l: &Layer) -> u8 {
 pub fn order_key_name(k: u8) -> &'static str {
     if k == ORDER_KEY_WG {
         "WATERYGRAVE"
+    } else if k == super::levia::ORDER_KEY_BD {
+        "BLOODDEBT" // v2
+    } else if k == super::levia_k3::ORDER_KEY_INT {
+        "INTIMIDATE" // v2 K3
     } else {
         ci(k).id
     }
@@ -165,7 +173,7 @@ pub fn order_key_name(k: u8) -> &'static str {
 /// 同じカードの Ally が 2 体いても別の入力になる（Talishar の正規化入力は slot つき）。
 #[inline]
 pub fn is_ally_slot_prompt(g: &Game) -> bool {
-    g.phase == PH_CHOOSEMZ && g.n_dq > 0 && g.dq[0].op == OP_C_MORAY_SET
+    (g.phase == PH_CHOOSEMZ && g.n_dq > 0 && g.dq[0].op == OP_C_MORAY_SET) || super::levia_k2::is_unique_prompt(g) // v2 K2: Unique の規則
 }
 
 /// Moray の選択の合法手。
