@@ -31,6 +31,9 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "
         ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".ico": "image/x-icon",
         ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain", ".mp3": "audio/mpeg", ".wav": "audio/wav"}
 FE_URL = "/game/play/1?playerID=1&authKey=local"
+# Talishar の画面に足す CSS（FE のビルドは変えず、配る index.html に差し込む）。手札の札のラベル（「AI の手」の確率）は
+# 左右に 3dvh ずつ空けるので、スマホの幅では「100%」が「10…」に切れる。左右の余白を詰め、省略しない
+FE_STYLE = b"<style>[class*='_handCard_'] > [class^='_label_']{left:2px!important;right:2px!important;text-overflow:clip!important;padding:1px!important}</style>"
 
 
 class App:
@@ -317,7 +320,7 @@ def make_handler(app: App):
             gid, sc2 = self._gid()
             if u.path.startswith("/game/") and app.fe_dist:
                 with open(os.path.join(app.fe_dist, "index.html"), "rb") as f:
-                    return self._send(200, f.read(), "text/html; charset=utf-8", sc + sc2)
+                    return self._send(200, f.read().replace(b"</head>", FE_STYLE + b"</head>", 1), "text/html; charset=utf-8", sc + sc2)
             if u.path == "/tal/GetUpdateSSE.php":
                 return self._sse(gid)
             if u.path == "/tal/ProcessInput.php":
