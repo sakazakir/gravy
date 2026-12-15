@@ -6,6 +6,8 @@
 //!   シナリオ JSON そのもの（"p1" を持つ）
 //! 以後 1 行 1 コマンド（どれも 1 行の JSON を返す）:
 //!   {"a": Action::index}          1 手進める（Game::step。合法手が 1 つでも自動では進めない）
+//!     "rig": {"log": Talishar のこの手のログ, "next": この手の後の Talishar の state} を付けると、Talishar が無作為に選んだ結果
+//!     （ダイス・無作為に捨てる・追放する）をエンジンに合わせてから進める（replay と同じ rig::rig_from）
 //!   {"n": 正規化入力}              同じ正規化入力の合法手で 1 手進める（無ければ "error"）
 //!   {"deck": [席(1/2), [カード ID…]]}  デッキ順を上書き（Talishar のシャッフルに合わせる）
 //!   {"check": Talishar の state}  デッキ順の同期（同じ枚数・同じ中身で順だけ違うとき。replay と同じ）の後、
@@ -163,6 +165,10 @@ fn main() {
             g.legal(&mut l);
             let act = Action::from_index(a as usize);
             if l.as_slice().iter().any(|&b| b == act && b.index() == a as usize) {
+                // Talishar がこの手で無作為に選んだ結果（ダイス・無作為に捨てる・追放する）に合わせる（replay と同じ rig_from）
+                if let Some(r) = v.get("rig") {
+                    g.rig = gravy_engine::rig::rig_from(&g, &r["log"], &r["next"]);
+                }
                 g.step(act);
             } else {
                 extra.insert("error".into(), json!(format!("合法手にない行動 {a}")));
