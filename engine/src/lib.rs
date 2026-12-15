@@ -9,6 +9,7 @@ pub mod game;
 pub mod know;
 pub mod legal;
 pub mod obs;
+pub mod rig;
 pub mod snapshot;
 pub mod types;
 

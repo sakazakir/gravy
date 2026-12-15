@@ -18,7 +18,8 @@
   3. 合法手の集合（正規化入力）を比べる。違えば止める。
   4. 合法手が 1 つならそのまま（学習時の step_auto と同じ。方策は呼ばない）、2 つ以上なら方策で選ぶ
      （確率に従ってサンプル。--temp、--greedy、--epsilon の確率で一様に無作為）。
-  5. 同じ正規化入力を Talishar（Talishar.step_norm）とエンジン（{"a": 行動番号}）に送る。
+  5. 同じ正規化入力を Talishar（Talishar.step_norm）とエンジン（{"a": 行動番号}）に送る。エンジンには Talishar のその手のログと
+     次の状態も渡し、無作為の結果（ダイス・無作為に捨てる・追放する）を合わせる（replay と同じ rig）。
 
 ずれた局は、開始のシナリオとそこまでの入力列・両者の状態・差・Talishar の直近のログを mismatch_g<seed>.json に保存する（--replay で再現）。
 ずれた後は Talishar 側の状態で続けられないので、その局は止める（巻き戻して別の手で続けるのは未実装）。
@@ -95,8 +96,12 @@ class Policy:
         self.torch = torch
         ck = torch.load(path, map_location="cpu", weights_only=False)
         # 古い観測の版のチェックポイントは今のエンジンの形へ名前で写す（train/remap.py。PR #22 再レビュー R8）
-        from train.remap import needs_remap, remap_ckpt
-        if needs_remap(ck["net_config"]):
+        # 写すのは観測の版が違い、その版の並び（data/obs_layouts/v{版}.json）があるときだけ。並びの無い版は check_engine が
+        # はっきり止め、同じ版で行動数だけ少ないものは写さずに外の番号を一様に選ぶ（uniform_fallback。test_policy_fuzz）
+        from train.remap import LAYOUT_DIR, needs_remap, remap_ckpt
+        ov = ck["net_config"].get("obs_version")
+        if (ov is not None and os.path.exists(os.path.join(LAYOUT_DIR, f"v{int(ov)}.json"))
+                and needs_remap(ck["net_config"])):
             ck = remap_ckpt(ck)
         self.cfg = dict(ck["net_config"])
         self.net = net_from_config(ck["net_config"])
@@ -255,7 +260,8 @@ def play_game(seed, sc, chooser, tal_dir, engine, max_steps, verbose=False, rng=
             if "error" in r:
                 res["stop"] = {"kind": "talishar_error", "k": k, "error": r["error"], "n": n}
                 break
-            e2 = eng.send({"a": idx})
+            # Talishar が無作為に選んだ結果（ダイス・無作為に捨てる・追放する）をエンジンに合わせる（replay と同じ）
+            e2 = eng.send({"a": idx, "rig": {"log": r.get("log", []), "next": r.get("state", {})}})
             if "error" in e2:
                 res["stop"] = {"kind": "engine_error", "k": k, "error": e2["error"], "n": n}
                 break
@@ -352,7 +358,8 @@ def decks_for(cfg, seed):
     files = cfg.get("deck_files")
     if files:
         r = random.Random(seed * 1000003 + 17)
-        return r.choice(files), r.choice(files)
+        d1 = r.choice(files)
+        return d1, r.choice(cfg.get("deck_files2") or files)
     return cfg["deck"], cfg["deck2"] or cfg["deck"]
 
 
@@ -492,6 +499,8 @@ def main(argv=None):
     ap.add_argument("--decks", default=DEFAULT_DECK, help="デッキ JSON。2 つならカンマ区切りで p1,p2")
     ap.add_argument("--decks-dir", default=None,
                     help="デッキ JSON のフォルダ（例 data/decks/mirror_1207）。局ごとに seed で決まる 2 つのリストを p1・p2 に使う（--decks の代わり）")
+    ap.add_argument("--decks-dir2", default=None,
+                    help="p2 のリストのフォルダ（v2: 例 --decks-dir data/decks/gravy_vs_levia_1207 --decks-dir2 data/decks/levia_1207）")
     ap.add_argument("--games", type=int, default=96)
     ap.add_argument("--seed0", type=int, default=7000)
     ap.add_argument("--jobs", type=int, default=2)
@@ -534,6 +543,10 @@ def main(argv=None):
         cfg["deck_files"] = sorted(glob.glob(os.path.join(a.decks_dir, "*.json")))
         if not cfg["deck_files"]:
             raise SystemExit(f"{a.decks_dir} にデッキ JSON が無い")
+        if a.decks_dir2:
+            cfg["deck_files2"] = sorted(glob.glob(os.path.join(a.decks_dir2, "*.json")))
+            if not cfg["deck_files2"]:
+                raise SystemExit(f"{a.decks_dir2} にデッキ JSON が無い")
         cfg["deck"], cfg["deck2"] = decks_for(cfg, a.seed0)
     # 先に版を確かめる（全局が同じ理由で落ちないように）
     pol = Policy(cfg["ckpt"], a.temp, a.greedy, a.epsilon, threads=a.threads)
