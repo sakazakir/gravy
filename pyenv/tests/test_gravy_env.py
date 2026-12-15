@@ -46,6 +46,9 @@ def test_dims_and_layout():
         if (rows[:, 2] >= 0).any():
             if (rows[:, 1] >= 0).any():  # A_CHOOSE
                 assert len(rows) == 16 * mc and sorted(set(rows[:, 1])) == list(range(16))
+            elif names[np.flatnonzero(t[:, 0] == k)[0]] == "alt":  # v2: A_ALT（組の番号 1..3 × カード）
+                assert len(rows) == 3 * mc and list(rows[:, 2]) == list(range(mc)) * 3
+                assert list(rows[:, 3]) == [1] * mc + [2] * mc + [3] * mc
             else:
                 assert len(rows) == mc and list(rows[:, 2]) == list(range(mc))
     assert names[0] == "pass" and "choose" in names
