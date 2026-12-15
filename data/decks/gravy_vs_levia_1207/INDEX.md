@@ -6,8 +6,8 @@
 ## 集計
 
 - Gravy 対 levia_shadowborn_abomination（2026-12-07〜2026-12-13）: 113 局、Gravy 56 勝（49.6%）、先攻の勝ち 58
-- levia_shadowborn_abomination: リストの分かる登場 106（リスト無し 7）、エンジンで使える 68 登場・60 リスト、使えない 38 登場。使えない理由のカード上位: consuming_strength_yellow×15, consuming_appetite_yellow×8, headstrong_stampede_red×8, shaden_death_hydra_yellow×7, agile_windup_yellow×7, beckoning_hunger_yellow×6, devouring_doomwake_red×6, ingest_the_unknown_yellow×6, gamblers_gloves×6, runner_runner_red×5, cast_bones_red×5, wild_ride_red×4
-- gravy_bones_shipwrecked_looter: リストの分かる登場 100（リスト無し 13）、エンジンで使える 92 登場・74 リスト、使えない 8 登場。使えない理由のカード上位: fate_foreseen_red×3, cutting_retort_red×2, command_and_conquer_red×1, pummel_red×1, flying_high_blue×1, barnacle_yellow×1, scrub_the_deck_blue×1
+- levia_shadowborn_abomination: リストの分かる登場 106（リスト無し 7）、エンジンで使える 68 登場・60 リスト、使えない 38 登場。使えない理由のカード上位: consuming_strength_yellow×15, consuming_appetite_yellow×8, headstrong_stampede_red×8, agile_windup_yellow×7, shaden_death_hydra_yellow×7, beckoning_hunger_yellow×6, devouring_doomwake_red×6, gamblers_gloves×6, ingest_the_unknown_yellow×6, cast_bones_red×5, runner_runner_red×5, corrupt_and_conquer_red×4
+- gravy_bones_shipwrecked_looter: リストの分かる登場 100（リスト無し 13）、エンジンで使える 92 登場・74 リスト、使えない 8 登場。使えない理由のカード上位: fate_foreseen_red×3, cutting_retort_red×2, barnacle_yellow×1, command_and_conquer_red×1, flying_high_blue×1, pummel_red×1, scrub_the_deck_blue×1
 
 | file | 用途 | 使用 | 勝-敗 | メイン | 武器 | 装備 |
 |---|---|---|---|---|---|---|
