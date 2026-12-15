@@ -244,7 +244,8 @@ impl Game {
 
     /// 優先権のある判断点（M/INSTANT/A/D/B/P）で、パス以外の手を out に足す。
     /// strict = true: 合法手（払えない手・解決ステップの近道を除く。TALISHAR_PROTOCOL.md §3.3・§5.2）。
-    /// strict = false: Talishar の HasPlayableCard（IsPlayable だけ。資源を見ない。墓地は見ない）。自動パスの判定用。
+    /// strict = false: Talishar の HasPlayableCard（IsPlayable だけ。資源を見ない。墓地は見ない）。自動パスの判定用で、
+    /// 空かどうかだけが意味を持つ（1 つ見つかった後は途中で戻ることがある）。
     pub fn gen_moves(&self, p: u8, phase: u8, out: &mut ActionList, strict: bool) {
         let pl = p as usize;
         let me = &self.p[pl];
@@ -252,7 +253,7 @@ impl Game {
             PH_P => {
                 // v2: 追加コストで手札を 1 枚捨てるカードの支払い中は、払い終えた後に手札が 1 枚残るピッチだけ
                 // （残らない筋は Talishar が巻き戻す = 行き止まり。tools/talishar/legal.php LegalStateAlive）
-                let keep = (strict && self.pend_from != F_EQUIP && self.pend_from != F_PLAY && cards::levia::requires_discard(self.pend_card)) as usize;
+                let keep = (strict && self.v2 && self.pend_from != F_EQUIP && self.pend_from != F_PLAY && cards::levia::requires_discard(self.pend_card)) as usize;
                 for &c in me.hand.as_slice() {
                     let pv = ci(c).pitch;
                     if pv > 0 {
@@ -298,7 +299,13 @@ impl Game {
                 if me.arsenal != 0 && cards::hand_playable(self, p, me.arsenal, phase, main_ok, F_ARS, strict) && !(shortcut && cards::is_shortcut_action(me.arsenal, F_ARS)) {
                     out.push(Action::new(A_ARS_PLAY, 0));
                 }
-                cards::levia_k2::banish_moves(self, p, phase, main_ok, strict, shortcut, out); // v2 K2: 追放領域
+                // strict = false（has_playable）は空かどうかだけを見るので、1 つ見つかれば残りを数えない
+                if !strict && !out.is_empty() {
+                    return;
+                }
+                if self.v2 {
+                    cards::levia_k2::banish_moves(self, p, phase, main_ok, strict, shortcut, out); // v2 K2: 追放領域
+                }
                 // 墓地（watery grave）
                 if strict && self.has_effect(E_GRAVY, p) && me.chr[0].status != 0 {
                     for (gi, &g) in me.grave.as_slice().iter().enumerate() {
@@ -329,7 +336,9 @@ impl Game {
                             out.push(Action::new(A_ITEM, c));
                         }
                     }
-                    cards::levia_k2::aura_moves(self, p, phase, strict, out); // v2 K2: オーラの起動（Gate to i'Arathael）
+                    if self.v2 {
+                        cards::levia_k2::aura_moves(self, p, phase, strict, out); // v2 K2: オーラの起動（Gate to i'Arathael）
+                    }
                     // Ally
                     for i in 0..me.n_allies as usize {
                         if cards::ally_playable(self, p, i, phase, main_ok, strict) {

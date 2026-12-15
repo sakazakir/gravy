@@ -154,6 +154,8 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
   乱数は状態の中の `rng`。`Game.rig` に値があればそれを使う（replay が次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方。
   使わなかった値は `step` の終わりに捨てる）。
 - **大きさ**: `Game` は 2696 → 2960 バイト（追放 16 → 96 枚、印の bitset 2 つ、class state 7 つ、`Rig`）。
+- **`Game.v2`**: 開始局面（Config）に v2 のカード（ID > `N_V11`）が 1 枚でもあれば真。v2 の誘発・判定はこれが真の局だけ呼ぶ
+  （ミラーの速さ。v2 のカードは局の途中で増えない）。
 
 ## 観測の版（obs.rs、OBS_VERSION = 5）
 
@@ -188,6 +190,7 @@ DUMP_DIFF=1 ./target/release/replay ../traces/g1001.jsonl  # 食い違った時�
 CTX_DIAG=1 ./target/release/replay ../traces/*.jsonl       # $EffectContext の最初の食い違いを出す（診断用、照合には入れない）
 ./target/release/selfplay 1000                             # 1000 局の不変量の確認
 ./target/release/bench 2000                                # 速さ（1 判断の ns）
+./target/release/bench 2000 ../data/decks/gravy_best_1207.json ../data/decks_levia/levia_all_a.json  # 席ごとのデッキ（Gravy 対 Levia）
 python3 tools/lockstep.py --games 5 --seed0 1              # Talishar と並べて自己照合（要 /tmp/Talishar と php）
 python3 tools/lockstep.py --games 12 --seed0 801 --mod defend               # 全部ブロック・Instant 優先（多数ブロックの筋）
 python3 tools/lockstep.py --games 12 --seed0 721 --policy aggro --mod many  # 多数の Ally の筋

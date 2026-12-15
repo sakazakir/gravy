@@ -303,8 +303,9 @@ fn window(uid: u16) -> (usize, usize) {
     ((uid & 0xff) as usize, (uid >> 8) as usize)
 }
 
-/// 追放領域からカードが取り除かれたとき（game.rs banish_remove から）。
-#[inline]
+/// 追放領域からカードが取り除かれたとき（game.rs banish_remove から）。層を全部なめるので、呼ぶ側（continue_dq など）に
+/// 展開されると前置きが重くなる。展開しない。
+#[inline(never)]
 pub fn on_banish_remove(g: &mut Game, player: u8, i: usize) {
     // 層にある Gate to i'Arathael の対象（追放の位置 + 1）も詰める（PR #22 レビュー 軽微7）。Talishar は対象を固有 ID で持つ
     // （IARCards.php:922-930 の PlayAbility は target の uid で効果を足す）ので、位置がずれても同じカードを指す。対象のカード自身が

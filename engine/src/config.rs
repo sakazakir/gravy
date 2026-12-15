@@ -26,6 +26,16 @@ pub struct SideConfig {
     pub banish: Vec<(u8, bool)>,
 }
 
+impl SideConfig {
+    /// v2（Levia）のカード（ID > N_V11）を 1 枚でも持つか（Game.v2）。
+    pub fn has_v2(&self) -> bool {
+        let v2 = |c: u8| c as usize > crate::cards_gen::N_V11;
+        v2(self.hero)
+            || [&self.weapons, &self.equip, &self.deck, &self.hand, &self.grave, &self.arsenal, &self.allies].iter().any(|z| z.iter().any(|&c| v2(c)))
+            || self.banish.iter().any(|&(c, _)| v2(c))
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Config {
     pub p: [SideConfig; 2],
@@ -233,6 +243,7 @@ impl Game {
             rng: Rng::new(seed),
             rig: Rig::default(),
             steps: 0,
+            v2: c.p.iter().any(|s| s.has_v2()),
         };
         for k in 0..2 {
             let s = &c.p[k];

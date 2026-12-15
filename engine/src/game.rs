@@ -346,6 +346,9 @@ pub struct Game {
     /// v2: 無作為の結果の上書き（再生で Talishar の結果に合わせる入口。`Rig`）。空なら状態の中の rng で選ぶ
     pub rig: Rig,
     pub steps: u32,
+    /// v2: この局に v2（Levia）のカード（ID > N_V11: Levia の札・武器・装備、Gravy 側の対 Levia の札・装備）があるか。無い局（ミラー）は
+    /// v2 の判定・処理を飛ばす（PR #22 レビュー 重大5: 速さ）。トークン（Gate・Hunger など）は v2 のカードからしか出ないので含めて考えなくてよい
+    pub v2: bool,
 }
 
 /// 無作為の処理の結果を外から決める入口（replay.rs が記録の次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方）。
@@ -531,12 +534,14 @@ impl Game {
             self.p[pl].allies_to_grave += 1;
         }
         // v2: 墓地に置かれる代わりに追放（Engulfing Shadows。AddGraveyardEffect、CardSetters.php:832-835）
-        if crate::cards::levia::grave_replaced(self, card, player, from) {
+        if self.v2 && crate::cards::levia::grave_replaced(self, card, player, from) {
             return;
         }
         // v1.1 K2: 「墓地に置かれたとき」の誘発（Fiddler's Green・Sea Legs。CardSetters.php:851-859）
         crate::cards::v11_k2::grave_trigger(self, card, player, from);
-        crate::cards::levia_k2::grave_trigger(self, card, player, from, from_deck_by_effect); // v2 K2: Beast Within
+        if self.v2 {
+            crate::cards::levia_k2::grave_trigger(self, card, player, from, from_deck_by_effect); // v2 K2: Beast Within
+        }
         self.p[pl].grave.push(card);
     }
 
@@ -583,7 +588,9 @@ impl Game {
 
     /// 追放領域の添字 i のカードを取り除く（印の bitset も詰める）。戻り値は FACE_DOWN を落としたカード。
     pub fn banish_remove(&mut self, player: u8, i: usize) -> u8 {
-        crate::cards::levia_k2::on_banish_remove(self, player, i); // v2 K2: 追放からプレイする許可の位置を直す
+        if self.v2 {
+            crate::cards::levia_k2::on_banish_remove(self, player, i); // v2 K2: 追放からプレイする許可の位置を直す
+        }
         let p = &mut self.p[player as usize];
         let c = p.banish.remove(i);
         p.ban_tt = bits_remove(p.ban_tt, i);
@@ -624,7 +631,7 @@ impl Game {
         }
         let c = self.p[pl].hand.remove(idx);
         self.kn_hand_public(player, c);
-        crate::cards::levia::card_discarded(self, player, c);
+        crate::cards::levia::card_discarded(self, player, c); // 捨てた数（CS_Num6PowDisc）はどの局でも数える
         self.add_graveyard_from(c, player, F_HAND, false);
         c
     }

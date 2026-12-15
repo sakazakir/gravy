@@ -94,9 +94,23 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
     の組み合わせは記録に無い（GetBanishPlayModes の並びはコードの読み: NetworkingLibraries.php:2615-2636）。
   - replay の捨てるカードの推定（rig_from）は「次の行で手札の枚数が減ったカード」に絞り、候補が残らなければ絞らない。捨てた後に同名の
     カードを引き、別の同名のカードが同じ手でプレイ中に墓地へ行く筋が重なると見分けられない（記録ではまだ出ていない）。
-  - 速さ（bench、1d1eb9c と交互に 4 回ずつ、同じ 2000 局・2021424 手）: legal+step 445〜464 → 409〜507 ns/手（中央値 455 → 483、約 +6%）、
-    step_auto 653〜691 → 695〜759 ns/判断（中央値 657 → 714、約 +8%）。Game は 2960 バイトのまま。ばらつきが大きいが、遅くなった側に
-    寄っている。原因は切り分けていない（推測: K1・K2・K3 の判定の呼び出しが合法手と自動パスの判定に足されたこと）。
+  - 速さ（PR #22 レビュー 重大5）: 統合した版はミラーで main（b98fc6f、v2 なし）より legal+step 約 +8%、step_auto 約 +6% 遅かった。
+    直したこと: (1) `Game.v2`（Config に v2 のカード = ID > N_V11 が 1 枚でもあれば真）を足し、v2 の誘発・判定の呼び出しを
+    `if g.v2` の中に入れた（手札を捨てた数 Num6PowDisc を数える `levia::card_discarded` だけは class state なので常に呼ぶ）。
+    (2) continue_dq に展開されていた層・効果の列をなめるループ（支払い中の層への対象の書き込み、OP_DMGPREV_*、OP_ORDER_PLAYER、
+    GetTargetOfAttack、ApplyTriggerOrder など）を `#[inline(never)]` の関数に分けた（展開すると、ループの番地の前計算が
+    continue_dq の毎回の前置きに乗っていた。callgrind で約 3%）。(3) hand_playable・equip_playable の v2 の分を展開しない関数に分け、
+    ミラーの道に v2 の分を含めない。(4) has_playable（strict = false）は 1 つ見つかれば残りを数えない。
+    callgrind（200 局）の命令数は 2,040M → 1,904M（main 1,784M。差のうち 48M は clone の計測の memcpy で、Game が 2696 → 2960 バイトに
+    なった分。1 手の計測には入らない）。
+  - 速さ（bench 2000 局・2021424 手、main と交互に 4 回ずつ、taskset で 1 コア）: legal+step 中央値 561 → 577 ns/手（約 +2.9%）、
+    step_auto 837 → 884 ns/判断（約 +5.6%）。同じ機械で 1 回ずつ交互に 8〜12 組回した比の中央値は legal+step 1.017〜1.031、
+    step_auto 1.027〜1.044。ばらつき（同じバイナリで ±8%）が差より大きく、step_auto は +3% に収まったと言い切れない。
+    残りの差は合法手の列挙（gen_moves +22M、hand_playable +12M）と、関数が大きくなって展開されなくなった小さな関数の呼び出し
+    （play_card_paid・play_card_second・close_dq・is_modal など、合わせて約 +20M）に散っている（推測: v1.1・v2 の判定が足されて
+    レジスタの退避が増えた分）。
+  - Gravy 対 Levia（`bench 2000 ../data/decks/gravy_best_1207.json ../data/decks_levia/levia_all_a.json`、4 回の中央値）:
+    legal+step 748 ns/手（平均 184.9 手/局）、step_auto 1030 ns/判断。ミラーより 1 手あたり約 1.3 倍遅い（v2 の判定を通るため）。
 
 ## 推測（runner での確認が足りないもの）
 

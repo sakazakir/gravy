@@ -249,9 +249,26 @@ fn ally_ability_names(g: &Game, p: u8, c: u8, afford: bool) -> u16 {
 /// 手札・アーセナル・墓地のカードをプレイできるか。
 pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
     if let Some(r) = v11_k1::hand_playable(g, p, c, phase, main_ok, from, strict) { return r; } // v1.1 K1
+    // v2 の判定は v2 のカードのある局だけ（Game.v2）。ミラーの道は v2 の分を一切含まない形にする（合法手の列挙で最も
+    // 呼ばれる関数なので、v2 の分が混ざるとレジスタの退避が増える。PR #22 レビュー 重大5）
+    if g.v2 {
+        return hand_playable_v2(g, p, c, phase, main_ok, from, strict);
+    }
+    hand_playable_base::<false>(g, p, c, phase, main_ok, from, strict)
+}
+
+/// hand_playable の v2 の局の分（各担当の判定の後に共通の判定）。
+#[inline(never)]
+fn hand_playable_v2(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
     if let Some(r) = levia_k2::hand_playable(g, p, c, phase, main_ok, from, strict) { return r; } // v2 K2
     if let Some(r) = levia::hand_playable(g, p, c, phase, main_ok, from, strict) { return r; } // v2
     if let Some(r) = levia_k1::hand_playable(g, p, c, phase, main_ok, from, strict) { return r; } // v2 K1: 能力か攻撃かを選ぶカード
+    hand_playable_base::<true>(g, p, c, phase, main_ok, from, strict)
+}
+
+/// hand_playable の共通の判定。V2 = true なら攻撃のコストの v2 の減額（levia::cost_reduction）も見る。
+#[inline(always)]
+fn hand_playable_base<const V2: bool>(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
     let info = ci(c);
     let excl = if from == F_HAND { c } else { 0 };
     let affordable = |g: &Game, p: u8, cost: i8, e: u8| !strict || affordable(g, p, cost, e);
@@ -261,7 +278,7 @@ pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8,
             if c == FEARLESS_CONFRONTATION_BLUE && from == F_HAND && instant_phase(phase) && fearless_ability_ok(g) {
                 return true;
             }
-            main_ok && affordable(g, p, info.cost - levia::cost_reduction(g, p, c, from), excl)
+            main_ok && affordable(g, p, info.cost - if V2 { levia::cost_reduction(g, p, c, from) } else { 0 }, excl)
         }
         // 防御リアクション: D ステップ、または反応フェイズ中の INSTANT（CanPlayAsInstant の DR 分岐、CoreLogic.php:2149）
         TY_DR => p == g.def() && g.is_hero_attack_target() && dr_window(g, phase) && affordable(g, p, info.cost, excl),
@@ -285,6 +302,15 @@ pub fn equip_playable(g: &Game, p: u8, i: usize, phase: u8, main_ok: bool, stric
         MAGE_MASTER_BOOTS => main_ok && (g.is_resolution_step() || affordable(g, p, 1, 0)),
         CARRION_CROWN => main_ok && hand_has_ally(g, p),
         c if v11_k4::is_mine(c) => v11_k4::equip_playable(g, p, i, phase, main_ok, strict),
+        _ if g.v2 => equip_playable_v2(g, p, i, phase, main_ok, strict),
+        _ => false,
+    }
+}
+
+/// equip_playable の v2 の分（展開すると合法手の列挙の装備のループが重くなるので分ける。PR #22 レビュー 重大5）。
+#[inline(never)]
+fn equip_playable_v2(g: &Game, p: u8, i: usize, phase: u8, main_ok: bool, strict: bool) -> bool {
+    match g.p[p as usize].chr[i].card {
         c if levia::is_mine(c) => levia::equip_playable(g, p, i, phase, main_ok, strict), // v2
         c if levia_k3::is_mine(c) => levia_k3::equip_playable(g, p, i, phase, main_ok, strict), // v2 K3
         _ => false,
@@ -350,7 +376,7 @@ pub fn ally_playable(g: &Game, p: u8, i: usize, phase: u8, _main_ok: bool, stric
 /// BUTTONINPUT の Attack を選んだ後に払えるか（払えない Attack は行き止まりなので合法手から外す。§5.2）。
 pub fn button_attack_affordable(g: &Game) -> bool {
     let p = g.current;
-    let cost = if g.pend_from == F_PLAY { ally_attack_cost(g.pend_card) } else { ci(g.pend_card).cost - levia::cost_reduction(g, p, g.pend_card, g.pend_from) };
+    let cost = if g.pend_from == F_PLAY { ally_attack_cost(g.pend_card) } else { ci(g.pend_card).cost - if g.v2 { levia::cost_reduction(g, p, g.pend_card, g.pend_from) } else { 0 } };
     affordable(g, p, cost, 0)
 }
 
@@ -521,7 +547,9 @@ pub fn play_cost(_g: &Game, card: u8, from: u8, ability: u8) -> i8 {
 /// AddPrePitchDecisionQueue: 能力の選択（BUTTONINPUT）。
 pub fn add_prepitch_dq(g: &mut Game, card: u8, from: u8, _idx: u8) {
     let p = g.current;
-    levia_k2::add_prepitch_dq(g, from, _idx); // v2 K2: 追放からプレイする許可
+    if g.v2 {
+        levia_k2::add_prepitch_dq(g, from, _idx); // v2 K2: 追放からプレイする許可
+    }
     match from {
         F_PLAY if matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW) || v11_k3::modal(card) => {
             let names = ally_ability_names(g, p, card, false);
@@ -622,8 +650,10 @@ pub fn pay_ability_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
 
 pub fn pay_additional_costs(_g: &mut Game, _card: u8, _from: u8, _idx: u8) {
     v11_k1::pay_additional_costs(_g, _card); // v1.1 K1
-    levia::pay_additional_costs(_g, _card, _from); // v2: 無作為に捨てる・墓地から 3 枚追放
-    levia_k2::pay_additional_costs(_g, _card, _from, _idx); // v2 K2
+    if _g.v2 {
+        levia::pay_additional_costs(_g, _card, _from); // v2: 無作為に捨てる・墓地から 3 枚追放
+        levia_k2::pay_additional_costs(_g, _card, _from, _idx); // v2 K2
+    }
 }
 
 pub fn card_play_triggers(_g: &mut Game, _card: u8, _from: u8) {}
@@ -688,10 +718,12 @@ pub fn on_attack(g: &mut Game, card: u8, from: u8, _idx: u8) {
         }
     }
     v11_k1::on_attack(g, card, from); // v1.1 K1
-    levia::on_attack(g, card, from); // v2
-    levia_k1::on_attack(g); // v2 K1: Consuming Lash
-    levia_k2::on_attack(g); // v2 K2
-    levia_k3::on_attack(g, card, from); // v2 K3
+    if g.v2 {
+        levia::on_attack(g, card, from); // v2
+        levia_k1::on_attack(g); // v2 K1: Consuming Lash
+        levia_k2::on_attack(g); // v2 K2
+        levia_k3::on_attack(g, card, from); // v2 K3
+    }
 }
 
 pub fn on_defense_reaction_resolve(_g: &mut Game, _card: u8, _player: u8) {}
@@ -908,7 +940,7 @@ pub fn resolve_go_again(g: &mut Game, l: Layer) {
         if at == AT_A {
             ga = matches!(l.card, GOLD | GOLD_BAITED_HOOK | MAGE_MASTER_BOOTS | CARRION_CROWN) || (l.from == F_EQUIP && levia::equip_go_again(l.card));
             ga = take_goldkiss(g, p) || ga;
-            ga = levia::take_naa_go_again(g, p) || ga; // v2: Bloodrush Bellow の -GOAGAIN
+            ga = (g.v2 && levia::take_naa_go_again(g, p)) || ga; // v2: Bloodrush Bellow の -GOAGAIN
         }
     } else {
         let info = ci(l.card);
@@ -926,7 +958,7 @@ pub fn resolve_go_again(g: &mut Game, l: Layer) {
             }
             if info.ty == TY_ACTION {
                 ga = take_goldkiss(g, p) || ga;
-                ga = levia::take_naa_go_again(g, p) || ga; // v2
+                ga = (g.v2 && levia::take_naa_go_again(g, p)) || ga; // v2
             }
         }
     }
@@ -979,7 +1011,9 @@ pub fn on_block_resolve(g: &mut Game, card: u8, player: u8, _i: usize) {
         g.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
     }
     v11_k4::on_block_resolve(g, card, player, _i);
-    levia_k3::on_block_resolve(g, card, player, _i); // v2 K3
+    if g.v2 {
+        levia_k3::on_block_resolve(g, card, player, _i); // v2 K3
+    }
 }
 
 // ======================= コンバットの値 =======================
@@ -992,17 +1026,20 @@ pub fn attack_power(g: &Game) -> i16 {
         return 0;
     }
     let a = g.chain[0];
-    let mut pow = levia::chain_base_power(g, a) + a.pow_mod as i16 + g.cc_pow as i16 + g.cc_leyline as i16 - g.cc_fearless as i16;
+    let base = if g.v2 { levia::chain_base_power(g, a) } else { ci(a.card).power as i16 };
+    let mut pow = base + a.pow_mod as i16 + g.cc_pow as i16 + g.cc_leyline as i16 - g.cc_fearless as i16;
     if a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED && high_tide(g, a.player) {
         pow += 1;
     }
     pow += v11_k3::attack_power_mod(g); // v1.1 K3: Ally の +1 力カウンター
-    pow += levia_k1::attack_power_mod(g); // v2 K1: Feasting Shadowbeast
+    if g.v2 {
+        pow += levia_k1::attack_power_mod(g); // v2 K1: Feasting Shadowbeast
+    }
     pow
 }
 
 pub fn block_value(g: &Game, c: ChainCard) -> i16 {
-    let base = levia_k3::base_block(g, c).unwrap_or_else(|| levia::base_block(g, c)) + c.def_mod as i16; // v2: Diabolic Offering の * は levia.rs。K3: Base of the Mountain・Flexors
+    let base = if g.v2 { levia_k3::base_block(g, c).unwrap_or_else(|| levia::base_block(g, c)) } else { ci(c.card).block.max(0) as i16 } + c.def_mod as i16; // v2: Diabolic Offering の * は levia.rs。K3: Base of the Mountain・Flexors
     let v = if c.from == F_EQUIP {
         base + g.p[c.player as usize].chr_slot(c.card).map_or(0, |k| g.p[c.player as usize].chr[k].def_counters as i16)
     } else {
@@ -1128,7 +1165,7 @@ pub fn attack_has_go_again(g: &Game) -> bool {
         return true;
     }
     if v11_k1::attack_go_again(g, a) { return true; } // v1.1 K1
-    if levia_k1::attack_go_again(g, a) { return true; } // v2 K1: Feeding Frenzy
+    if g.v2 && levia_k1::attack_go_again(g, a) { return true; } // v2 K1: Feeding Frenzy
     if v11_k3::attack_go_again(a) {
         return true;
     }
@@ -1137,7 +1174,9 @@ pub fn attack_has_go_again(g: &Game) -> bool {
 
 /// ヒット時の誘発（hero = ヒーローに当たった）。
 pub fn hit_effects(g: &mut Game, hero: bool) {
-    levia_k1::hit_effects(g); // v2 K1: ヒーローでも Ally でも誘発する（AnyHitTrigger）
+    if g.v2 {
+        levia_k1::hit_effects(g); // v2 K1: ヒーローでも Ally でも誘発する（AnyHitTrigger）
+    }
     if !hero || g.n_chain == 0 {
         return;
     }
@@ -1148,10 +1187,16 @@ pub fn hit_effects(g: &mut Game, hero: bool) {
     }
     // 攻撃に付いた効果のヒット時の誘発は、今ターンの効果を後ろから見て積む（NetworkingLibraries.php:2044-2050）
     // v1.1 K1: Loot the Hold / Arsenal と並びを混ぜるため、cc_hit_seq ではなく今ターンの効果（active）を後ろから見る
-    levia_k2::hit_effects(g, a); // v2 K2: Soul Harvest
-    levia_k3::attack_hit_triggers(g, hero); // v2 K3: 攻撃のカード自身の命中時（Violent Gusto）
+    if g.v2 {
+        levia_k2::hit_effects(g, a); // v2 K2: Soul Harvest
+    }
+    if g.v2 {
+        levia_k3::attack_hit_triggers(g, hero); // v2 K3: 攻撃のカード自身の命中時（Violent Gusto）
+    }
     v11_k1::effect_hit_triggers(g, m);
-    levia_k3::buff_hit_triggers(g, hero); // v2 K3: 攻撃のバフ（Exorcism）の命中時
+    if g.v2 {
+        levia_k3::buff_hit_triggers(g, hero); // v2 K3: 攻撃のバフ（Exorcism）の命中時
+    }
 }
 
 pub fn resolution_step_triggers(_g: &mut Game) {}
@@ -1159,7 +1204,7 @@ pub fn chain_link_resolved(_g: &mut Game) {}
 
 /// チェインが閉じて装備がチェインから離れるとき: Blade Break は破壊、Battleworn は -1 カウンター。
 pub fn equip_leaves_chain(g: &mut Game, c: ChainCard) {
-    if v11_k4::equip_leaves_chain(g, c) || levia::equip_leaves_chain(g, c) {
+    if v11_k4::equip_leaves_chain(g, c) || (g.v2 && levia::equip_leaves_chain(g, c)) {
         return;
     }
     let info = ci(c.card);
@@ -1178,7 +1223,9 @@ pub fn equip_leaves_chain(g: &mut Game, c: ChainCard) {
 }
 
 pub fn combat_chain_closed(g: &mut Game) {
-    levia_k3::combat_chain_closed(g); // v2 K3: チェインが閉じると消える効果（Flexors）
+    if g.v2 {
+        levia_k3::combat_chain_closed(g); // v2 K3: チェインが閉じると消える効果（Flexors）
+    }
 }
 
 /// 終了フェイズの始まりの誘発（AuraAbilities.php:1052 Loan Shark）。
@@ -1191,14 +1238,22 @@ pub fn begin_end_phase_triggers(g: &mut Game) {
             g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: LOAN_SHARK_YELLOW, ..Default::default() });
         }
     }
-    levia_k2::end_step(g); // v2 K2: Hunger の終了フェイズ（AllyBeginEndPhaseTriggers。決定キューに積む）
-    levia::begin_end_phase_triggers(g); // v2: Blood Debt（BeginEndPhaseEffectTriggers の末尾）
-    levia_k3::begin_end_phase_triggers(g); // v2 K3: UndoIntimidate（EndStep でその後）
+    if g.v2 {
+        levia_k2::end_step(g); // v2 K2: Hunger の終了フェイズ（AllyBeginEndPhaseTriggers。決定キューに積む）
+    }
+    if g.v2 {
+        levia::begin_end_phase_triggers(g); // v2: Blood Debt（BeginEndPhaseEffectTriggers の末尾）
+    }
+    if g.v2 {
+        levia_k3::begin_end_phase_triggers(g); // v2 K3: UndoIntimidate（EndStep でその後）
+    }
 }
 
 pub fn begin_end_phase_abilities(_g: &mut Game) {}
 pub fn end_turn_abilities(g: &mut Game) {
-    levia_k3::end_turn(g); // v2 K3: 破壊予定の装備（Flexors）
+    if g.v2 {
+        levia_k3::end_turn(g); // v2 K3: 破壊予定の装備（Flexors）
+    }
 }
 
 // ======================= 誘発の解決 =======================
@@ -1354,7 +1409,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             Lr::Mz(Z_MYHAND, i) => {
                 let c = discard_from_hand(g, p, i as usize);
                 if f.op != OP_C_LOAN_DISCARD {
-                    levia::card_discarded(g, p, c); // v2: DISCARDCARD の CardDiscarded（Loan Shark は ADDDISCARD なので数えない）
+                    levia::card_discarded(g, p, c); // v2（どの局でも数える）: DISCARDCARD の CardDiscarded（Loan Shark は ADDDISCARD なので数えない）
                 }
                 Ret::Static(Lr::Card(c))
             }
