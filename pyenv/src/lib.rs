@@ -435,6 +435,8 @@ mod py {
             // 裏向きで出る「デッキの上を破壊」（カードによらない番号。legal.rs opt_action_card）
             A_CHOOSE if a.zone() == Z_MYDECK && a.card() == 0 => format!("{kind}:mydeck:(top)"),
             A_CHOOSE => format!("{kind}:{}:{}", zone_name(a.zone()), card_name(a.card())),
+            // v2: 状態の違う同名の 2 組目以降（組の番号 1..=MAX_ALT とカード）
+            A_ALT => format!("{kind}:{}:{}", a.alt_v(), card_name(a.card())),
             _ => format!("{kind}:{}", a.arg()),
         }
     }

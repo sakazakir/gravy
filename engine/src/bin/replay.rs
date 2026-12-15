@@ -259,6 +259,19 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
         Err(e) => return (0, format!("シナリオを読めない: {e}")),
     };
     let mut g = Game::new(&cfg, head["seed"].as_u64().unwrap_or(1));
+    // 記録の版 1（PR #22 レビュー 重大3・4 の前）の legal.php は、追放のカード・今ターンの効果の同じ名前の入力を状態によらず 1 つに
+    // まとめていた（"i" が無い）。その記録では、エンジンの状態の組（A_ALT の "i"）を名前に戻して比べる（前と同じ照合）。
+    // 記録の入力は Talishar の最初の添字（= エンジンの 1 組目）なので、手も 1 組目を選ぶ。版 2 以降は組ごとに比べる
+    let by_name = head["v"].as_u64().unwrap_or(1) < 2;
+    let norm = |g: &Game, a: Action| -> String {
+        let mut v = g.normalize(a);
+        if by_name {
+            if let Some(o) = v.as_object_mut() {
+                o.remove("i");
+            }
+        }
+        v.to_string()
+    };
     let mut l = ActionList::default();
     let mut matched = 0usize;
     let ctx_diag = std::env::var("CTX_DIAG").is_ok();
@@ -290,7 +303,7 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
                 // 診断用: 食い違った時点の engine の状態を出す
                 println!("  engine: {}", e);
                 g.legal(&mut l);
-                let ek: Vec<String> = l.as_slice().iter().map(|&a| g.normalize(a).to_string()).collect();
+                let ek: Vec<String> = l.as_slice().iter().map(|&a| norm(&g, a)).collect();
                 println!("  engine legal: {:?}", ek);
             }
             return (matched, format!("状態 #{}: {}", row["k"], d[..d.len().min(3)].join(" | ")));
@@ -334,7 +347,7 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
             continue;
         }
         g.legal(&mut l);
-        let ek: BTreeSet<String> = l.as_slice().iter().map(|&a| g.normalize(a).to_string()).collect();
+        let ek: BTreeSet<String> = l.as_slice().iter().map(|&a| norm(&g, a)).collect();
         let tk: BTreeSet<String> = row["legal"].as_array().map(|a| a.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
         if ek != tk {
             let eo: Vec<_> = ek.difference(&tk).cloned().collect();
@@ -342,7 +355,7 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
             return (matched, format!("合法手 #{} ({}): engine だけ {:?} / talishar だけ {:?}", row["k"], t["phase"], eo, to));
         }
         let want = row["input"].to_string();
-        let Some(&a) = l.as_slice().iter().find(|&&a| g.normalize(a).to_string() == want) else {
+        let Some(&a) = l.as_slice().iter().find(|&&a| norm(&g, a) == want) else {
             return (matched, format!("入力が見つからない #{}: {want}", row["k"]));
         };
         if verbose {

@@ -37,7 +37,7 @@ def test_game_finishes(game):
     assert st["errors"] == []
     assert st["winner"] in (1, 2)
     head, last = rows[0], rows[-1]
-    assert head["v"] == 1 and head["seed"] == 5 and head["scenario"]["format"] == "cc"
+    assert head["v"] == 2 and head["seed"] == 5 and head["scenario"]["format"] == "cc"
     assert last["input"] is None and last["legal"] == [] and last["state"]["winner"] == st["winner"]
     assert [r["k"] for r in rows[1:]] == list(range(len(rows) - 1))
 
@@ -260,3 +260,101 @@ def test_base_of_the_mountain_prompt():
         assert "error" not in res and "sea_legs_yellow" not in res["state"]["p2"]["hand"]
     finally:
         t.close()
+
+
+# ---- v2: 同じ名前で状態の違う追放のカード・今ターンの効果（PR #22 レビュー 重大3・4）----
+# 筋書きどおりに Talishar を進めて記録（版 2）を書き、エンジンの replay で全手を照合する。legal.php が 2 組目に "i" を付け、
+# エンジンが同じ組を A_ALT で出すことを、追放からのプレイ（Gate と Horror の許可）・Gate の対象・Circlet・Fallen Herald で確かめる。
+ROOT = os.path.dirname(os.path.dirname(HERE))
+REPLAY = os.path.join(ROOT, "engine/target/release/replay")
+LEVIA = os.path.join(ROOT, "data/decks_levia/levia_all_a.json")
+CIRCLET = os.path.join(ROOT, "data/decks_levia/gravy_k3_circlet.json")
+PITCH_PREF = ["diabolic_offering_blue", "saltwater_swell_blue", "murderous_rabble_blue"]
+
+
+def set_hand(side, hand, **zones):
+    full = side["hand"] + side["deck"]
+    for c in hand + zones.pop("take", []):
+        if c in full:
+            full.remove(c)
+    side["hand"], side["deck"] = hand, full
+    side.update(zones)
+
+
+def run_script(sc, script, path, tail=3):
+    """script の述語に合う入力が一覧にあれば順に選び、無ければ既定（支払いは PITCH_PREF の順、パスがあればパス）。
+    script を使い切ってから tail 手で打ち切る。戻り値: 選んだ script の入力。"""
+    t = record.Talishar(sc, TAL)
+    done, script = [], list(script)
+    try:
+        with open(path, "w") as f:
+            f.write(json.dumps({"v": 2, "seed": 0, "scenario": sc}) + "\n")
+            for k in range(300):
+                q = t.send({"legal": True})
+                st, legal = q["state"], q["legal"]
+                if st["winner"] != 0 or not legal or (not script and tail <= 0):
+                    f.write(json.dumps({"k": k, "state": st, "legal": [x["n"] for x in legal], "input": None, "stop": "script"}) + "\n")
+                    break
+                tail -= not script
+                i = next((j for j, x in enumerate(legal) if script and script[0](x["n"])), None)
+                if i is not None:
+                    done.append(legal[i]["n"])
+                    script.pop(0)
+                elif st["phase"] == "P":
+                    i = min(range(len(legal)), key=lambda j: PITCH_PREF.index(legal[j]["n"].get("card"))
+                            if legal[j]["n"].get("card") in PITCH_PREF else 9)
+                else:
+                    ts = [x["n"]["t"] for x in legal]
+                    i = ts.index("pass") if "pass" in ts else 0
+                rec = {"k": k, "state": st, "legal": [x["n"] for x in legal], "input": legal[i]["n"], "raw": legal[i]["r"]}
+                res = t.send(legal[i]["r"])
+                assert "error" not in res, res
+                rec["log"] = res.get("log", [])
+                f.write(json.dumps(rec) + "\n")
+    finally:
+        t.close()
+    assert not script, f"筋書きの {len(script)} 手が出なかった（選べた分: {done}）"
+    return done
+
+
+def replay_all_match(path):
+    if not os.path.exists(REPLAY):
+        pytest.skip("engine/target/release/replay が無い（cd engine && cargo build --release --bin replay）")
+    out = __import__("subprocess").run([REPLAY, path], capture_output=True, text=True).stdout
+    assert "最後まで一致 1 局" in out, out
+
+
+def test_banish_classes_match_engine(tmp_path):
+    """Levia の追放に Graveling Growl が 4 枚: 1 枚目に Gate の許可、残り 3 枚に Horror の許可。Gate の対象・追放からのプレイ・
+    Circlet（Gate の 1 枚と許可の無い 2 枚）のどれでも、状態の違う同名が別の入力（"i"）になり、エンジンと全手一致する。"""
+    sc = scenario(LEVIA, CIRCLET, 3, first=1)
+    set_hand(sc["p1"], ["shadowrealm_horror_red", "rites_of_nightfall_blue", "diabolic_offering_blue", "diabolic_offering_blue"],
+             take=["graveling_growl_red"] * 4, banish=["graveling_growl_red"], grave=["graveling_growl_red"] * 3)
+    S = [lambda n: n == {"t": "play", "from": "hand", "card": "shadowrealm_horror_red"},
+         lambda n: n == {"t": "play", "from": "hand", "card": "rites_of_nightfall_blue"},
+         lambda n: n == {"t": "aura", "card": "gate_to_iarathael"},
+         lambda n: n == {"t": "choose", "zone": "mybanish", "card": "graveling_growl_red"},   # Gate の対象: 1 組目（許可なし）
+         lambda n: n == {"t": "play", "from": "banish", "card": "graveling_growl_red", "i": 1},  # Horror の許可の組
+         lambda n: n == {"t": "block", "from": "char", "card": "circlet_of_eternal_end"},
+         lambda n: n == {"t": "choose", "zone": "theirbanish", "card": "graveling_growl_red", "i": 1}]  # 許可の無い組
+    path = str(tmp_path / "banish.jsonl")
+    run_script(sc, S, path)
+    rows = read(path)
+    # Gate の対象の選択肢に、許可なし（1 組目）と Horror の組（"i": 1）の両方が出た
+    assert any({"t": "choose", "zone": "mybanish", "card": "graveling_growl_red", "i": 1} in r.get("legal", []) for r in rows[1:])
+    replay_all_match(path)
+
+
+def test_herald_effects_by_uses_match_engine(tmp_path):
+    """Fallen Herald の効果が 2 つ（残り 3 と 4）: ダメージを防ぐ効果の選択で残りの量ごとに別の入力（"i"）になり、エンジンと全手一致する。"""
+    sc = scenario(LEVIA, CIRCLET, 4, first=2)
+    set_hand(sc["p1"], ["fallen_herald_yellow", "fallen_herald_yellow", "diabolic_offering_blue", "diabolic_offering_blue"])
+    set_hand(sc["p2"], ["golden_tipple_blue", "jittery_bones_blue", "murderous_rabble_blue", "saltwater_swell_blue"])
+    S = [lambda n: n == {"t": "play", "from": "hand", "card": "golden_tipple_blue"},
+         lambda n: n == {"t": "play", "from": "hand", "card": "fallen_herald_yellow"},
+         lambda n: n == {"t": "play", "from": "hand", "card": "jittery_bones_blue"},
+         lambda n: n == {"t": "play", "from": "hand", "card": "fallen_herald_yellow"},
+         lambda n: n == {"t": "choose", "zone": "effect", "card": "fallen_herald_yellow", "i": 1}]   # 残り 4 の方
+    path = str(tmp_path / "herald.jsonl")
+    run_script(sc, S, path)
+    replay_all_match(path)

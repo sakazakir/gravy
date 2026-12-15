@@ -394,6 +394,26 @@ pub fn normalize(&self, a: Action) -> Value {
             json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(e))})
         }
         A_OPT => crate::cards::v11_k2::normalize_opt(g, arg), // v1.1 K2
+        A_ALT => {
+            // v2（PR #22 レビュー 重大3・4）: 1 組目と同じ形に "i"（その組の最初の追放の位置・効果の添字）を足す（legal.php LegalSplitClasses）
+            let (v, c) = (a.alt_v(), a.card());
+            let (base, i) = if crate::cards::levia_k2::is_banish_play_phase(g) {
+                (Action::choose(crate::cards::levia_k2::Z_MYBANISH, c), crate::cards::levia_k2::banish_play_pos(g, v, c).map(|x| x as i64))
+            } else {
+                match g.alt_opt(v, c) {
+                    Some(o) => (g.opt_base_action(o), Some(o.idx as i64)),
+                    None => (a, None),
+                }
+            };
+            match i {
+                Some(i) => {
+                    let mut j = g.normalize(base);
+                    j["i"] = json!(i);
+                    j
+                }
+                None => json!({"t": "alt", "v": v, "card": id(c)}),
+            }
+        }
         A_BUTTON => {
             let label = if arg == BTN_ATTACK {
                 "Attack"

@@ -116,18 +116,79 @@ impl Game {
         if cards::v11_k3::is_ally_slot_prompt(self) {
             return cards::v11_k3::ally_slot_moves(self, out); // v1.1 K3: Moray の対象（Ally をスロットで区別）
         }
+        let mut vs = VariantSet::default();
         for i in 0..self.n_opts as usize {
             let o = self.opts[i];
-            if o.zone == 8 {
+            if let Some(key) = self.opt_class_key(o) {
+                // v2（PR #22 レビュー 重大3・4）: 追放のカード・今ターンの効果は、同じ名前でも状態の鍵が違えば別の手
+                let c = self.opt_alt_card(o);
+                let (v, new) = vs.add(c, key);
+                if new {
+                    if let Some(a) = variant_action(v, c, self.opt_base_action(o)) {
+                        out.push(a);
+                    }
+                }
+            } else if o.zone == 8 {
                 out.push(Action::new(A_TARGET, 0));
-            } else if o.zone == Z_EFFECT {
-                out.push(Action::new(A_EFFECT, self.eff[o.idx as usize].id & 63)); // v2 K1: 区間は 64（Fallen Herald 102 → 38）
             } else if self.phase == PH_CHOOSEMZ && self.is_target_prompt() {
                 out.push(Action::new(A_TARGET, 1 + o.idx));
             } else {
                 out.push(Action::choose(o.zone, self.opt_action_card(o)));
             }
         }
+    }
+
+    /// 状態で選び分ける選択肢（追放のカード・今ターンの効果）の鍵。それ以外は None（今までどおり名前で 1 手）。
+    /// - 自分の追放（Gate の対象など MYBANISH）・相手の追放（Circlet の THEIRBANISH）: `levia_k2::banish_class`
+    /// - 今ターンの効果（ダメージを防ぐ効果）: 効果 ID と、Fallen Herald なら残りの量（Talishar の NumUses。IARCards.php:6642-6652 の
+    ///   FloatingPrevention は効果の添字ごとに残りを減らす）
+    pub fn opt_class_key(&self, o: Opt) -> Option<u32> {
+        match o.zone {
+            crate::cards::levia_k2::Z_MYBANISH => Some(crate::cards::levia_k2::banish_class(self, self.current, o.idx as usize)),
+            crate::cards::levia_k3::Z_K3 if self.prompt_card == CIRCLET_OF_ETERNAL_END => {
+                Some(crate::cards::levia_k2::banish_class(self, 1 - self.current, o.idx as usize))
+            }
+            Z_EFFECT => {
+                let e = self.eff[o.idx as usize];
+                let uses = if cards::levia_k1::is_prevention(e.id) { e.uid as u32 } else { 0 };
+                Some(e.id as u32 | uses << 8)
+            }
+            _ => None,
+        }
+    }
+
+    /// 状態で選び分ける選択肢の A_ALT のカード（効果は効果のカード）。
+    #[inline]
+    fn opt_alt_card(&self, o: Opt) -> u8 {
+        if o.zone == Z_EFFECT {
+            crate::cards::effect_card(self.eff[o.idx as usize].id) & 0x7f
+        } else {
+            self.opt_action_card(o)
+        }
+    }
+
+    /// 状態で選び分ける選択肢の 1 組目の手（今までの行動）。
+    #[inline]
+    pub fn opt_base_action(&self, o: Opt) -> Action {
+        if o.zone == Z_EFFECT {
+            Action::new(A_EFFECT, self.eff[o.idx as usize].id & 63) // v2 K1: 区間は 64（Fallen Herald 102 → 38）
+        } else {
+            Action::choose(o.zone, self.opt_action_card(o))
+        }
+    }
+
+    /// A_ALT（組の番号 v、カード）が指す選択肢（その組の最初の選択肢）。
+    pub fn alt_opt(&self, v: u8, card: u8) -> Option<Opt> {
+        let mut vs = VariantSet::default();
+        for o in &self.opts[..self.n_opts as usize] {
+            let Some(key) = self.opt_class_key(*o) else { continue };
+            let c = self.opt_alt_card(*o);
+            let (k, new) = vs.add(c, key);
+            if new && c == card && k == v {
+                return Some(*o);
+            }
+        }
+        None
     }
 
     /// 「デッキの上を破壊」の選択肢か（Jittery 系・Blood in the Water の MAYCHOOSEMULTIZONE の MYDECK-0）。Talishar の画面は
@@ -460,7 +521,7 @@ impl Game {
             A_NO => self.continue_dq(Lr::No),
             A_CHOOSE => {
                 let (zone, card) = (a.zone(), a.card());
-                if cards::levia_k2::apply_choose(self, zone, card) { return; } // v2 K2: 追放からのプレイ
+                if cards::levia_k2::apply_choose(self, zone, 0, card) { return; } // v2 K2: 追放からのプレイ
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
                     if o.zone == zone && self.opt_action_card(o) == card {
@@ -479,6 +540,14 @@ impl Game {
             A_BUTTON => self.continue_dq(Lr::Num(arg as i16)),
             A_ORDER => self.continue_dq(Lr::Num(arg as i16)),
             A_OPT => self.continue_dq(Lr::Num(arg as i16)), // v1.1 K2
+            A_ALT => {
+                // v2（PR #22 レビュー 重大3・4）: 同じ名前で状態の違う 2 組目以降
+                let (v, card) = (a.alt_v(), a.card());
+                if cards::levia_k2::apply_choose(self, cards::levia_k2::Z_MYBANISH, v, card) { return; }
+                if let Some(o) = self.alt_opt(v, card) {
+                    self.continue_dq(Lr::Mz(o.zone, o.idx));
+                }
+            }
             A_EFFECT => {
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];

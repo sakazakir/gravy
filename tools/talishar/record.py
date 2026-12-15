@@ -167,7 +167,8 @@ def play_game(args_tuple):
     path = os.path.join(out, f"g{seed}.jsonl")
     stats = {"seed": seed, "moves": 0, "winner": 0, "errors": [], "check_points": 0, "check_bad": 0, "excluded": 0}
     with open(path, "w") as f:
-        head = {"v": 1, "talishar_commit": commit, "seed": seed, "scenario": sc}
+        # 版 2（PR #22 レビュー 重大3・4）: legal.php が追放のカード・今ターンの効果を状態の組で分ける（2 組目以降に "i"）
+        head = {"v": 2, "talishar_commit": commit, "seed": seed, "scenario": sc}
         if deck_info:
             head["decks"] = deck_info   # どのリストから作ったか・入れ替えた札（エンジンは scenario だけを読む）
         f.write(json.dumps(head) + "\n")

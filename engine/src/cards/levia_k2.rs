@@ -368,34 +368,84 @@ pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
     m
 }
 
+/// 追放領域（持ち主 owner）の位置 pos のカードの状態の鍵（PR #22 レビュー 重大3）。同じ名前で鍵が同じカードは 1 つの手にまとめ、
+/// 違えば別の手（A_ALT）にする。鍵: カード（裏向きの印を含む）・TT の印・威圧の印・Gate の許可があるか・どの Horror の許可の窓に
+/// 入っているか（効果の添字 + 1。Talishar の FindSpecificEffect("shadowrealm_horror_red-PLAY", uid) の添字に当たる）。
+/// Hunger（Blood Debt の A・AA ならどれでも）はカードで決まるので鍵に入れない。legal.php の LegalBanishClass と同じ分け方。
+pub fn banish_class(g: &Game, owner: u8, pos: usize) -> u32 {
+    let me = &g.p[owner as usize];
+    let c = me.banish.c[pos] as u32;
+    let bit = |m: u128| (pos < 128 && m >> pos & 1 != 0) as u32;
+    let (gate, horror) = if g.n_eff == 0 {
+        (0, 0)
+    } else {
+        (window_effect(g, owner, E_GATE, pos).is_some() as u32, window_effect(g, owner, E_HORROR_PLAY, pos).map_or(0, |k| k as u32 + 1))
+    };
+    c | bit(me.ban_tt) << 8 | bit(me.ban_int) << 9 | gate << 10 | horror << 11
+}
+
 /// 優先権のある判断点（M・A・D・INSTANT）で、追放領域からプレイできるカードを足す（mode 14。NetworkingLibraries.php:213-226）。
-/// 同じ名前のカードは先頭の 1 枚だけ（正規化入力はカード名）。
+/// 同じ名前のカードは状態の鍵（banish_class）ごとに 1 手: 1 組目は A_CHOOSE(Z_MYBANISH)、2 組目以降は A_ALT（PR #22 レビュー 重大3）。
 pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, shortcut: bool, out: &mut ActionList) {
     let me = &g.p[p as usize];
     if g.n_eff == 0 && me.ban_tt == 0 {
         return;
     }
-    let mut seen = 0u128;
+    let mut checked = 0u128; // カードごとにプレイできるかを 1 回だけ調べる
+    let mut ok = 0u128;
+    let mut vs = VariantSet::default();
     for pos in 0..me.banish.len() {
         let c = me.banish.c[pos];
-        if c & FACE_DOWN != 0 || seen >> c & 1 != 0 || banish_modes(g, p, pos) == 0 {
+        if c & FACE_DOWN != 0 || banish_modes(g, p, pos) == 0 {
             continue;
         }
-        if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict) && !(shortcut && super::is_shortcut_action(c, F_BANISH)) {
-            seen |= 1u128 << c;
-            out.push(Action::choose(Z_MYBANISH, c));
+        if checked >> c & 1 == 0 {
+            checked |= 1u128 << c;
+            if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict) && !(shortcut && super::is_shortcut_action(c, F_BANISH)) {
+                ok |= 1u128 << c;
+            }
+        }
+        if ok >> c & 1 == 0 {
+            continue;
+        }
+        let (v, new) = vs.add(c, banish_class(g, p, pos));
+        if new {
+            if let Some(a) = variant_action(v, c, Action::choose(Z_MYBANISH, c)) {
+                out.push(a);
+            }
         }
     }
 }
 
-/// A_CHOOSE のうち、決定キューの選択肢でないもの（追放からのプレイ）。処理したら true。
-pub fn apply_choose(g: &mut Game, zone: u8, card: u8) -> bool {
-    if zone != Z_MYBANISH || !matches!(g.phase, PH_M | PH_A | PH_D | PH_INSTANT) {
+/// 追放からのプレイの手（組の番号 v、カード）が指す追放の位置（その組の最初の位置）。
+pub fn banish_play_pos(g: &Game, v: u8, card: u8) -> Option<usize> {
+    let p = g.current;
+    let me = &g.p[p as usize];
+    let mut vs = VariantSet::default();
+    for pos in 0..me.banish.len() {
+        if me.banish.c[pos] != card || banish_modes(g, p, pos) == 0 {
+            continue;
+        }
+        let (k, new) = vs.add(card, banish_class(g, p, pos));
+        if new && k == v {
+            return Some(pos);
+        }
+    }
+    None
+}
+
+/// 優先権のある判断点か（追放の手が「追放からのプレイ」を意味する）。
+#[inline]
+pub fn is_banish_play_phase(g: &Game) -> bool {
+    matches!(g.phase, PH_M | PH_A | PH_D | PH_INSTANT)
+}
+
+/// A_CHOOSE・A_ALT のうち、決定キューの選択肢でないもの（追放からのプレイ）。v = 組の番号（A_CHOOSE は 0）。処理したら true。
+pub fn apply_choose(g: &mut Game, zone: u8, v: u8, card: u8) -> bool {
+    if zone != Z_MYBANISH || !is_banish_play_phase(g) {
         return false;
     }
-    let p = g.current;
-    let n = g.p[p as usize].banish.len();
-    if let Some(pos) = (0..n).find(|&i| g.p[p as usize].banish.c[i] == card && banish_modes(g, p, i) != 0) {
+    if let Some(pos) = banish_play_pos(g, v, card) {
         g.play_card(card, F_BANISH, pos as u8);
     }
     true
@@ -607,7 +657,7 @@ pub fn is_unique_prompt(g: &Game) -> bool {
 
 /// InterchangeableChoices（AI/PlayerMacros.php:264-294）の K2 の分。None なら既定の判定。
 /// Unique: どれかの Ally の uid を今ターンの効果（Hunger）が指していれば入れ替えられない。
-/// 追放領域（Gate の対象）: 同じカード・同じ状態（TT の印）で、どの位置も Gate の効果・層から指されていないこと。
+/// 追放領域（Gate の対象）: 同じカード・同じ状態（TT の印）で、どの位置も Gate・Horror の効果・層から指されていないこと。
 pub fn interchangeable(g: &Game) -> Option<bool> {
     let p = g.current;
     let me = &g.p[p as usize];
@@ -626,7 +676,14 @@ pub fn interchangeable(g: &Game) -> Option<bool> {
     let tt = |i: usize| i < 128 && me.ban_tt >> i & 1 != 0;
     for o in opts {
         let i = o.idx as usize;
-        if o.zone != Z_MYBANISH || me.banish.c[i] != me.banish.c[f] || tt(i) != tt(f) || window_effect(g, p, E_GATE, i).is_some() {
+        // Horror の許可（効果の uid の並びに追放のカードの uid が入る: MONBrute.php:96）も「指されている」（PR #22 レビュー 重大3 の
+        // シナリオ tools/talishar/test_record.py test_banish_classes_match_engine で確認）
+        if o.zone != Z_MYBANISH
+            || me.banish.c[i] != me.banish.c[f]
+            || tt(i) != tt(f)
+            || window_effect(g, p, E_GATE, i).is_some()
+            || window_effect(g, p, E_HORROR_PLAY, i).is_some()
+        {
             return Some(false);
         }
         if g.layers().iter().any(|l| l.kind == LK_CARD && l.card == GATE_TO_IARATHAEL && l.player == p && l.target == i as u16 + 1) {

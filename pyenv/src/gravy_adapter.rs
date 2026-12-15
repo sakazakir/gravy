@@ -479,6 +479,7 @@ impl EnvCore for GravyEnv {
             // 裏向きで出る「デッキの上を破壊」は行動番号にカードを持たない（legal.rs opt_action_card）。集計用には実際の上のカード
             A_CHOOSE if a.zone() == Z_MYDECK && a.card() == 0 => self.g.p[me].deck.as_slice().first().copied().unwrap_or(0),
             A_CHOOSE => a.card(),
+            A_ALT => a.card(), // v2: 状態の違う同名の 2 組目以降（効果の選択では効果のカード）
             A_TARGET => {
                 if arg == 0 {
                     self.g.p[1 - me].chr[0].card

@@ -6,7 +6,7 @@ use gravy_engine::{Config, Game};
 
 #[test]
 fn index_roundtrip_and_fixed_layout() {
-    assert_eq!(N_ACTIONS, 2876); // v1.1 K2: A_OPT（8）を足した
+    assert_eq!(N_ACTIONS, 3260); // v1.1 K2: A_OPT（8）、v2: A_ALT（3×128）を足した
     for i in 0..N_ACTIONS {
         let a = Action::from_index(i);
         assert_eq!(a.index(), i, "番号 {i}");
@@ -34,6 +34,11 @@ fn index_roundtrip_and_fixed_layout() {
     assert_eq!(Action::new(A_EFFECT, 63).index(), 2867);
     assert_eq!(Action::new(A_OPT, 0).index(), 2868);
     assert_eq!(Action::new(A_OPT, 7).index(), 2875);
+    assert_eq!(Action::alt(1, 0).index(), 2876);
+    assert_eq!(Action::alt(1, 127).index(), 3003);
+    assert_eq!(Action::alt(3, 127).index(), 3259);
+    let a = Action::alt(2, FALLEN_HERALD_YELLOW);
+    assert_eq!((a.kind(), a.alt_v(), a.card()), (A_ALT, 2, FALLEN_HERALD_YELLOW));
     // A_CHOOSE の分解
     let a = Action::choose(Z_MYDECK, BACK_ALLEY_BREAKLINE_BLUE);
     assert_eq!((a.kind(), a.zone(), a.card()), (A_CHOOSE, Z_MYDECK, BACK_ALLEY_BREAKLINE_BLUE));
@@ -51,6 +56,7 @@ fn action_table_matches_index() {
                 assert_eq!((z, c as u16, x), (-1, a.arg(), -1));
             }
             A_CHOOSE => assert_eq!((z, c, x), (a.zone() as i16, a.card() as i16, -1)),
+            A_ALT => assert_eq!((z, c, x), (-1, a.card() as i16, a.alt_v() as i16)),
             A_PASS | A_ARS_PLAY | A_YES | A_NO => assert_eq!((z, c, x), (-1, -1, -1)),
             _ => assert_eq!((z, c, x as u16), (-1, -1, a.arg())),
         }
@@ -129,4 +135,19 @@ fn config_accepts_all_pool_cards_and_rejects_unknown() {
     assert_ne!(v11_eq, deck);
     assert!(Config::from_deck_json(&v11_eq, 1).is_ok());
     assert!(Config::from_deck_json(&deck.replacen("\"deck\": {", "\"deck\": {\"no_such_card\": 1, ", 1), 1).unwrap_err().contains("unknown"));
+}
+
+#[test]
+fn variant_set_counts_classes_per_card() {
+    // 同じカードで状態の鍵が違えば 2 組目以降（A_ALT）。同じ鍵は同じ組。別のカードは別に数える
+    let mut vs = VariantSet::default();
+    assert_eq!(vs.add(5, 100), (0, true));
+    assert_eq!(vs.add(5, 100), (0, false));
+    assert_eq!(vs.add(6, 100), (0, true));
+    assert_eq!(vs.add(5, 200), (1, true));
+    assert_eq!(vs.add(5, 300), (2, true));
+    assert_eq!(vs.add(5, 200), (1, false));
+    let base = Action::choose(11, 5);
+    assert_eq!(variant_action(0, 5, base), Some(base));
+    assert_eq!(variant_action(2, 5, base), Some(Action::alt(2, 5)));
 }

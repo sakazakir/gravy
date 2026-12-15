@@ -66,13 +66,28 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - **v2 K2: FINDINDICES "GY" の空の選択肢**: Talishar は Discard::TotalCards（配列の要素数 = 枚数の 3 倍、Classes/Discard.php:40-42）まで
   添字を並べる（GameLogic.php:319-325）ので、Soul Harvest の選択肢に墓地に無い添字が混ざり、ProcessInput はそれも受け付ける
   （選ぶと "-" を追放する）。画面に出ないので `legal.php` で外し、エンジンは持たない。
-- **v2 K2: 追放領域のカードの選択は名前で**: `Action::choose(Z_MYBANISH, カード)` は同名の先頭の 1 枚を指す。Gate の対象で同名のカードの
-  状態（TT の印・効果の印）が違うと、後ろの 1 枚を選べない（InterchangeableChoices が偽になる筋）。記録ではまだ出ていない。
+- **v2: 状態の違う同名の選択肢（PR #22 レビュー 重大3・4 で直した）**: 追放のカード（追放からのプレイ・Gate の対象・Circlet）と
+  今ターンの効果（Fallen Herald の残りの量）は、状態の鍵（`levia_k2::banish_class`・`Game::opt_class_key`）ごとに 1 手。2 組目以降は
+  `A_ALT`（種類 17、組の番号 1..=3 × カード）。残り:
+  - 同じ名前で 5 組以上あると 5 組目からは合法手に出ない（`MAX_ALT` = 3。debug では止まる）。記録ではまだ 2 組まで。
+  - 鍵に入れていないもの: Gate の層（解決前）から対象として指されていること、Talishar の追放の mod の空文字列・"NA"・"-" の違い
+    （エンジンは区別しない。InterchangeableChoices はこれで偽になる: 下の「新しい記録で見つかった違い」）。
+  - 版 1 の記録（"i" の無いもの）は replay が名前で比べる（前と同じ照合）。
+- **新しい記録で見つかった違い（2026-12-15、版 2 の 128 局 /tmp/fix22/rec_new。どちらも PR #22 の重大3 の修正の前のエンジンでも同じ所で止まる）**:
+  - gravy_k3_mountain_vs_levia_all_b/g87205 #100: Gate の対象（同名 3 枚、状態の鍵は同じ）で Talishar は聞くが、エンジンは入れ替え可能と
+    みなして自動で選ぶ。Talishar の InterchangeableChoices（AI/PlayerMacros.php:264-294）は uid 以外の全部を比べ、追放の mod が
+    ""・"NA" と違う（BanishCardForPlayer に渡す mod が経路で違う）。エンジンは mod を BM_NONE 1 つにまとめているので見分けられない。
+    直すには追放の位置ごとに mod の種類を持つ（印の bitset を足す）必要がある。
+  - levia_all_b_vs_gravy_k3_circlet/g87504 #129: 相手の手番に Doomsday（Instant）で Blasmophet を出し Unique の規則で Hunger を選んだ後、
+    Talishar は Jittery Bones の解決で何も聞かずにチェインを閉じるが、エンジンは Jittery Bones の MAYCHOOSEMULTIZONE を出す。
+    原因は切り分けていない（推測: Unique の規則の決定キューが Jittery Bones の決定キューの続きと混ざる）。
+  - 記録の検査（--check 0.3）で「一覧に無いが受け付けられた」: Carrion Husk のブロック（99 件）、Levia のヒーローの能力（6 件）、
+    アーセナル・手札からのプレイ（6 件）。追放・効果の "i" の入力では出ていない。これまでの統合の記録は --check なしだった。
 
 - **v2 の統合（2026-12-14、担当 統合）**:
   - 追放からのプレイは K2 の形に一本化した: プレイは `A_CHOOSE(Z_MYBANISH=11, カード)`（mode 14、正規化入力 {"t":"play","from":"banish"}）、
     許可が 2 つ以上のときのボタン（BUTTONINPUT、mode 17）は `A_CHOOSE(Z_K2_MISC=13, MODE_*)`（正規化入力 {"t":"button"}）。ボタンなのに
-    行動の種類が A_BUTTON でないのは、行動の種類・番号を増やさないため（N_ACTIONS 2876 のまま）。K1 の A_BANISH（種類 17）は入れていない。
+    行動の種類が A_BUTTON でないのは、行動の種類・番号を増やさないため。K1 の A_BANISH は入れていない（種類 17 はレビュー 重大3・4 の A_ALT、N_ACTIONS 3260）。
   - A_CHOOSE のゾーン（4 ビット、16 個）は 0〜15 が全部埋まった（11 MYBANISH、13 K2_MISC、15 K3）。次に選択のゾーンが要るときは
     既存の番号の意味を変えずに、行動の種類を後ろに足す（ACTION_BLOCKS の末尾）。
   - 許可のボタンは記録で "Blasmophet_the_Insatiable_Hunger" が 1 回出ただけ。"Gate_to_iArathael"・"Shadowrealm_Horror"・"Pay_resources"
@@ -125,7 +140,7 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 
 ## 他の担当へ
 
-- `N_ACTIONS` は 528 → 2868 → 2876（v1.1 K2 の `A_OPT`。カード ID の上限 128 で固定の割り当て。表は README「行動番号」）。`Action` のビット割りが
+- `N_ACTIONS` は 528 → 2868 → 2876（v1.1 K2 の `A_OPT`）→ 3260（v2 の `A_ALT`。カード ID の上限 128 で固定の割り当て。表は README「行動番号」）。`Action` のビット割りが
   種類<<11 | 引数 に変わり、`Action::arg()` は u16 を返す。`A_CHOOSE` は `Action::choose(zone, card)`。`types::action_table()`・`types::kind_name()`。
 - 観測は版 3（プール 59 枚で OBS_DIM 3611、COBS_DIM 657。版 2 で相手のリストを知っている前提の `op.cards.unseen` を外し、版 3 で v1.1 の
   フェイズ・効果・Ally 24 枠・OPT を足した。README「観測の版」）。

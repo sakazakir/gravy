@@ -417,6 +417,7 @@ function LegalAccepted()
   if (($turn[0] ?? "") == "OVER" || intval($GLOBALS["winner"]) != 0) return [];
   $p = intval($currentPlayer);
   $all = in_array($turn[0], LEGAL_PRIORITY_PHASES, true) ? LegalPriority($p) : LegalPrompt($p);
+  $all = LegalSplitClasses($p, $all);
   $seen = [];
   $out = [];
   foreach ($all as $x) {
@@ -426,6 +427,60 @@ function LegalAccepted()
     $out[] = $x;
   }
   return $out;
+}
+
+// gravy（v2、PR #22 レビュー 重大3・4）: 追放のカード（追放からのプレイ mode 14、MYBANISH・THEIRBANISH の選択肢）と今ターンの効果
+// （CURRENTTURNEFFECTS の選択肢）は、同じ名前でも状態が違えば別の入力にする（Talishar は添字ごとに聞く）。同じ名前の中で最初に出た
+// 状態の組は今までの形のまま、2 組目以降は "i"（その組の最初の位置。追放は BanishPieces、効果は CurrentTurnEffectPieces で割った添字）を足す。
+// 状態の分け方はエンジンの levia_k2::banish_class・Game::opt_class_key と同じ。
+function LegalSplitClasses($p, $all)
+{
+  $classes = [];
+  foreach ($all as $j => $x) {
+    $c = LegalClassOf($p, $x);
+    if ($c === null) continue;
+    [$i, $key] = $c;
+    $nk = json_encode($x["n"]);
+    if (!isset($classes[$nk])) $classes[$nk] = [];
+    if (!isset($classes[$nk][$key])) $classes[$nk][$key] = $i;
+    if (array_key_first($classes[$nk]) !== $key) $all[$j]["n"]["i"] = $classes[$nk][$key];
+  }
+  return $all;
+}
+
+// 入力 x が状態で分ける対象なら [位置, 状態の鍵]、そうでなければ null。
+function LegalClassOf($p, $x)
+{
+  global $currentTurnEffects;
+  $r = $x["r"];
+  if (($x["n"]["t"] ?? "") == "play" && ($x["n"]["from"] ?? "") == "banish" && ($r["mode"] ?? null) === 14) {
+    $off = intval($r["card"]);
+    return [intdiv($off, BanishPieces()), LegalBanishClass($p, $off)];
+  }
+  if (($r["mode"] ?? null) !== 16 || !is_string($r["card"] ?? null)) return null;
+  if (preg_match('/^(MY|THEIR)BANISH-(\d+)$/', $r["card"], $m)) {
+    $off = intval($m[2]);
+    return [intdiv($off, BanishPieces()), LegalBanishClass($m[1] == "MY" ? $p : 3 - $p, $off)];
+  }
+  if (preg_match('/^CURRENTTURNEFFECTS-(\d+)$/', $r["card"], $m)) {
+    $off = intval($m[1]);
+    // 効果のカードと残りの回数（NumUses = piece 3。Fallen Herald の残りの軽減量: OMNShared.php:135-147 FloatingPrevention）
+    return [intdiv($off, CurrentTurnEffectPieces()), "k" . ($currentTurnEffects[$off] ?? "") . "|" . ($currentTurnEffects[$off + 3] ?? 0)];
+  }
+  return null;
+}
+
+// 追放（持ち主 owner）の配列の位置 off のカードの状態の鍵: カード・mod（TT・INT・裏向き）・Gate の許可があるか・どの Horror の許可に入るか
+// （GetBanishPlayModes の FindSpecificEffect、NetworkingLibraries.php:2615-2620）。
+function LegalBanishClass($owner, $off)
+{
+  global $CurrentTurnEffects;
+  $b = GetBanish($owner);
+  $mod = $b[$off + 1] ?? "-";
+  $uid = $b[$off + 2] ?? "-";
+  $gate = $CurrentTurnEffects->FindSpecificEffect("gate_to_iarathael", $uid, $owner)->Index() != -1 ? 1 : 0;
+  $horror = $CurrentTurnEffects->FindSpecificEffect("shadowrealm_horror_red-PLAY", $uid, $owner)->Index();
+  return "k" . ($b[$off] ?? "") . "|" . ($mod == "TT" ? 1 : 0) . "|" . ($mod == "INT" ? 1 : 0) . "|" . (isFaceDownMod($mod) ? 1 : 0) . "|$gate|$horror";
 }
 
 // 今の判断点の合法な入力の一覧。Talishar が受け付ける入力のうち、その後どう答えても対局が進まなくなる

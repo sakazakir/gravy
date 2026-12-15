@@ -9,7 +9,7 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | ファイル | 役割 |
 |---|---|
 | `src/game.rs` | 状態（`Game`・`Player`・`Layer`・`Effect` など）。全部固定長の POD（`Copy`）で、ヒープを持たない。ゾーン操作（墓地・アイテム・効果の出し入れ） |
-| `src/types.rs` | カード表の行（`CardInfo`）・行動（`Action` = 種類<<11 \| 引数、`N_ACTIONS` = 2876 の固定添字、`action_table()`）・`ActionList`・固定長の `Zone<N>` |
+| `src/types.rs` | カード表の行（`CardInfo`）・行動（`Action` = 種類<<11 \| 引数、`N_ACTIONS` = 3260 の固定添字、`action_table()`）・`ActionList`・固定長の `Zone<N>` |
 | `src/know.rs` | 既知情報の追跡（デッキの上・下の既知、手札・デッキにあると知られているカード）。規則では読まない（観測と determinize 用） |
 | `src/config.rs` | 開始局面（シナリオ JSON・デッキ JSON から。未実装のカードは拒否）と `Game::new`、`determinize` |
 | `src/flow.rs` | 進行の本体。Talishar の決定キュー（`dq`、`OP_*` の継続フレーム）、層（`LK_*`）、優先権、プレイと支払い、チェイン・ダメージ・リンクの終わり・ターンの終わり |
@@ -82,7 +82,7 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
   カードを実装したら `data/cards.json` の `implemented` を true にして生成し直す。
 - カードが作るトークンもプールに入れる（今のプールで作られるのは Gold と Goldkiss Rum。どちらも表にある）。
 
-## 行動番号（Action::index、N_ACTIONS = 2876）
+## 行動番号（Action::index、N_ACTIONS = 3260）
 
 `Action(u16)` = 種類（5 ビット）<<11 | 引数（11 ビット）。番号は種類ごとの区間（`types::ACTION_BLOCKS`・`ACTION_START`）で、区間の大きさは
 カード ID の上限（128）などの固定の上限なので、**プールが増えても番号は変わらない**。種類を足すときは後ろに足す。
@@ -105,6 +105,7 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | `A_ORDER` | 2772..=2803 | 32 | 誘発の並びの番号 |
 | `A_EFFECT` | 2804..=2867 | 64 | 今ターンの効果 ID（`E_*`） |
 | `A_OPT` | 2868..=2875 | 8 | OPT（Eye of Ophidia）の並べ方: 並びの番号×3 + 上に置く枚数 |
+| `A_ALT` | 2876..=3259 | 3×128 | v2: 同じ名前で状態の違う選択肢の 2〜4 組目。(組の番号 − 1)×128 + カード ID（効果の選択では効果のカード）。対象は追放からのプレイ・追放のカードの選択（MYBANISH・Circlet の THEIRBANISH）・今ターンの効果の選択。1 組目は今までの `A_CHOOSE`・`A_EFFECT`。正規化入力は 1 組目の形に `"i"`（その組の最初の追放の位置・効果の添字）を足したもの（legal.php `LegalSplitClasses`） |
 
 `types::action_table()` は全番号の（種類、ゾーン or -1、カード ID or -1、その他の引数 or -1）を返す（方策の頭をカードの埋め込みで共有するため）。
 `Action::new(kind, arg)`（引数 8 ビット）・`Action::choose(zone, card)`・`a.kind()`・`a.arg()`（u16）・`a.zone()`・`a.card()`。
