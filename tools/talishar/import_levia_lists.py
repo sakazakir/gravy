@@ -9,7 +9,8 @@
 考え方（ユーザーの指示）:
 - 相手のリストは、その対面（Gravy 対 Levia Shadowborn Abomination）で人間が Gravy に対して使ったリストを**そのまま**使う（カードも装備も差し替えない）。
 - エンジンで全カードが賄えるリストだけを書く（train.decks.validate が通るもの）。賄えないリストの数は集計に出す。
-- 相手の Levia リストは最終確認用（holdout）を最初から分ける（リストの中身のハッシュの順で 3 つに 1 つ。作り直しても変わらない）。
+- 相手の Levia リストは最終確認用（holdout）を最初から分ける（メインの中身のハッシュを 3 で割った余りが 0 のもの。リストごとに
+  決まるので、データを足して作り直しても前からあるリストの側は変わらない。装備だけ違う同じメインは同じ側）。
   Gravy 側は全部 train（探索の出発点。最終確認は Levia の holdout に対して測る）。
 - Gravy 側のリストは探索の出発点（自分側の基本のリスト）。これも同じ対面で人間が使ったものだけ。
 - 人間のリストは相手・出発点としてだけ使う。学習の教師にはしない。プレイヤー名（p）は書かない。
@@ -108,7 +109,7 @@ def main():
         lists = sorted(groups.values(), key=lambda v: (-len(v), -sum(s for _, s in v), key_of(v[0][0])))
         rep.append(f"{hero}: リストの分かる登場 {n_all}（リスト無し {nolist}）、エンジンで使える {n_all - len(bad)} 登場・{len(lists)} リスト、"
                    f"使えない {len(bad)} 登場。使えない理由のカード上位: "
-                   + ", ".join(f"{c}×{n}" for c, n in miss.most_common(12)))
+                   + ", ".join(f"{c}×{n}" for c, n in sorted(miss.items(), key=lambda kv: (-kv[1], kv[0]))[:12]))
         outs[(tag, name, hero)] = lists
     print("\n".join(rep))
     if a.report:
@@ -119,9 +120,12 @@ def main():
         for f in os.listdir(d):
             if f.endswith(".json"):
                 os.remove(os.path.join(d, f))
-        order = sorted(range(len(lists)), key=lambda i: hashlib.sha1(key_of(lists[i][0][0]).encode()).hexdigest())
-        # holdout は相手（Levia）の側だけ。Gravy 側は探索の出発点なので全部 train（最終確認は Levia の holdout で測る）
-        hold = {i for n, i in enumerate(order) if n % HOLDOUT_EVERY == 0} if tag == "l" else set()
+        # holdout は相手（Levia）の側だけ。Gravy 側は探索の出発点なので全部 train（最終確認は Levia の holdout で測る）。
+        # 分け方はメインの中身だけのハッシュで、リストごとに決まる値（リストが増えても他のリストの側は変わらない。
+        # 装備だけ違う同じメインは同じ側に入る）
+        def main_hash(x):
+            return int(hashlib.sha1(json.dumps(sorted(x["deck"].items())).encode()).hexdigest(), 16)
+        hold = {i for i, v in enumerate(lists) if main_hash(v[0][0]) % HOLDOUT_EVERY == 0} if tag == "l" else set()
         total = sum(len(v) for v in lists)
         weights, split = {}, {"train": [], "holdout": []}
         idx = [f"# {hero} の人間リスト（Gravy 対 Levia の対局、Talishar CC {D0}〜{D1}）", "",
