@@ -100,12 +100,17 @@ def pick_device(device: str = "cpu") -> str:
 def load_agent(path: str, device="cpu") -> Agent:
     """チェックポイントの方策を読む。device は "cpu"（既定）・"cuda"・"auto"。
     GPU では、学習が混合精度（チェックポイントの args の amp）だったときだけ同じ混合精度で推論する。
-    CPU と GPU では方策のサンプリングの乱数の列が違うので、同じ seed でも device を変えると対局は変わる。"""
+    CPU と GPU では方策のサンプリングの乱数の列が違うので、同じ seed でも device を変えると対局は変わる。
+    観測の版・次元・行動数が今のエンジンと違う古いチェックポイントは、ここで今のエンジンの並びへ名前で写す（train/remap.py。ファイルは変えない）。"""
     from .model import net_from_config
+    from .remap import needs_remap, remap_net
 
     ck = torch.load(path, map_location="cpu", weights_only=False)
-    net = net_from_config(ck["net_config"])
-    net.load_state_dict(ck["model"])
+    cfg, state = ck["net_config"], ck["model"]
+    if needs_remap(cfg):
+        cfg, state, _ = remap_net(cfg, state)
+    net = net_from_config(cfg)
+    net.load_state_dict(state)
     net.eval()
     dev = pick_device(device)
     return Agent(net, dev, amp=str(dev).startswith("cuda") and bool((ck.get("args") or {}).get("amp")))

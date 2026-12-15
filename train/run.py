@@ -194,7 +194,7 @@ class Timer:
         return _C()
 
 
-def save_ckpt(path, it, agent, opt, env, league, args, net_config, deck_dist=None, surgery=None):
+def save_ckpt(path, it, agent, opt, env, league, args, net_config, deck_dist=None, surgery=None, remap=None):
     ck = {
         "iter": it,
         "model": agent.net.state_dict(),
@@ -211,6 +211,8 @@ def save_ckpt(path, it, agent, opt, env, league, args, net_config, deck_dist=Non
     }
     if surgery:  # 型を作り替えた記録（train/surgery.py）。続きのチェックポイントにも残す
         ck["surgery"] = surgery
+    if remap:  # 古い観測の版から写した記録（train/remap.py）。続きのチェックポイントにも残す
+        ck["remap"] = remap
     tmp = path + ".tmp"
     torch.save(ck, tmp)
     os.replace(tmp, path)
@@ -237,7 +239,8 @@ def check_compat(saved: dict, now: dict):
         if saved.get(k) != now.get(k):
             bad.append(f"{name}（{k}）: チェックポイント {saved.get(k)} / 今のエンジン {now.get(k)}")
     if bad:
-        raise ValueError("チェックポイントが今のエンジンと合わない（新しく学習し直す）: " + "; ".join(bad))
+        raise ValueError("チェックポイントが今のエンジンと合わない（新しく学習し直すか、古い観測の版なら python3 -m train.remap で"
+                         "写してから --fresh-env で再開する）: " + "; ".join(bad))
 
 
 def prune(out, keep, keep_age: float = 0.0, now: float | None = None):
@@ -402,6 +405,8 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
         if ck.get("opt") is not None:  # 無ければ最適化の状態は空から（train/surgery.py は元のパラメーターの分を引き継いで入れる）
             opt.load_state_dict(ck["opt"])
         if not args.fresh_env:
+            if ck.get("env_state") is None:  # train/remap.py で写したもの（対局の途中の状態は古い版の形で読めない）
+                raise ValueError("このチェックポイントには対局の途中の状態が無い（train/remap.py で観測の版を写したもの）。--fresh-env を付けて再開する")
             env.set_state(ck["env_state"])
         if ck.get("league") is not None:  # --ckpt-no-league で保存したものは空から溜め直す
             league.load_state_dict(ck["league"])
@@ -515,7 +520,8 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
         if args.ckpt_every > 0 and (it % args.ckpt_every == 0 or it == args.iters or stop_now):
             c0 = time.perf_counter()
             save_ckpt(os.path.join(args.out, f"ckpt_{it:06d}.pt"), it, agent, opt, env, league, args, net_config,
-                      dist.config() if dist is not None else None, ck.get("surgery") if ck else None)
+                      dist.config() if dist is not None else None, ck.get("surgery") if ck else None,
+                      ck.get("remap") if ck else None)
             prune(args.out, args.keep, args.keep_age)
             t_ck = time.perf_counter() - c0
         rec["t_ckpt"] = t_ck
