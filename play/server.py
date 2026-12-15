@@ -31,6 +31,9 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "
         ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".ico": "image/x-icon",
         ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain", ".mp3": "audio/mpeg", ".wav": "audio/wav"}
 FE_URL = "/game/play/1?playerID=1&authKey=local"
+# Talishar の画面に足す CSS（FE のビルドは変えず、配る index.html に差し込む）。手札の札のラベル（「AI の手」の確率）は
+# 左右に 3dvh ずつ空けるので、スマホの幅では「100%」が「10…」に切れる。左右の余白を詰め、省略しない
+FE_STYLE = b"<style>[class*='_handCard_'] > [class^='_label_']{left:2px!important;right:2px!important;text-overflow:clip!important;padding:1px!important}</style>"
 
 
 class App:
@@ -147,8 +150,17 @@ class App:
         la = self.picker is not None and not greedy and not old
         meta = {"human_deck": h["id"], "ai_deck": a["id"], "first_choice": first, "greedy": greedy, "old": old,
                 "ckpt": self.old_label if old else self.ckpt_label + (self.lookahead_label if la else ""), "lookahead": la}
+        spect = bool(body.get("spectate"))
+        if spect:   # 観戦（play/spectate.py）: 下 = 最新の AI（human_deck）、上 = 「相手」で選んだ AI（ai_deck）
+            meta.update(ckpt="観戦", labels={"0": self.ckpt_label + (self.lookahead_label if self.picker is not None and not greedy else ""),
+                                            "1": meta["ckpt"]})
         try:
-            g = Game(h["path"], a["path"], human_first, agent=self.agent(greedy, old), seed=secrets.randbelow(1 << 30), meta=meta)
+            if spect:
+                from .spectate import SpectateGame
+                g = SpectateGame(h["path"], a["path"], human_first, agents=(self.agent(greedy), self.agent(greedy, old)),
+                                 seed=secrets.randbelow(1 << 30), meta=meta, value=self.value)
+            else:
+                g = Game(h["path"], a["path"], human_first, agent=self.agent(greedy, old), seed=secrets.randbelow(1 << 30), meta=meta)
         except Exception as e:   # noqa: BLE001  画面にエラーを返す（接続を黙って切らない）
             return f"対局を始められなかった: {type(e).__name__}: {e}"
         with self.lock:
@@ -163,6 +175,9 @@ class App:
                 self.bridges.pop(k, None)
                 self.last_new.pop(k, None)
                 self.auto_hint.discard(k)
+        if spect:
+            from .spectate import ensure_runner
+            ensure_runner(self)
         b = self.bridges.get(gid)
         if b is not None:
             b.multi = None
@@ -192,7 +207,7 @@ class App:
 
     def _record(self, g: Game, abandoned: bool = False):
         with self.rec_lock:
-            if g.meta.get("recorded"):
+            if g.meta.get("recorded") or g.meta.get("spectate"):   # 観戦は数えない
                 return
             g.meta["recorded"] = True
             self._write_row(g, abandoned)
@@ -305,7 +320,7 @@ def make_handler(app: App):
             gid, sc2 = self._gid()
             if u.path.startswith("/game/") and app.fe_dist:
                 with open(os.path.join(app.fe_dist, "index.html"), "rb") as f:
-                    return self._send(200, f.read(), "text/html; charset=utf-8", sc + sc2)
+                    return self._send(200, f.read().replace(b"</head>", FE_STYLE + b"</head>", 1), "text/html; charset=utf-8", sc + sc2)
             if u.path == "/tal/GetUpdateSSE.php":
                 return self._sse(gid)
             if u.path == "/tal/ProcessInput.php":
