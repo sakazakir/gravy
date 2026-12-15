@@ -282,7 +282,7 @@ def test_fe_source_served(tmp_path):
     """Talishar の画面（GPL-3.0）の LICENSE・パッチを /fe-source/ で配る（画面のファイルと一緒に）。"""
     fe = tmp_path / "talishar_fe"
     (fe / "dist").mkdir(parents=True)
-    (fe / "dist" / "index.html").write_text("<html></html>")
+    (fe / "dist" / "index.html").write_text("<html><head></head></html>")
     (fe / "LICENSE").write_text("GPL")
     (fe / "UPSTREAM").write_text("url")
     (fe / "patches").mkdir()
@@ -298,6 +298,8 @@ def test_fe_source_served(tmp_path):
         assert urllib.request.urlopen(base + "/fe-source/patches/local.patch").read() == b"diff"
         with pytest.raises(urllib.error.HTTPError):
             urllib.request.urlopen(base + "/fe-source/../r.jsonl")
+        page = urllib.request.urlopen(base + "/game/play/1?k=" + "k" * 16).read().decode()   # 手札のラベルを切らない CSS を足す
+        assert "_handCard_" in page and page.index("<style>") < page.index("</head>")
     finally:
         srv.shutdown()
 
