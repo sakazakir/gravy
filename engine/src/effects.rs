@@ -208,6 +208,19 @@ effects! {
         /// "blasmophet_the_insatiable_hunger"（追放領域の Blood Debt の A・AA を 1 回プレイできる。IARCards.php:1444-1506）。uid = その Ally の uid
         E_HUNGER = 120, "blasmophet_the_insatiable_hunger", BLASMOPHET_THE_INSATIABLE_HUNGER, K2;
     }
+    /// v3 担当 C（cards/viserai_k2.rs）
+    mod viserai_k2 {
+        /// Otherworldly Sins: 次の Shadow / Runeblade の攻撃 +3（IARCards.php:2147-2179）
+        E_OTHERWORLDLY = 156, "otherworldly_sins_red", OTHERWORLDLY_SINS_RED, G("eff.otherworldly_sins");
+        /// Embrace Ursur 赤: この攻撃に go again（IARCards.php:4527、4556-4558）
+        E_EMBRACE_RED = 157, "embrace_ursur_red", EMBRACE_URSUR_RED, G("eff.embrace_ursur_red");
+        /// Embrace Ursur 青
+        E_EMBRACE_BLUE = 158, "embrace_ursur_blue", EMBRACE_URSUR_BLUE, G("eff.embrace_ursur_blue");
+        /// Shadow of Ursur: この攻撃に go again（MONCards.php:3484、3492-3494）
+        E_SHADOW_URSUR = 159, "shadow_of_ursur_blue", SHADOW_OF_URSUR_BLUE, G("eff.shadow_of_ursur");
+        /// Corrupt and Conquer（追放から）: 防御リアクション不可（CardDictionary.php:3299）
+        E_CORRUPT = 160, "corrupt_and_conquer_red", CORRUPT_AND_CONQUER_RED, G("eff.corrupt_and_conquer");
+    }
 }
 
 // ---------------- 表から作るもの（すべて const。実行時の確保なし） ----------------
@@ -219,7 +232,7 @@ const ROW: [u8; 256] = {
     let mut i = 0;
     while i < EFFECTS.len() {
         let id = EFFECTS[i].id;
-        assert!(id >= 1 && id < 0x80, "効果 ID は 1..=127");
+        assert!(id >= 1 && id <= 250, "効果 ID は 1..=250"); // v3 C: 担当ごとの範囲（156..=180 など）のため 127 から広げた
         assert!(t[id as usize] == 0xFF, "効果 ID が重複している");
         t[id as usize] = i as u8;
         i += 1;

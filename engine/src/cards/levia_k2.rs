@@ -310,8 +310,8 @@ pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
             m |= 1 << MODE_HUNGER;
         }
     }
-    if pos < 128 && me.ban_tt >> pos & 1 != 0 {
-        m |= 1 << MODE_PAY;
+    if (pos < 128 && me.ban_tt >> pos & 1 != 0) || (g.feat & FT_VISERAI != 0 && super::viserai_k2::playable_from_banish(c)) {
+        m |= 1 << MODE_PAY; // v3 C: カード自身の PlayableFromBanish（Shadow of Ursur・Enshrine Sin）
     }
     m
 }
@@ -337,7 +337,7 @@ pub fn banish_class(g: &Game, owner: u8, pos: usize) -> u32 {
 /// 同じ名前のカードは状態の鍵（banish_class）ごとに 1 手: 1 組目は A_CHOOSE(Z_MYBANISH)、2 組目以降は A_ALT（PR #22 レビュー 重大3）。
 pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, shortcut: bool, out: &mut ActionList) {
     let me = &g.p[p as usize];
-    if g.n_eff == 0 && me.ban_tt == 0 {
+    if g.n_eff == 0 && me.ban_tt == 0 && g.feat & FT_VISERAI == 0 {
         return;
     }
     let mut checked = CardSet::default(); // カードごとにプレイできるかを 1 回だけ調べる
@@ -350,7 +350,12 @@ pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, sho
         }
         if !checked.has(c) {
             checked.insert(c);
-            if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict) && !(shortcut && super::is_shortcut_action(c, F_BANISH)) {
+            // 解決ステップの近道（§3.3）は legal.php が追放の分には当てない（手札・アーセナルだけ）。Talishar の PlayCard は追放からの
+            // アクションを出さずにパスする（NetworkingLibraries.php:2731-2747 の switch は HAND・ARS だけ戻し、追放のカードはそのまま残る）。
+            // エンジンの play_card も同じ（v3 C: Enshrine Sin の記録 g3006 #137）
+            // そのときは支払わないので、払えるかは見ない（行き止まりにならない。記録 g3046 #91: 資源も手札も無い）
+            let sc = shortcut && super::is_shortcut_action(c, F_BANISH);
+            if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict && !sc) {
                 ok.insert(c);
             }
         }
@@ -445,7 +450,8 @@ pub fn apply_banish_mode(g: &mut Game) {
     if let Some(k) = k {
         g.remove_effect_at(k);
     }
-    g.k2_ban_mode = 0xff;
+    // v3 C: Gate でプレイしたかを残す（Enshrine Sin の SelfCostModifier が CS_PlayedFromGateUID を読む。次の追放からのプレイで戻る）
+    g.k2_ban_mode = if g.k2_ban_mode == MODE_GATE { super::viserai_k2::BAN_MODE_GATE_USED } else { 0xff };
 }
 
 /// 支払いの後、追放領域からプレイしたカードを取り除く（NetworkingLibraries.php:3139-3141）。
@@ -890,9 +896,13 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         OP_K2_OPT_PROMPT => prompt(g, PH_OPT, PULL_FROM_BEYOND_BLUE),
         OP_K2_GATE_OPTS => {
             g.n_opts = 0;
-            for i in 0..g.p[pl].banish.len() {
-                if gate_target_ok(g.p[pl].banish.c[i], g.p[pl].banish.is_down(i)) {
-                    push_opt(g, Z_MYBANISH, i);
+            // 検索は "MYBANISH:..;type=A&MYBANISH:..;type=AA"（IARCards.php:914-915）なので A の後に AA（v3 C: Enshrine Sin の記録 g3031 #155）
+            for ty in [TY_ACTION, TY_ATTACK] {
+                for i in 0..g.p[pl].banish.len() {
+                    let c = g.p[pl].banish.c[i];
+                    if ci(c).ty == ty && gate_target_ok(c, g.p[pl].banish.is_down(i)) {
+                        push_opt(g, Z_MYBANISH, i);
+                    }
                 }
             }
             if g.n_opts == 0 {

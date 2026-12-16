@@ -2619,7 +2619,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "become_the_arknight_blue",
@@ -2757,7 +2757,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "cull_red",
@@ -2987,7 +2987,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "usurp_the_shadow_throne_blue",
@@ -3056,7 +3056,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "invert_existence_blue",
@@ -3102,7 +3102,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "malefic_incantation_red",
@@ -3286,7 +3286,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "bloodfrenzy_gloomblade_blue",
@@ -3332,7 +3332,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "runechant_of_lust_yellow",
@@ -3424,7 +3424,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "call_for_backup_red",
@@ -3700,7 +3700,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "embrace_ursur_blue",
@@ -3723,7 +3723,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "runeblood_barrier_yellow",
@@ -3976,7 +3976,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "reach_of_the_abyss",

@@ -77,7 +77,7 @@ impl Game {
             crate::cards::viserai::PH_CHOOSEARCANE => opts.iter().map(|o| (o.idx() - crate::cards::viserai::BTN_ARC0 as u16).to_string()).collect::<Vec<_>>().join(","),
             PH_BUTTON => {
                 let ability = if self.pend_from == F_HAND { "Ability" } else { "Instant" };
-                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if o.idx() == BTN_INSTANT as u16 { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
+                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if crate::cards::viserai_k2::is_desc_prompt(self) { ["0", "1", "2", "3"][(o.idx() - crate::cards::viserai::BTN_ARC0 as u16) as usize & 3] } else if o.idx() == BTN_INSTANT as u16 { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
             }
             _ => "-".to_string(),
         }
@@ -364,6 +364,7 @@ pub fn normalize(&self, a: Action) -> Value {
         A_CHOOSE => {
             let (z, mut c) = (a.zone(), a.card());
             if let Some(v) = crate::cards::levia_k2::normalize_choose(g, z, c) { return v; } // v2 K2
+            if let Some(v) = crate::cards::viserai_k2::normalize_choose(g, z) { return v; } // v3 C: CARDID-SKIP
             // 裏向きで出る「デッキの上」は行動番号にカードを持たない（legal.rs opt_action_card）。Talishar の入力との照合には
             // 選択肢が指すカードの名前を使う（記録の正規化入力は MYDECK-0 のカード名）
             if let Some(o) = g.opts[..g.n_opts as usize].iter().find(|o| o.zone() == z && g.is_hidden_deck_top(**o)) {

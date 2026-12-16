@@ -651,7 +651,9 @@ impl Game {
         if mode == BM_DOWN || mode == BM_INT {
             return;
         }
-        let _ = from;
+        if self.feat & FT_VISERAI != 0 {
+            crate::cards::viserai_k2::on_banished(self, c, player, from); // v3 C: GetBanishedEffect（CardSetters.php:116-117）
+        }
         let bl = banisher as usize & 1;
         if pow >= 6 {
             self.p[bl].num6_ban = self.p[bl].num6_ban.saturating_add(1);

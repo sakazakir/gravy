@@ -92,6 +92,7 @@ pub fn zone_name(g: &Game) -> &'static str {
         CIRCLET_OF_ETERNAL_END => "theirbanish",
         SCOWLING_FLESH_BAG => "mychar",
         VIOLENT_GUSTO_RED => "theirauras",
+        c if super::viserai_k2::is_skip_prompt(c) => "raw", // v3 C: CARDID-SKIP
         _ => "?",
     }
 }
@@ -102,6 +103,7 @@ pub fn mz_string(g: &Game, o: Opt) -> String {
         CIRCLET_OF_ETERNAL_END => format!("THEIRBANISH-{}", o.idx() as usize * 3),
         SCOWLING_FLESH_BAG => "MYCHAR-0".to_string(),
         VIOLENT_GUSTO_RED => format!("THEIRAURAS-{}", o.idx() as usize * 15), // AuraPieces
+        c if super::viserai_k2::is_skip_prompt(c) => "CARDID-SKIP".to_string(), // v3 C
         _ => "?".to_string(),
     }
 }
@@ -113,6 +115,7 @@ pub fn opt_card(g: &Game, o: Opt) -> CardId {
         CIRCLET_OF_ETERNAL_END => g.p[th].banish.c[o.idx() as usize],
         SCOWLING_FLESH_BAG => g.p[1 - th].hero(),
         VIOLENT_GUSTO_RED => g.p[th].auras.c[o.idx() as usize],
+        c if super::viserai_k2::is_skip_prompt(c) => c, // v3 C: CARDID-SKIP（行動のカードはプロンプトのカード）
         _ => 0,
     }
 }
