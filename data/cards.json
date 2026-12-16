@@ -3999,7 +3999,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "command_and_conquer_red",

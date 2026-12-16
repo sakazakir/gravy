@@ -373,7 +373,8 @@ impl Game {
         // 防御側は「出せるカードがある」扱いになり、自動パスされない（合法手はパスだけ）。
         if p == self.def() && self.is_hero_attack_target() && cards::dr_window(self, phase) {
             for c in &self.chain[..self.n_chain as usize] {
-                if c.card != 0 && crate::cards_gen::CARDS[c.card as usize].ty == TY_DR {
+                // v3 K5: IsPlayable("CC") の IsPlayRestricted（Reckless Swing は手札 0 枚なら出せない: WTRCards.php:2227-2232）
+                if c.card != 0 && crate::cards_gen::CARDS[c.card as usize].ty == TY_DR && !cards::viserai_k5::chain_dr_restricted(self, p, c.card) {
                     return true;
                 }
             }

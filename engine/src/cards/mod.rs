@@ -1274,6 +1274,13 @@ pub fn equip_leaves_chain(g: &mut Game, c: ChainCard) {
     }
 }
 
+/// チェインが閉じる直前（ResetCombatChainState の CombatChainCloseAbilities、Constants.php:625-637。墓地へ置く前）。
+pub fn combat_chain_closing(g: &mut Game) {
+    if g.feat & viserai_k5::FT_VISERAI_K5 != 0 {
+        viserai_k5::combat_chain_closing(g); // v3 K5: Reach of the Abyss
+    }
+}
+
 pub fn combat_chain_closed(g: &mut Game) {
     if g.feat & FT_LEVIA_K3 != 0 {
         levia_k3::combat_chain_closed(g); // v2 K3: チェインが閉じると消える効果（Flexors）

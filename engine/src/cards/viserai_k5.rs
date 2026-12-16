@@ -64,6 +64,13 @@ fn play_restricted(g: &Game, p: u8, c: CardId, from: u8) -> bool {
     }
 }
 
+/// HasPlayableCard がチェイン上の防御リアクションを IsPlayable("CC") で見るときの IsPlayRestricted（AI/PlayerMacros.php:556-561。
+/// "CC" からは手札 1 枚以上が要る: WTRCards.php:2227-2232）。真なら「出せるカード」に数えない。
+#[inline]
+pub fn chain_dr_restricted(g: &Game, p: u8, c: CardId) -> bool {
+    is_mine(c) && play_restricted(g, p, c, F_NONE)
+}
+
 /// 手札・アーセナル・追放のカード（この担当のカード）をプレイできるか。他のカードは None。
 pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
     if !is_mine(c) {
@@ -132,6 +139,36 @@ pub fn attack_go_again(g: &Game) -> bool {
     g.n_chain > 0
         && g.chain[0].from != F_EQUIP
         && g.eff[..g.n_eff as usize].iter().any(|e| e.id == E_SNAP && e.player == m && e.active)
+}
+
+/// CombatChainCloseAbilities（Constants.php:625-637）: チェインに残っているカードをリンクの順に見て、Reach of the Abyss（防御した装備）が
+/// あれば、全部のリンクの攻撃以外のカード（2 枚目以降）を Reach のコントローラーの追放領域へ表向きで追放してチェインから外す
+/// （IARCards.php:4688-4699。装備は "CC" からの追放で DestroyCharacter(wasBanished)、CardSetters.php:163-168）。
+/// 違い（TODO.md）: Talishar はもうチェインに無い（Remove 済みの）カードも追放するが、ここではチェインに残っているものだけ。
+pub fn combat_chain_closing(g: &mut Game) {
+    let n = g.n_past as usize;
+    let Some(r) = (0..n).find(|&i| g.past[i].card == REACH_OF_THE_ABYSS && g.past[i].from == F_EQUIP && g.past[i].still_on_chain) else {
+        return;
+    };
+    let rp = g.past[r].player;
+    for i in 0..n {
+        let c = g.past[i];
+        let first_of_link = i == 0 || g.past[i - 1].link != c.link;
+        if first_of_link || !c.still_on_chain {
+            continue;
+        }
+        g.past[i].still_on_chain = false;
+        if c.from == F_EQUIP {
+            // 防御した装備: キャラクターから取り除いて追放（levia::banish_equipment。チェインの印は先に外す）
+            if let Some(k) = g.p[c.player as usize].chr_slot(c.card) {
+                g.p[c.player as usize].chr[k].on_chain = false;
+                levia::banish_equipment(g, c.player, k);
+            }
+        } else if c.from != F_PLAY {
+            let pow = levia::modified_power(g, c.card, rp);
+            g.banish_card(c.card, rp, F_NONE, BM_NONE, rp, pow);
+        }
+    }
 }
 
 // ======================= 追加コスト =======================

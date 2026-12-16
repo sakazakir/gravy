@@ -46,6 +46,7 @@ fn obs_and_effect_tables_unchanged() {
 
 // v3（Viserai の土台）: カードの表が 198 種に（NC）、末尾に v3. の区間（Runechant の数・誘発、変身、Gate・失ったライフの数、秘術ダメージ）。
 // v2 の値は OBS_DIM 5808・layout 0x74a250b7390044d6（効果の表は変わらない）
-const OBS_DIM_BEFORE: usize = 9198;
-const LAYOUT_BEFORE: u64 = 0xb511ba187b6ed45b;
-const EFFECTS_BEFORE: u64 = 0xf809c538ccc1e4d8;
+// v3 K5: 効果 2 つ（consuming_strength・snapdragon_scalers）を k1. の区間に（席ごと = +4）。土台の値は 9198・0xb511ba187b6ed45b・0xf809c538ccc1e4d8
+const OBS_DIM_BEFORE: usize = 9202;
+const LAYOUT_BEFORE: u64 = 0x6fded3fbc577d33b;
+const EFFECTS_BEFORE: u64 = 0xce78a3d2c44f77f7;

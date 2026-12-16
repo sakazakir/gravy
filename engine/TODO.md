@@ -173,3 +173,15 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - `A_ORDER`（誘発の順番）は順列の番号を引数に持つ（`flow.rs` order_permutation の数え方、24 個 = 違う 4 種まで。超えると debug_assert）。
 - `Game::apply` を `pub` にした（unsettled の判断点をテストで作るため）。
 - `Effect` に `active` を足した（6 バイト）。`Game` は 2672 バイト（既知情報、広げたゾーン、Ally 24 枠）。
+
+## v3 K5（cards/viserai_k5.rs、担当 E、2026-12-16）
+
+- 未実装（implemented = false）: Consuming Appetite（Blasmophet, the Insatiable Hunger を AA・コスト 0・タップの攻撃にする。
+  AllyAbilities.php:688-720、CardDictionary.php:1176。Ally の能力の種類・コスト・タップの入口を状態つきにする必要がある）、
+  Swing Big（チェインが閉じたとき防御側が Quicken を作る: CombatChain.php:1382-1386。Quicken のトークンの処理がまだ無い。
+  閉じるときの入口 `cards::combat_chain_closing` は足した）、Nourishing Emptiness（Dominate: CombatChain.php:1470-1500 の
+  ブロックの制限がエンジンに無い。ヒット時の知性 +1: CurrentEffectAbilities.php:1940-1955 も）、Seven Sin Nebula（
+  CS_NumPlayedFromBanish の数がエンジンに無い: IARCards.php:1665-1671）。
+- Reach of the Abyss（IARCards.php:4688-4699）: Talishar は Remove 済み（もうチェインに無い）防御のカードも追放するが、
+  エンジンはチェインに残っているものだけ追放する（カードの保存のため）。記録ではまだ出ていない。
+- Dyadic Carapace の Arcane Barrier 2 は viserai::barrier_amount にあるが、記録（Levia・Gravy 相手）では秘術ダメージを受けないので照合されていない。
