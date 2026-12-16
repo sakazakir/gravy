@@ -35,6 +35,7 @@ pub mod viserai; // v3: Viserai の土台（Runechant・秘術ダメージ・Arc
 pub mod viserai_g; // v3 担当 G: Usurp the Shadow Throne、Dimenxxional Ferryman、Invert Existence、Succumb to Temptation
 pub mod viserai_k5; // v3 K5: Levia 側の残りのカードと Viserai 側の装備
 pub mod viserai_f; // v3 担当 F: Spellbound Creepers・Machinations・Seven Sin Nebula
+pub mod viserai_h; // v3 担当 H: Call for Backup・Deep Recesses・Permanent Interment
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
 // ---- カード固有の決定キュー操作（100 以上）----
@@ -99,6 +100,7 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     // v3 K5: Levia 側の残りのカード。Consuming Strength は K1 の windup、Beckoning は Blasmophet（K2）、Depths は墓地の置き換え
     t[FAM_VISERAI_F as usize] = FT_VISERAI | FT_LEVIA_K2; // v3 担当 F
     t[FAM_VISERAI_G as usize] = FT_VISERAI | FT_LEVIA_K2; // v3 担当 G: 追放からのプレイ（Usurp・Invert Existence）
+    t[FAM_VISERAI_H as usize] = FT_VISERAI | FT_LEVIA_K2; // v3 担当 H: Deep Recesses の Rune Gate（追放からのプレイ）
     t[FAM_VISERAI_K5 as usize] = FT_VISERAI | viserai_k5::FT_VISERAI_K5 | FT_LEVIA | FT_LEVIA_K1 | FT_LEVIA_K2 | FT_GRAVE_BANISH | FT_BLOOD_DEBT;
     t
 };
@@ -315,6 +317,7 @@ fn hand_playable_v2(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: 
         FAM_VISERAI_K3 => viserai_k3::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 K3: Pummel（AR）
         FAM_VISERAI_K5 => viserai_k5::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 K5
         FAM_VISERAI_G => viserai_g::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 担当 G
+        FAM_VISERAI_H => viserai_basic::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 担当 H: Deep Recesses の Rune Gate
         _ => None,
     };
     if let Some(r) = r {
@@ -893,6 +896,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_VISERAI => viserai::play_ability(g, l), // v3
                 FAM_VISERAI_K5 => viserai_k5::play_ability(g, l), // v3 K5
                 FAM_VISERAI_F => viserai_f::play_ability(g, l), // v3 担当 F
+                FAM_VISERAI_H => viserai_h::play_ability(g, l), // v3 担当 H
                 _ => {}
             },
         },
@@ -1031,6 +1035,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_VISERAI_K5 => viserai_k5::play_ability(g, l), // v3 K5
                 FAM_VISERAI_F => viserai_f::play_ability(g, l), // v3 担当 F
                 FAM_VISERAI_G => viserai_g::play_ability(g, l), // v3 担当 G
+                FAM_VISERAI_H => viserai_h::play_ability(g, l), // v3 担当 H
                 _ => {}
             },
         },
@@ -1153,6 +1158,7 @@ pub fn on_block_resolve(g: &mut Game, card: CardId, player: u8, _i: usize) {
         viserai_basic::on_block_resolve(g, card, player); // v3: Face Purgatory
         viserai_k3::on_block_resolve(g, card, player, _i); // v3 K3: Dam the Shadowake・Overcrowded
         viserai_f::on_block_resolve(g, card, player); // v3 担当 F: CS_NumAttackCardsBlocked
+        viserai_h::on_block_resolve(g, card, player, _i); // v3 担当 H: Call for Backup
     }
 }
 
@@ -1237,6 +1243,7 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
         id if viserai_k3::is_my_effect(id) => viserai_k3::combat_effect_active(id), // v3 K3
         id if viserai_k5::is_my_effect(id) => viserai_k5::combat_effect_active(g, id), // v3 K5
         id if viserai_f::is_my_effect(id) => viserai_f::combat_effect_active(g, id), // v3 担当 F
+        id if viserai_h::is_my_effect(id) => viserai_h::combat_effect_active(id), // v3 担当 H
         _ => false,
     }
 }
@@ -1496,6 +1503,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             FAM_VISERAI_K5 => viserai_k5::process_trigger(g, l), // v3 K5
             FAM_VISERAI_F => viserai_f::process_trigger(g, l), // v3 担当 F
             FAM_VISERAI_G => viserai_g::process_trigger(g, l), // v3 担当 G
+            FAM_VISERAI_H => viserai_h::process_trigger(g, l), // v3 担当 H
             _ => {}
         },
     }
@@ -1903,6 +1911,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if viserai_k5::is_my_op(op) => viserai_k5::exec_op(g, f, last), // v3 K5
         op if viserai_f::is_my_op(op) => viserai_f::exec_op(g, f, last), // v3 担当 F
         op if viserai_g::is_my_op(op) => viserai_g::exec_op(g, f, last), // v3 担当 G
+        op if viserai_h::is_my_op(op) => viserai_h::exec_op(g, f, last), // v3 担当 H
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

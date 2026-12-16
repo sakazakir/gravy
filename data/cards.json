@@ -3447,7 +3447,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "read_the_runes_red",
@@ -3861,7 +3861,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "painful_passage_red",
@@ -4091,7 +4091,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "spellblade_assault_yellow",

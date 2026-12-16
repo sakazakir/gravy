@@ -155,7 +155,6 @@ soul_of_existence_purple
 
 [viserai_k3]
 fate_foreseen_red
-call_for_backup_red
 looking_for_a_scrap_red
 looking_for_a_scrap_yellow
 looking_for_a_scrap_blue
@@ -163,13 +162,9 @@ pull_from_beyond_red
 dam_the_shadowake_red
 dam_the_shadowake_yellow
 pummel_red
-shelter_from_the_storm_red
 sigil_of_suffering_red
-painful_passage_red
-deep_recesses_of_existence_blue
 command_and_conquer_red
 overcrowded_blue
-permanent_interment_blue
 
 [viserai_k4]
 
@@ -202,3 +197,10 @@ dimenxxional_ferryman_blue
 invert_existence_blue
 succumb_to_temptation_yellow
 haunting_rendition_red
+
+[viserai_h]
+call_for_backup_red
+deep_recesses_of_existence_blue
+shelter_from_the_storm_red
+permanent_interment_blue
+painful_passage_red

@@ -2,8 +2,7 @@
 //!
 //! 実装したカード: Fate Foreseen（赤）、Looking for a Scrap（赤・黄・青）、Pull from Beyond（赤。青は levia_k2.rs と同じ処理）、
 //! Dam the Shadowake（赤・黄）、Pummel（赤）、Sigil of Suffering（赤）、Command and Conquer（赤）、Overcrowded（青）。
-//! 未実装（implemented = false のまま）: Call for Backup、Shelter from the Storm、Painful Passage、Deep Recesses of Existence、
-//! Permanent Interment（engine/TODO.md）。
+//! 未実装だった Call for Backup・Deep Recesses of Existence・Permanent Interment は viserai_h.rs（担当 H）へ移した。Shelter from the Storm・Painful Passage も viserai_h の節。
 //!
 //! 根拠（Talishar、コミット b34ad12b）は各関数のコメントに ファイル:行 で書く。
 //! 番号の割り当て: DQ の操作 OP_ 214〜219（割り当ての 214〜229 のうち 220 以上は v11_k4・levia_k3 と重なる）、効果 E_ 181〜200（src/effects.rs の viserai_k3）、誘発の引数 TR_ 214〜219。

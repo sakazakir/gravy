@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -208,6 +209,13 @@ def play_game(args_tuple):
                 n, r = legal[i]["n"], legal[i]["r"]
                 size = rng.randint(n["min"], n["max"])
                 js = sorted(rng.sample(range(len(r["pool"])), size))
+                if n.get("distinct"):
+                    # gravy（v3 担当 H）: 名前の違う組だけ（Call for Backup。名前は CardName = 色を除いた ID で比べる）
+                    nm = lambda j: re.sub(r"_(red|yellow|blue)$", "", n["items"][j]["card"])
+                    byname = {}
+                    for j in range(len(r["pool"])):
+                        byname.setdefault(nm(j), j)
+                    js = sorted(rng.sample(sorted(byname.values()), min(size, len(byname))))
                 # 同じ正規化のカードは前のものから使う（エンジンは名前で選び、先頭の同名のカードを取る: levia_k2.rs OP_K2_SH_PICK）
                 key = lambda j: json.dumps(n["items"][j], sort_keys=True)
                 want = sorted(key(j) for j in js)

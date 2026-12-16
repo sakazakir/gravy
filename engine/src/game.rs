@@ -247,6 +247,8 @@ pub fn phase_name(p: u8) -> &'static str {
         crate::cards::v11_k1::PH_CHOOSETRIG => "CHOOSETRIGGERS", // v1.1 K1
         PH_OPT => "OPT",
         crate::cards::levia_k2::PH_K2_MULTI => "MULTICHOOSEDISCARD", // v2 K2
+        crate::cards::viserai_h::PH_VH_MULTIDISC => "MULTICHOOSEDISCARD", // v3 担当 H
+        crate::cards::viserai_h::PH_VH_MULTIBAN => "MULTICHOOSEBANISH", // v3 担当 H
         crate::cards::viserai::PH_CHOOSEARCANE => "CHOOSEARCANE", // v3
         crate::cards::viserai::PH_CHOOSEHANDCANCEL => "CHOOSEHANDCANCEL", // v3
         crate::cards::viserai_g::PH_VG_BOTTOM => "CHOOSEBOTTOM", // v3 担当 G

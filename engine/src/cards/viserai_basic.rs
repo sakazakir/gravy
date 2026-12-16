@@ -44,7 +44,7 @@ pub fn is_my_effect(id: u8) -> bool {
 /// HasRunegate（GeneratedHasRuneGate.php）のうちこのプールのカード。
 #[inline]
 pub fn has_runegate(c: CardId) -> bool {
-    matches!(c, VANTOM_WRAITH_RED | VANTOM_WRAITH_BLUE | WIDESPREAD_ANNIHILATION_BLUE | WIDESPREAD_DESTRUCTION_YELLOW | WIDESPREAD_RUIN_RED)
+    matches!(c, VANTOM_WRAITH_RED | VANTOM_WRAITH_BLUE | WIDESPREAD_ANNIHILATION_BLUE | WIDESPREAD_DESTRUCTION_YELLOW | WIDESPREAD_RUIN_RED | DEEP_RECESSES_OF_EXISTENCE_BLUE) // 担当 H: Deep Recesses
 }
 
 /// GetBanishPlayModes の "Runegate"（NetworkingLibraries.php:2631: Runechant の数 ≥ 追放からのコスト）と、
@@ -237,7 +237,7 @@ pub fn chain_closed_triggers(g: &mut Game) -> bool {
                     }
                 }
             }
-            _ => {}
+            _ => queued |= viserai_h::chain_closed_trigger(g, i), // v3 担当 H: Deep Recesses of Existence（CombatChain.php:1717-1723）
         }
     }
     queued
