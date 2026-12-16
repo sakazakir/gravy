@@ -229,3 +229,18 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - Reach of the Abyss（IARCards.php:4688-4699）: Talishar は Remove 済み（もうチェインに無い）防御のカードも追放するが、
   エンジンはチェインに残っているものだけ追放する（カードの保存のため）。記録ではまだ出ていない。
 - Dyadic Carapace の Arcane Barrier 2 は viserai::barrier_amount にあるが、記録（Levia・Gravy 相手）では秘術ダメージを受けないので照合されていない。
+
+## v3 I（cards/viserai_i.rs、担当 I、2026-12-16）
+
+- 実装: Spoiled Skull（記録 96 局で照合。Levia の頭）。複数選択は新しいフェイズ PH_I_MULTIBAN（35、"MULTICHOOSEBANISH"）で 1 枚ずつ 3 回
+  （levia_k2 の PH_K2_MULTI と同じ分け方。観測は k2.phase_multi・k2.multi_picked に相乗り）。同じ名前の 2 枚は合法手に出さない
+  （Talishar は SpecificLogic で巻き戻す: DTDCards.php:2541-2545。record.py もその組を選ばない）。
+- 推測: 対象のカードが解決前に追放領域から離れたとき、Talishar はその 1 枚が選ばれても何もしない（FindCardUID が -1）。エンジンも同じに
+  したが、そのときログに「You may play」の行が無いので rig が入らず、エンジンは自分の乱数で選ぶ（記録ではまだ出ていない）。
+- policy_serve の複数選択（PH_I_MULTIBAN）は replay と違い rig を 1 枚ごとに入れ直していない（Soul Harvest と同じ扱いのまま）。
+- 未実装（implemented = false のまま、[viserai_k5] の節に残す）: Consuming Appetite（levia_k1::modal に足し、Instant のコスト 1・
+  効果で Blasmophet, the Insatiable Hunger の能力の種類を AA・攻撃のコスト 0・タップにし、攻撃に go again（持続）。Ally の入口
+  default_ability・ally_playable・play_cost・pay_zone_costs を状態つきにする必要がある）、Nourishing Emptiness、Swing Big と Quicken。
+- 記録で見つけた、この担当のカードに依らないずれ（直していない）: /tmp/vk/rec_i/g9029 #116 は追放の mod "-"（Plundersong Gloomblade の
+  ヒットで追放）と "NA"（Levia のチェインの終わり）の違いで Talishar の InterchangeableChoices が同じカードを入れ替え可能と見ない
+  （エンジンは BM_NONE で区別しない）。/tmp/vk/rec_i2/g9102 #98 は誘発 5 つ（Malefic 3・Runechant 2）の ORDERTRIGGERS でエンジンの並びが 24 個の上限を超える。
