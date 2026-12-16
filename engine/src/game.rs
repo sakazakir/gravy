@@ -43,6 +43,8 @@ pub struct Equip {
     pub uses: u8,
     pub on_chain: bool,
     pub tapped: bool,
+    /// v3: カウンター（char の piece 2。Fyendal's Spring Tunic のエネルギーカウンター）
+    pub counters: u8,
 }
 
 /// Ally 1 体。Talishar の AllyPieces の一部。
@@ -300,6 +302,8 @@ pub struct Player {
     pub gates: u8,      // CS_IARGatesMadeorUsed（Gate to i'Arathael を作った・使った数。AuraAbilities.php:174、NetworkingLibraries.php:3103）
     pub health_lost: u8, // CS_HealthLost（このターンに失ったライフ。PlayerLoseHealth、CoreLogic.php:1224-1232）
     pub bd_attacks: u8, // CS_NumBloodDebtAttacksPlayed（NetworkingLibraries.php:3102）
+    /// CS_AdditionalCosts = USURPED（Usurp した。プレイの解決で読む。cards/viserai_basic.rs）
+    pub usurped: bool,
     /// CS_OriginalHero（変身する前のヒーロー。0 = "-"。ターンをまたいで残る: ResetMainClassState が戻さない）
     pub orig_hero: CardId,
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・

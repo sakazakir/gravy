@@ -842,8 +842,12 @@ impl Game {
         let cur = self.current as usize;
         let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
         if playing {
+            // v3: Rune Gate（IsAlternativeCostPaid、CoreLogic.php:3688-3693）は許可を消す前に読む
+            let runegate = self.feat & FT_VISERAI != 0
+                && self.pend_from == F_BANISH
+                && cards::viserai_basic::runegate_free(self, self.current, self.pend_card, self.k2_ban_mode);
             if self.feat & FT_LEVIA_K2 != 0 && self.pend_from == F_BANISH { cards::levia_k2::apply_banish_mode(self); } // v2 K2
-            let cost = cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability);
+            let cost = if runegate { 0 } else { cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability) };
             self.p[cur].need += cost;
             self.p[cur].need += cards::v11_k4::cost_modifier(self, self.pend_card, self.pend_from); // v1.1 K4: Give No Quarter
             if self.feat & FT_LEVIA != 0 {
@@ -1351,6 +1355,21 @@ impl Game {
                 }
             }
         }
+        // v3: CombatChainClosedTriggers（Widespread。CombatChain.php:1648）が決定キューを積んだら、残ったカードを墓地へ置くのは
+        // その後の Await ClearCombatChain（Constants.php:641、CombatChain.php:1599）。それまで解決済みのリンクは残る
+        if self.feat & FT_VISERAI != 0 && cards::viserai_basic::chain_closed_triggers(self) {
+            self.add_dq(cards::viserai_basic::OP_V_CLEARCHAIN, self.main, 0, false);
+        } else {
+            self.clear_past_to_grave();
+        }
+        self.links = 0;
+        self.n_chain = 0;
+        self.attack_target_ally = 0;
+        cards::combat_chain_closed(self);
+    }
+
+    /// 解決済みのリンクに残ったカードを墓地へ（ClearCombatChainAwait、CombatChain.php:1599-1627）。
+    pub fn clear_past_to_grave(&mut self) {
         for i in 0..self.n_past as usize {
             let c = self.past[i];
             if c.still_on_chain && c.from != F_EQUIP && c.from != F_PLAY {
@@ -1358,10 +1377,6 @@ impl Game {
             }
         }
         self.n_past = 0;
-        self.links = 0;
-        self.n_chain = 0;
-        self.attack_target_ally = 0;
-        cards::combat_chain_closed(self);
     }
 
     // ======================= ターンの終わり =======================
@@ -1545,6 +1560,9 @@ impl Game {
             }
             if self.feat & FT_LEVIA_K3 != 0 {
                 cards::levia_k3::start_turn(self); // v2 K3: AuraStartTurnAbilities（Vigor）
+            }
+            if self.feat & FT_VISERAI != 0 {
+                cards::viserai_basic::start_turn(self); // v3: Fyendal's Spring Tunic（CharacterStartTurnAbility）
             }
         }
         self.add_layer(Layer { kind: LK_STARTTURN, player: self.main, ..Default::default() });

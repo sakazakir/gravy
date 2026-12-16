@@ -92,6 +92,7 @@ pub fn zone_name(g: &Game) -> &'static str {
         CIRCLET_OF_ETERNAL_END => "theirbanish",
         SCOWLING_FLESH_BAG => "mychar",
         VIOLENT_GUSTO_RED => "theirauras",
+        DEADWOOD_DIRGE_RED => "myauras", // v3 担当 A
         _ => "?",
     }
 }
@@ -102,6 +103,7 @@ pub fn mz_string(g: &Game, o: Opt) -> String {
         CIRCLET_OF_ETERNAL_END => format!("THEIRBANISH-{}", o.idx() as usize * 3),
         SCOWLING_FLESH_BAG => "MYCHAR-0".to_string(),
         VIOLENT_GUSTO_RED => format!("THEIRAURAS-{}", o.idx() as usize * 15), // AuraPieces
+        DEADWOOD_DIRGE_RED => format!("MYAURAS-{}", o.idx() as usize * 15), // v3 担当 A
         _ => "?".to_string(),
     }
 }
@@ -113,6 +115,7 @@ pub fn opt_card(g: &Game, o: Opt) -> CardId {
         CIRCLET_OF_ETERNAL_END => g.p[th].banish.c[o.idx() as usize],
         SCOWLING_FLESH_BAG => g.p[1 - th].hero(),
         VIOLENT_GUSTO_RED => g.p[th].auras.c[o.idx() as usize],
+        DEADWOOD_DIRGE_RED => g.p[1 - th].auras.c[o.idx() as usize], // v3 担当 A
         _ => 0,
     }
 }

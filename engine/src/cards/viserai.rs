@@ -68,6 +68,7 @@ pub fn reset_turn(p: &mut Player) {
     p.gates = 0;
     p.health_lost = 0;
     p.bd_attacks = 0;
+    p.usurped = false;
 }
 
 // ======================= Runechant =======================
@@ -352,7 +353,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
                 become_hero(g, p, VISERAI_USURPER);
             }
         }
-        _ => {}
+        _ => viserai_basic::process_trigger(g, l),
     }
 }
 
@@ -432,6 +433,9 @@ pub fn equip_playable(g: &Game, p: u8, i: usize, phase: u8, main_ok: bool, stric
     if e.status != 2 {
         return false;
     }
+    if let Some(r) = viserai_basic::equip_playable(g, p, i, phase) {
+        return r;
+    }
     match e.card {
         // 種類 AA の起動（1 ターンに 1 回は status）
         REAPING_BLADE => main_ok && afford(1),
@@ -458,6 +462,9 @@ pub fn equip_go_again(c: CardId) -> bool {
 
 /// EquipPayAdditionalCosts の既定: 回数を 1 減らし、0 なら status 1。
 pub fn pay_zone_costs_equip(g: &mut Game, _c: CardId, p: u8, i: usize) {
+    if viserai_basic::pay_zone_costs_equip(g, _c, p, i) {
+        return;
+    }
     let e = &mut g.p[p as usize].chr[i];
     e.uses = e.uses.saturating_sub(1);
     if e.uses == 0 {
@@ -470,6 +477,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
     let p = l.player;
     match (l.from, l.card) {
         (F_EQUIP, GRASP_OF_THE_ARKNIGHT) => play_runechant(g, p, 1),
-        _ => {}
+        (F_EQUIP, _) => viserai_basic::play_ability_equip(g, l),
+        _ => viserai_basic::play_ability(g, l),
     }
 }

@@ -208,6 +208,12 @@ effects! {
         /// "blasmophet_the_insatiable_hunger"（追放領域の Blood Debt の A・AA を 1 回プレイできる。IARCards.php:1444-1506）。uid = その Ally の uid
         E_HUNGER = 120, "blasmophet_the_insatiable_hunger", BLASMOPHET_THE_INSATIABLE_HUNGER, K2;
     }
+    /// v3 担当 A（cards/viserai_basic.rs、範囲 121〜127）。観測は K2 の区間（obs.rs が個別に数えないので観測には入らない。攻撃のパワーで見える）
+    mod viserai_basic {
+        /// Murmuring Gloomblade を Usurp してプレイした（+2。IARCards.php:6477-6487）
+        E_GLOOM_R = 121, "murmuring_gloomblade_red", MURMURING_GLOOMBLADE_RED, K2;
+        E_GLOOM_B = 122, "murmuring_gloomblade_blue", MURMURING_GLOOMBLADE_BLUE, K2;
+    }
 }
 
 // ---------------- 表から作るもの（すべて const。実行時の確保なし） ----------------

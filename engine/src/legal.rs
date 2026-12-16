@@ -298,12 +298,12 @@ impl Game {
                 let shortcut = strict && self.is_resolution_step(); // legal.php LegalIsResolutionShortcut（P・B 以外）
                 // 手札
                 for &c in me.hand.as_slice() {
-                    if cards::hand_playable(self, p, c, phase, main_ok, F_HAND, strict) && !(shortcut && cards::is_shortcut_action(c, F_HAND)) {
+                    if cards::hand_playable(self, p, c, phase, main_ok, F_HAND, strict) && !(shortcut && cards::is_shortcut_action_g(self, c, F_HAND)) {
                         out.push(Action::with_card(A_HAND, c));
                     }
                 }
                 // アーセナル
-                if me.arsenal != 0 && cards::hand_playable(self, p, me.arsenal, phase, main_ok, F_ARS, strict) && !(shortcut && cards::is_shortcut_action(me.arsenal, F_ARS)) {
+                if me.arsenal != 0 && cards::hand_playable(self, p, me.arsenal, phase, main_ok, F_ARS, strict) && !(shortcut && cards::is_shortcut_action_g(self, me.arsenal, F_ARS)) {
                     out.push(Action::new(A_ARS_PLAY, 0));
                 }
                 // strict = false（has_playable）は空かどうかだけを見るので、1 つ見つかれば残りを数えない
@@ -633,7 +633,7 @@ impl Game {
                     // 効果の元（$EffectContext）が Gravy Bones（ヒーロー、または同じ名前の今ターンの効果）で、選択肢が全部同じカードなら
                     // 先頭を自動で選ぶ（AI/PlayerMacros.php:351-380。$EffectContext は古い値が残る: trace g1030 #485）
                     let gravy_ctx = self.phase == PH_CHOOSEMZ
-                        && (self.ctx == GRAVY_BONES_SHIPWRECKED_LOOTER as u16 || self.ctx == CTX_EFFECT | E_GRAVY as u16)
+                        && (self.ctx == GRAVY_BONES_SHIPWRECKED_LOOTER as u16 || self.ctx == CTX_EFFECT | E_GRAVY as u16 || self.ctx == DEADWOOD_DIRGE_RED as u16)
                         && self.n_opts > 1
                         && {
                             let c0 = self.opt_card(self.opts[0]);

@@ -671,7 +671,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
             s.s(pre, "eff.soul_harvest", eff[3], 6);
             s.s(pre, "eff.gate", eff[4], 2);
             s.s(pre, "eff.hunger", eff[5], 2);
-            let n = if g.n_eff == 0 && g.p[who as usize].ban_tt == 0 { 0 } else { (0..g.p[who as usize].banish.len()).filter(|&i| k2::banish_modes(g, who, i) != 0).count() };
+            let n = if g.n_eff == 0 && g.p[who as usize].ban_tt == 0 && g.feat & crate::game::FT_VISERAI == 0 { 0 } else { (0..g.p[who as usize].banish.len()).filter(|&i| k2::banish_modes(g, who, i) != 0).count() };
             s.s(pre, "banish_playable", n as i32, 3);
             s.s(pre, "aura.gate", g.p[who as usize].auras.count(crate::cards_gen::GATE_TO_IARATHAEL) as i32, 3);
         }

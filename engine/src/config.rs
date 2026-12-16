@@ -254,10 +254,12 @@ impl Game {
             let s = &c.p[k];
             let pl = &mut g.p[k];
             pl.life = s.life.unwrap_or(ci(s.hero).ally_health as i16);
-            pl.chr[0] = Equip { card: s.hero, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false };
+            pl.chr[0] = Equip { card: s.hero, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false, counters: 0 };
             // キャラクターの配列: [hero, 武器…, 装備…]（runner.php:48）。合わせて 6 まで
             for (i, &e) in s.weapons.iter().chain(s.equip.iter()).enumerate().take(5) {
-                pl.chr[i + 1] = Equip { card: e, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false };
+                // v3: Fyendal's Spring Tunic は最初のターンの StartTurnAbilities（CharacterAbilities.php:45-51）でカウンター 1（先手だけ）
+                let counters = (e == FYENDALS_SPRING_TUNIC && k as u8 == c.first) as u8;
+                pl.chr[i + 1] = Equip { card: e, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false, counters };
             }
             pl.n_chr = 1 + (s.weapons.len() + s.equip.len()).min(5) as u8;
             for &x in &s.hand {

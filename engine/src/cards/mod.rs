@@ -27,6 +27,7 @@ pub mod levia_k1; // v2 K1: IAR の Shadow Brute の攻撃 12 枚＋トークン
 pub mod levia_k2; // v2 K2: 大きい効果（Horror・Soul Harvest・Doomsday＋Blasmophet・Deadwood・Beast Within・Pull・Rites・Goremass）
 pub mod levia; // v2: Levia の土台（武器・追放・Blood Debt・無作為）と基本のカード
 pub mod levia_k3; // v2 K3: 装備・汎用・Gravy 側の対 Levia のカード（Hooves、Skullcap、Flesh Bag、Smashup、Bellow、Circlet、Flexors、Exorcism、Base of the Mountain、Gusto）
+pub mod viserai_basic; // v3 担当 A: Viserai の基本のカード（viserai.rs から振り分け）
 pub mod viserai; // v3: Viserai の土台（Runechant・秘術ダメージ・Arcane Barrier・ヒーローの変身・Reaping Blade・Grasp）
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
@@ -83,7 +84,8 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     t[FAM_LEVIA_K2 as usize] = FT_LEVIA_K2 | FT_BLOOD_DEBT;
     t[FAM_LEVIA_K3 as usize] = FT_LEVIA_K3;
     // v3（Viserai）: 担当 K1..K4 のカードも Runechant を作る・秘術ダメージを与えるので土台のビットを立てる
-    t[FAM_VISERAI as usize] = FT_VISERAI;
+    // 担当 A: 追放からのプレイ（Rune Gate・Gloomblade・Cull）は K2 の許可の仕組みを使う
+    t[FAM_VISERAI as usize] = FT_VISERAI | FT_LEVIA_K2;
     t[FAM_VISERAI_K1 as usize] = FT_VISERAI;
     t[FAM_VISERAI_K2 as usize] = FT_VISERAI;
     t[FAM_VISERAI_K3 as usize] = FT_VISERAI;
@@ -291,6 +293,7 @@ fn hand_playable_v2(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: 
         FAM_LEVIA => levia::hand_playable(g, p, c, phase, main_ok, from, strict), // v2
         FAM_LEVIA_K1 => levia_k1::hand_playable(g, p, c, phase, main_ok, from, strict), // v2 K1: 能力か攻撃かを選ぶカード
         FAM_LEVIA_K2 => levia_k2::hand_playable(g, p, c, phase, main_ok, from, strict), // v2 K2
+        FAM_VISERAI => viserai_basic::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 担当 A
         _ => None,
     };
     if let Some(r) = r {
@@ -418,6 +421,12 @@ pub fn button_attack_affordable(g: &Game) -> bool {
     affordable(g, p, cost, 0)
 }
 
+/// is_shortcut_action に CanPlayAsInstant を足したもの（legal.php LegalIsResolutionShortcut :156-157。v3: Cull）。
+#[inline]
+pub fn is_shortcut_action_g(g: &Game, card: CardId, from: u8) -> bool {
+    is_shortcut_action(card, from) && !(g.feat & FT_VISERAI != 0 && viserai_basic::can_play_as_instant(g, card, from))
+}
+
 /// 解決ステップの近道に当たるアクション（インスタントとして出せないアクションカードと、種類 A の起動）。
 pub fn is_shortcut_action(card: CardId, from: u8) -> bool {
     match from {
@@ -431,7 +440,7 @@ pub fn is_shortcut_action(card: CardId, from: u8) -> bool {
 /// CanPlayAsInstant（プレイを始める前）。
 pub fn can_play_as_instant(g: &Game, card: CardId, from: u8, _idx: u8) -> bool {
     match from {
-        F_EQUIP => matches!(card, GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS) || v11_k4::equip_is_instant(card) || levia_k3::equip_is_instant(card),
+        F_EQUIP => matches!(card, GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS) || v11_k4::equip_is_instant(card) || levia_k3::equip_is_instant(card) || viserai_basic::equip_is_instant(card),
         F_PLAY => match card {
             GOLDKISS_RUM | GATE_TO_IARATHAEL => true, // v2 K2: Gate の起動は Instant
             SAWBONES_DOCK_HAND_YELLOW => true,
@@ -439,14 +448,14 @@ pub fn can_play_as_instant(g: &Game, card: CardId, from: u8, _idx: u8) -> bool {
             CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW => hand_has_wg(g, g.current),
             _ => false,
         },
-        F_HAND => (card == FEARLESS_CONFRONTATION_BLUE && fearless_ability_ok(g)) || levia_k1::modal(card) || levia_k2::is_instant_card(card), // v2 K1: CanActivateAsInstant、K2: Instant のカード
-        _ => levia_k2::is_instant_card(card),
+        F_HAND => (card == FEARLESS_CONFRONTATION_BLUE && fearless_ability_ok(g)) || levia_k1::modal(card) || levia_k2::is_instant_card(card) || viserai_basic::can_play_as_instant(g, card, from), // v2 K1: CanActivateAsInstant、K2: Instant のカード
+        _ => levia_k2::is_instant_card(card) || viserai_basic::can_play_as_instant(g, card, from),
     }
 }
 
 /// 支払い後の CanPlayAsInstant（アクションポイントを使うかの判定）。
 pub fn can_play_as_instant_paid(g: &Game, card: CardId, from: u8, idx: u8) -> bool {
-    resolved_ability_type(g, card, from, idx) == AT_I
+    resolved_ability_type(g, card, from, idx) == AT_I || viserai_basic::can_play_as_instant(g, card, from) // v3: Cull（CanPlayAsInstant なら AP を使わない、NetworkingLibraries.php:3084）
 }
 
 /// GetResolvedAbilityType（手札のカードはカードの種類から A / AA）。
@@ -455,7 +464,7 @@ pub fn resolved_ability_type(g: &Game, card: CardId, from: u8, _idx: u8) -> u8 {
     match from {
         F_EQUIP => match card {
             GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS => AT_I,
-            c if v11_k4::equip_is_instant(c) || levia_k3::equip_is_instant(c) => AT_I, // v2 K3: Flexors（種類 DR）
+            c if v11_k4::equip_is_instant(c) || levia_k3::equip_is_instant(c) || viserai_basic::equip_is_instant(c) => AT_I, // v2 K3: Flexors（種類 DR）、v3: Tunic
             c if levia::is_mine(c) => levia::equip_ability_type(c), // v2: 武器は AA
             c if levia::is_weapon(c) => AT_AA, // v3: Reaping Blade
             _ => AT_A,
@@ -697,6 +706,9 @@ pub fn pay_additional_costs(_g: &mut Game, _card: CardId, _from: u8, _idx: u8) {
     }
     if _g.feat & FT_LEVIA_K2 != 0 {
         levia_k2::pay_additional_costs(_g, _card, _from, _idx); // v2 K2
+    }
+    if _g.feat & FT_VISERAI != 0 {
+        viserai_basic::pay_additional_costs(_g, _card, _from); // v3: Usurp
     }
 }
 
@@ -1087,6 +1099,9 @@ pub fn on_block_resolve(g: &mut Game, card: CardId, player: u8, _i: usize) {
     if g.feat & FT_LEVIA_K3 != 0 {
         levia_k3::on_block_resolve(g, card, player, _i); // v2 K3
     }
+    if g.feat & FT_VISERAI != 0 {
+        viserai_basic::on_block_resolve(g, card, player); // v3: Face Purgatory
+    }
 }
 
 // ======================= コンバットの値 =======================
@@ -1161,6 +1176,7 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
         id if levia_k1::is_my_effect(id) => levia_k1::combat_effect_active(g, id), // v2 K1
         id if levia_k2::is_my_effect(id) => levia_k2::combat_effect_active(id), // v2 K2
         id if levia_k3::is_my_effect(id) => levia_k3::combat_effect_active(g, e), // v2 K3
+        id if viserai_basic::is_my_effect(id) => true, // v3: Gloomblade（IARCards.php:6481-6483）
         _ => false,
     }
 }
@@ -1213,6 +1229,9 @@ pub fn attack_has_go_again(g: &Game) -> bool {
 pub fn hit_effects(g: &mut Game, hero: bool) {
     if g.feat & FT_LEVIA_K1 != 0 {
         levia_k1::hit_effects(g); // v2 K1: ヒーローでも Ally でも誘発する（AnyHitTrigger）
+    }
+    if g.feat & FT_VISERAI != 0 {
+        viserai_basic::hit_effects(g); // v3: Murmuring Gloomblade（AnyHitTrigger）
     }
     if !hero || g.n_chain == 0 {
         return;
@@ -1779,6 +1798,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if levia_k2::is_my_op(op) => levia_k2::exec_op(g, f, last), // v2 K2
         op if levia_k3::is_my_op(op) => levia_k3::exec_op(g, f, last), // v2 K3
         150..=169 => viserai::exec_op(g, f, last), // v3: Viserai の土台
+        173..=181 => viserai_basic::exec_op(g, f, last), // v3 担当 A（170..=172 は v11_k2）
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

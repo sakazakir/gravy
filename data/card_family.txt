@@ -111,6 +111,7 @@ face_purgatory
 spellbound_creepers
 nullrune_gloves
 spoiled_skull
+runeblood_barrier_yellow
 widespread_destruction_yellow
 widespread_annihilation_blue
 widespread_ruin_red

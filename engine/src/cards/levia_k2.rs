@@ -61,7 +61,11 @@ pub const MODE_GATE: u8 = 0;
 pub const MODE_HORROR: u8 = 1;
 pub const MODE_HUNGER: u8 = 2;
 pub const MODE_PAY: u8 = 3;
-pub const MODE_NAMES: [&str; 4] = ["Gate_to_iArathael", "Shadowrealm_Horror", "Blasmophet_the_Insatiable_Hunger", "Pay_resources"];
+/// v3: Rune Gate（Runechant の数 ≥ コストなら無料。NetworkingLibraries.php:2631）。ボタンの並びは Hunger と Pay の間（MODE_ORDER）
+pub const MODE_RUNEGATE: u8 = 4;
+pub const MODE_NAMES: [&str; 5] = ["Gate_to_iArathael", "Shadowrealm_Horror", "Blasmophet_the_Insatiable_Hunger", "Pay_resources", "Runegate"];
+/// GetBanishPlayModes の並び（ボタンの順）
+pub const MODE_ORDER: [u8; 5] = [MODE_GATE, MODE_HORROR, MODE_HUNGER, MODE_RUNEGATE, MODE_PAY];
 
 // ---- フェイズ（28〜33）----
 /// MULTICHOOSEDISCARD（Soul Harvest）。Talishar は 6 枚の組を 1 回の入力（mode 19）で選ぶ。エンジンは行動の表を
@@ -313,6 +317,9 @@ pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
     if pos < 128 && me.ban_tt >> pos & 1 != 0 {
         m |= 1 << MODE_PAY;
     }
+    if g.feat & FT_VISERAI != 0 {
+        m |= super::viserai_basic::banish_modes(g, p, c); // v3: Rune Gate・追放からプレイできるカード
+    }
     m
 }
 
@@ -337,7 +344,7 @@ pub fn banish_class(g: &Game, owner: u8, pos: usize) -> u32 {
 /// 同じ名前のカードは状態の鍵（banish_class）ごとに 1 手: 1 組目は A_CHOOSE(Z_MYBANISH)、2 組目以降は A_ALT（PR #22 レビュー 重大3）。
 pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, shortcut: bool, out: &mut ActionList) {
     let me = &g.p[p as usize];
-    if g.n_eff == 0 && me.ban_tt == 0 {
+    if g.n_eff == 0 && me.ban_tt == 0 && g.feat & FT_VISERAI == 0 {
         return;
     }
     let mut checked = CardSet::default(); // カードごとにプレイできるかを 1 回だけ調べる
@@ -350,7 +357,7 @@ pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, sho
         }
         if !checked.has(c) {
             checked.insert(c);
-            if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict) && !(shortcut && super::is_shortcut_action(c, F_BANISH)) {
+            if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict) && !(shortcut && super::is_shortcut_action_g(g, c, F_BANISH)) {
                 ok.insert(c);
             }
         }
@@ -406,14 +413,14 @@ pub fn normalize_choose(g: &Game, zone: u8, card: CardId) -> Option<serde_json::
         // 決定キューの選択（Gate の対象）
         Z_MYBANISH if matches!(g.phase, PH_CHOOSEMZ | PH_MAYCHOOSEMZ) => Some(serde_json::json!({"t": "choose", "zone": "mybanish", "card": ci(card).id})),
         Z_MYBANISH => Some(serde_json::json!({"t": "play", "from": "banish", "card": ci(card).id})),
-        Z_K2_MISC if card < 4 => Some(serde_json::json!({"t": "button", "label": MODE_NAMES[card as usize]})),
+        Z_K2_MISC if (card as usize) < MODE_NAMES.len() => Some(serde_json::json!({"t": "button", "label": MODE_NAMES[card as usize]})),
         _ => None,
     }
 }
 
 /// 許可のボタンの名前（snapshot の options_string）。
 pub fn button_label(o: Opt) -> Option<&'static str> {
-    (o.zone() == Z_K2_MISC && o.idx() < 4).then(|| MODE_NAMES[o.idx() as usize])
+    (o.zone() == Z_K2_MISC && (o.idx() as usize) < MODE_NAMES.len()).then(|| MODE_NAMES[o.idx() as usize])
 }
 
 /// AddPrePitchDecisionQueue の追放の分（NetworkingLibraries.php:3487-3497）: 許可が 1 つならそれに決め、2 つ以上ならボタンで選ぶ。
@@ -815,9 +822,9 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         },
         OP_K2_MODE_PROMPT => {
             g.n_opts = 0;
-            for m in 0..4 {
+            for m in MODE_ORDER {
                 if f.p >> m & 1 != 0 {
-                    g.opts[g.n_opts as usize] = Opt::new(Z_K2_MISC, m);
+                    g.opts[g.n_opts as usize] = Opt::new(Z_K2_MISC, m as u16);
                     g.n_opts += 1;
                 }
             }
