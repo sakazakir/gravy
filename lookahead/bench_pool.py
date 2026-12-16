@@ -140,25 +140,20 @@ class TimedTurnSearcher(TurnSearcher):
 
 
 def make_searcher(name: str, agent, cfg: SearchConfig, cap: dict, deck_pool: list[str], threads: int = 1,
-                  timer: Timer | None = None):
+                  timer: Timer | None = None, capacity: int = 256):
     """名前から探索器を作る。pool / pool_ref のモジュールはここで初めて読む。
 
-    PoolSearcher には TurnSearcher と同じ (agent, cfg, cap_kw, deck_pool, threads) と、道の溜まりのクラス
-    `pool_cls`（gravy_py.RolloutPool か PyRolloutPool。同じ口）を渡す。時間の内訳は agent の包みで推論を測り、
-    探索器が `timing`（dict: 名前 → 秒。"engine"・"sample" など）を持っていればそれも足す。"""
+    PoolSearcher には TurnSearcher と同じ (agent, cfg, cap_kw, deck_pool, threads) と pool_kind（"rust" / "ref"）・
+    capacity（道の枠の数）を渡す。時間の内訳は agent の包みで推論を測り、探索器の prof（t_pool → エンジン、
+    t_sample → 抽選）か timing（dict: "engine"・"sample" → 秒）があればそれも足す。"""
     timer = timer or Timer()
     if name in ("turn", "turn_mn"):
         return TimedTurnSearcher(agent, cfg, cap, deck_pool, threads, timer=timer, mn=(name == "turn_mn"))
     if name in ("pool", "pool_ref"):
-        from lookahead.pool import PoolSearcher  # 担当 B（遅延読み込み）
+        from lookahead.pool import PoolSearcher  # 担当 B（遅延読み込み）。pool は担当 A の gravy_py.RolloutPool を使う
 
-        if name == "pool":
-            from train.envs import _import_gravy_py
-
-            pool_cls = _import_gravy_py().RolloutPool  # 担当 A
-        else:
-            from lookahead.pool_ref import PyRolloutPool as pool_cls  # 担当 B
-        s = PoolSearcher(TimedAgent(agent, timer), cfg, cap, deck_pool, threads, pool_cls=pool_cls)
+        s = PoolSearcher(TimedAgent(agent, timer), cfg, cap, deck_pool, threads, pool_kind="rust" if name == "pool" else "ref",
+                         capacity=capacity)
         s.timer = timer
         return s
     raise ValueError(f"探索器の名前は {SEARCHERS} のどれか: {name}")
@@ -166,7 +161,13 @@ def make_searcher(name: str, agent, cfg: SearchConfig, cap: dict, deck_pool: lis
 
 def _timing(searcher, total: float) -> dict:
     timer: Timer = getattr(searcher, "timer", None) or Timer()
-    for k, v in (getattr(searcher, "timing", None) or {}).items():  # 探索器が自分で測った分（pool の engine・sample など）
+    tm = dict(getattr(searcher, "timing", None) or {})  # 探索器が自分で測った分
+    prof = getattr(searcher, "prof", None) or {}  # PoolSearcher: t_pool = 溜まりの pump（エンジン）、t_sample = 抽選
+    if "t_pool" in prof:
+        tm["engine"] = tm.get("engine", 0.0) + prof["t_pool"]
+    if "t_sample" in prof:
+        tm["sample"] = tm.get("sample", 0.0) + prof["t_sample"]
+    for k, v in tm.items():
         timer.sec[k] += float(v)
     return timer.summary(total)
 
@@ -220,7 +221,7 @@ def cmd_q(a):
     qs = []
     for i, name in enumerate((a.a, a.b)):
         cfg = SearchConfig(n=a.n, max_steps=a.max_steps, seed=a.seed * 7919 + 17 + 1000 * i)  # 2 つは別の乱数の流れ
-        s = make_searcher(name, agent, cfg, cap, pool, a.threads)
+        s = make_searcher(name, agent, cfg, cap, pool, a.threads, capacity=a.capacity)
         t0 = time.time()
         with torch.inference_mode():
             qs.append(run_q(s, roots, a.chunk))
@@ -314,7 +315,8 @@ def cmd_play(a):
     decks, lev = _decks(a.gravy, a.meta)
     pool = [D.dumps(x) for x in decks]
     cfg = SearchConfig(k=a.k, n=a.n, p_min=a.p_min, c_q=a.c_q, max_steps=a.max_steps, seed=a.seed * 7919 + 17)
-    s = None if a.searcher == "plain" else make_searcher(a.searcher, agent, cfg, norm_cap(CAP), pool, a.threads)
+    s = None if a.searcher == "plain" else make_searcher(a.searcher, agent, cfg, norm_cap(CAP), pool, a.threads,
+                                                         capacity=a.capacity)
     rows = play_gravy(agent, s, decks, len(lev), a.reps, 950_000 + a.seed, a.threads, log=lambda x: print(x, flush=True))
     sm = score(rows)
     rec = dict(searcher=a.searcher, seed=a.seed, reps=a.reps, cfg=cfg.__dict__, **sm, sec=round(rows["sec"], 1),
@@ -325,6 +327,8 @@ def cmd_play(a):
         st = getattr(s, "stats", None)
         if st is not None:
             rec["stats"] = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in st.as_dict().items()}
+        if hasattr(s, "prof_dict"):  # PoolSearcher: 葉の種類・深さは溜まりの側で数える
+            rec["prof"] = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in s.prof_dict().items()}
     print(json.dumps(rec, ensure_ascii=False), flush=True)
     if a.out:
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
@@ -344,6 +348,7 @@ def main(argv=None):
         p.add_argument("--max-steps", type=int, default=200)
         p.add_argument("--threads", type=int, default=1, help="エンジンのスレッド")
         p.add_argument("--torch-threads", type=int, default=2)
+        p.add_argument("--capacity", type=int, default=256, help="pool / pool_ref の道の枠の数")
         p.add_argument("--out", default="")
     q = sub.choices["q"]
     q.add_argument("--a", default="turn", choices=SEARCHERS[:-1])
