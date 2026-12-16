@@ -100,7 +100,9 @@ class PyRolloutPool:
 
     # ---- 根を入れる ----
     def submit(self, rec: bytes, base_seed: bytes, me: int, owner: int, cands, n_worlds: int, seed: int, max_steps: int,
-               oracle: bool = False) -> int:
+               oracle: bool = False, turns: int = 1) -> int:
+        if turns != 1:
+            raise ValueError("参照実装は turns = 1 だけ（深い先読みは Rust の RolloutPool）")
         cands = np.asarray(cands, np.int64).reshape(-1)
         if len(cands) < 1 or n_worlds < 1:
             raise ValueError("候補と世界は 1 つ以上")

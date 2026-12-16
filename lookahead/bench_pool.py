@@ -369,11 +369,11 @@ def cmd_play_async(a, agent, decks, lev, cfg):
 
 def _cfg(a, suffix: str = "") -> SearchConfig:
     g = lambda k: getattr(a, k + suffix)  # noqa: E731
-    ex = {k: g(k) for k in ("n_extra", "z_extend", "z_gate", "greedy_me", "hand_m") if hasattr(a, k + suffix)}
+    ex = {k: g(k) for k in ("n_extra", "z_extend", "z_gate", "greedy_me", "hand_m", "turns") if hasattr(a, k + suffix)}
     return SearchConfig(k=g("k"), n=g("n"), p_min=g("p_min"), c_q=g("c_q"), max_steps=a.max_steps, seed=a.seed * 7919 + 17,
                         rollout_greedy=a.rollout_greedy, n_extra=ex.get("n_extra", 0), z_extend=ex.get("z_extend", 0.0),
                         z_gate=ex.get("z_gate", 0.0), rollout_greedy_me=bool(ex.get("greedy_me", False)),
-                        hand_m=ex.get("hand_m", 0))
+                        hand_m=ex.get("hand_m", 0), turns=ex.get("turns", 1))
 
 
 def cmd_h2h(a):
@@ -457,7 +457,7 @@ def main(argv=None):
             p.add_argument("--diag-oracle-a", action="store_true",
                            help="診断専用: A は決定化せず本物の局面で試し打ち（相手の手札が分かったときの天井。報告の数字には使わない）")
             p.add_argument("--hand-model", default="", help="手札モデル（lookahead.handmodel train の出力）。--hand-m と使う")
-            ext = (("n-extra", 0), ("z-extend", 0.0), ("z-gate", 0.0), ("greedy-me", 0), ("hand-m", 0))
+            ext = (("n-extra", 0), ("z-extend", 0.0), ("z-gate", 0.0), ("greedy-me", 0), ("hand-m", 0), ("turns", 1))
             for k, v in ext:
                 p.add_argument(f"--{k}", type=type(v), default=v)
             for k, v in (("k", 6), ("n", 8), ("p-min", 0.01), ("c-q", 100.0)) + ext:

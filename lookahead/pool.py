@@ -174,11 +174,11 @@ class PoolSearcher:
         seed = self._seed_for(r, 0)
         ws = self._hand_worlds(r, cfg, me, seed)
         if ws is not None:
-            rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps, world_seeds=ws)
+            rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps * cfg.turns, world_seeds=ws, turns=cfg.turns)
         elif r.get("oracle"):  # 診断専用（lookahead/diag_oracle.py）: 決定化せず本物の局面で試し打ち
-            rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps, oracle=True)
+            rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps * cfg.turns, oracle=True, turns=cfg.turns)
         else:
-            rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps)
+            rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps * cfg.turns, turns=cfg.turns)
         self._roots[rid] = r
         return rid
 
@@ -252,7 +252,7 @@ class PoolSearcher:
                 me = int(r["me"])
                 owner = me if r["my_turn"] else 1 - me
                 seed = self._seed_for(r, 1)
-                nrid = self.pool.submit(r["rec"], r["base_seed"], me, owner, r["cands"], cfg.n_extra, seed, cfg.max_steps,
+                nrid = self.pool.submit(r["rec"], r["base_seed"], me, owner, r["cands"], cfg.n_extra, seed, cfg.max_steps * cfg.turns, turns=cfg.turns,
                                         **({"oracle": True} if r.get("oracle") else {}))
                 self._roots[nrid] = r
                 return None

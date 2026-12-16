@@ -58,6 +58,12 @@ struct Lane {
     /// この道で出した方策の行の数（抽選の種の k）
     k: u32,
     max_steps: u32,
+    /// 葉にするまでに越える手番の替わりの数（1 = 今のターンの終わり、2 = 次の相手（または自分）のターンの終わりまで）
+    turns: u32,
+    /// 今の手番の持ち主（替わりを数えるため）
+    cur: u8,
+    /// 越えた手番の替わりの数
+    cross: u32,
     act: usize,
     /// 終局の値（me から見て）
     term: f32,
@@ -75,6 +81,7 @@ struct Root {
     owner: u8,
     rs: u64,
     max_steps: u32,
+    turns: u32,
     /// (c, w) ごとの値（c 主、w 従）
     vals: Vec<f32>,
     remaining: usize,
@@ -188,11 +195,12 @@ pub fn pol_key(rs: u64, w: u32, k: u32) -> u64 {
     splitmix64(splitmix64(rs.wrapping_add(0x6b65_7900_0000_0000) ^ splitmix64(w as u64)) ^ k as u64)
 }
 
-/// 葉か: 手番の持ち主 owner と違う席が my_turn=1（obs.rs の my_turn = (main == 見る席)）で判断する局面。
+/// 手番が替わったか: 今の持ち主 cur と違う席が my_turn=1（obs.rs の my_turn = (main == 見る席)）で判断する局面。
+/// turns = 1 なら最初の替わりが葉（今までの「ターンの持ち主 owner と違う席が my_turn=1 で判断する局面」と同じ）。
 #[inline]
-fn is_leaf(e: &GravyEnv, owner: u8) -> bool {
+fn turn_changed(e: &GravyEnv, cur: u8) -> bool {
     let s = e.g.to_act();
-    e.g.main == s && s != owner
+    e.g.main == s && s != cur
 }
 
 impl LanePool {
@@ -216,6 +224,9 @@ impl LanePool {
             depth: 0,
             k: 0,
             max_steps: 0,
+            turns: 1,
+            cur: 0,
+            cross: 0,
             act: 0,
             term: 0.0,
             rs: 0,
@@ -273,7 +284,11 @@ impl LanePool {
         max_steps: u32,
         oracle: bool,
         world_seeds: Option<&[u64]>,
+        turns: u32,
     ) -> Result<u64, String> {
+        if turns == 0 {
+            return Err("turns は 1 以上".into());
+        }
         if let Some(ws) = world_seeds {
             if ws.len() != n_worlds {
                 return Err(format!("world_seeds の長さ {} != n_worlds {n_worlds}", ws.len()));
@@ -319,6 +334,7 @@ impl LanePool {
                     owner: 0,
                     rs: 0,
                     max_steps: 0,
+                    turns: 1,
                     vals: Vec::new(),
                     remaining: 0,
                 });
@@ -354,6 +370,7 @@ impl LanePool {
         r.owner = owner;
         r.rs = rs;
         r.max_steps = max_steps;
+        r.turns = turns;
         r.vals.clear();
         r.vals.resize(cands.len() * n_worlds, 0.0);
         r.remaining = cands.len() * n_worlds;
@@ -442,6 +459,9 @@ impl LanePool {
                     ln.owner = r.owner;
                     ln.rs = r.rs;
                     ln.max_steps = r.max_steps;
+                    ln.turns = r.turns;
+                    ln.cur = r.owner;
+                    ln.cross = 0;
                     ln.depth = 0;
                     ln.k = 0;
                     ln.act = r.cands[c as usize] as usize;
@@ -518,7 +538,11 @@ impl LanePool {
                             -1.0
                         };
                         EV_TERM
-                    } else if is_leaf(&ln.env, ln.owner) {
+                    } else if turn_changed(&ln.env, ln.cur) && {
+                        ln.cur = ln.env.g.main;
+                        ln.cross += 1;
+                        ln.cross >= ln.turns
+                    } {
                         EV_LEAF
                     } else if ln.depth >= ln.max_steps {
                         EV_CAP
@@ -788,7 +812,7 @@ pub mod py {
 
         /// 根を受け付けて rid を返す（下の LanePool::submit）。cands は int64 の 1 次元。
         #[allow(clippy::too_many_arguments)]
-        #[pyo3(signature = (rec, base_seed, me, owner, cands, n_worlds, seed, max_steps = 200, oracle = false, world_seeds = None))]
+        #[pyo3(signature = (rec, base_seed, me, owner, cands, n_worlds, seed, max_steps = 200, oracle = false, world_seeds = None, turns = 1))]
         fn submit(
             &mut self,
             py: Python<'_>,
@@ -802,6 +826,7 @@ pub mod py {
             max_steps: u32,
             oracle: bool,
             world_seeds: Option<PyReadonlyArray1<'_, u64>>,
+            turns: u32,
         ) -> PyResult<u64> {
             let c = cands.as_slice().map_err(|_| PyValueError::new_err("cands は連続した int64"))?.to_vec();
             let ws: Option<Vec<u64>> = match world_seeds {
@@ -809,7 +834,7 @@ pub mod py {
                 None => None,
             };
             let core = &mut self.core;
-            py.detach(|| core.submit(rec, base_seed, me, owner, &c, n_worlds, seed, max_steps, oracle, ws.as_deref())).map_err(PyValueError::new_err)
+            py.detach(|| core.submit(rec, base_seed, me, owner, &c, n_worlds, seed, max_steps, oracle, ws.as_deref(), turns)).map_err(PyValueError::new_err)
         }
 
         /// 前回の行への答え（pol_actions int64 (P,)、values float32 (V,)。最初は空）を渡して道を進め、dict を返す:
@@ -1027,7 +1052,7 @@ mod tests {
         for (i, (rec, e)) in rs.iter().enumerate() {
             let me = e.g.to_act();
             let owner = if e.g.main == me { me } else { 1 - me };
-            p.submit(rec, &[0u8; 8], me, owner, &cands_of(e, 3), nw, 1000 + i as u64, ms, false, None).unwrap();
+            p.submit(rec, &[0u8; 8], me, owner, &cands_of(e, 3), nw, 1000 + i as u64, ms, false, None, 1).unwrap();
         }
     }
 
@@ -1072,7 +1097,7 @@ mod tests {
         let (rec, e) = roots(&c, 1).pop().unwrap();
         let mut p = LanePool::new(8, 1, 0, c).unwrap();
         let me = e.g.to_act();
-        let rid = p.submit(&rec, &[0; 8], me, me, &cands_of(&e, 1), 5, 3, 200, false, None).unwrap();
+        let rid = p.submit(&rec, &[0; 8], me, me, &cands_of(&e, 1), 5, 3, 200, false, None, 1).unwrap();
         let d = drive(&mut p, 0.5);
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].0, rid);
@@ -1091,7 +1116,7 @@ mod tests {
         let mut p = LanePool::new(16, 2, 1, c.clone()).unwrap();
         for (i, (rec, e)) in rs.iter().enumerate() {
             let me = e.g.to_act();
-            p.submit(rec, &[0; 8], me, me, &cands_of(e, 3), 4, i as u64, 200, false, None).unwrap();
+            p.submit(rec, &[0; 8], me, me, &cands_of(e, 3), 4, i as u64, 200, false, None, 1).unwrap();
         }
         let d = drive(&mut p, 1.0);
         let s = p.stats;
@@ -1121,7 +1146,7 @@ mod tests {
             let mut p = LanePool::new(32, 2, 4, c).unwrap();
             for (i, (rec, e)) in rs.iter().enumerate() {
                 let me = e.g.to_act();
-                p.submit(rec, &[0; 8], me, me, &cands_of(e, 2), 3, i as u64, 200, false, None).unwrap();
+                p.submit(rec, &[0; 8], me, me, &cands_of(e, 2), 3, i as u64, 200, false, None, 1).unwrap();
             }
             let d = drive(&mut p, 0.7);
             assert_eq!(p.stats.leaves_terminal, p.stats.lanes_done);
@@ -1154,7 +1179,7 @@ mod tests {
         }
         // 候補が非合法
         let (rec, e) = &rs[0];
-        assert!(p.submit(rec, &[0; 8], e.g.to_act(), 0, &[GravyEnv::N_ACTIONS as i64 + 5], 1, 0, 10, false, None).is_err());
-        assert!(p.submit(&rec[1..], &[0; 8], 0, 0, &[0], 1, 0, 10, false, None).is_err());
+        assert!(p.submit(rec, &[0; 8], e.g.to_act(), 0, &[GravyEnv::N_ACTIONS as i64 + 5], 1, 0, 10, false, None, 1).is_err());
+        assert!(p.submit(&rec[1..], &[0; 8], 0, 0, &[0], 1, 0, 10, false, None, 1).is_err());
     }
 }
