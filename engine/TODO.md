@@ -66,6 +66,18 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
     NetworkingLibraries.php:2857-2862、CardDictionary.php:780-785、PlayAbilities.php:804-811。行動の種類を足すかの判断は親に任せる）。
   - CS_NumAttackCardsBlocked はブロックの確定（on_block_resolve）でまとめて数える（Talishar は B の PlayCard ごと。B の間に読む所は無い）。
   - Overpower は Machinations の効果だけ見る（このプールで Overpower を与える他のカードは無い）。CachedNumActionBlocked でなく今の値を数える。
+- **v3 担当 J（3 回目、cards/viserai_j.rs）**:
+  - 実装: Sonata Fantasmia（X コスト）。DYNPITCH をフェイズ 36（PH_J_DYNPITCH）にし、数の入力は A_CHOOSE の Z_K2_MISC の番号
+    （DYN_BASE 5 + X/2。正規化入力 {"t":"number","value":X}）。選択肢は "0,2,…,20" のうち払える X だけ（払えない X は P で行き止まり）。
+    X は支払い中の層の target に持つ（$resourcesPaid = CS_DynCostResolved、NetworkingLibraries.php:2903）。CS_LastDynCost・CS_DynCostResolved の
+    class state は持たない（このプールで読むのは Sonata だけ）。記録 96 局（j_a 対 levia_all_a、席の入れ替え込み、seed 9100〜9147・9150〜9197）で
+    94 局一致（g9159 は既知の Gate の対象の自動選択、g9195 は A_ORDER の上限）。X は 2〜8 まで出た（12 以上の 3 枚捨ては単体テストだけ）。
+  - 未実装（implemented = false）: Runeblood Barrier。コードは入れた（場に出たら Runechant 4、行動フェイズの始めの DESTROY の誘発、
+    防ぐ選択に MYAURAS（Z_K3、prompt_card = Barrier）、使った数 Player.vkj_barrier_used を FINALIZEDAMAGE で戻す）が、記録
+    （/tmp/vk/rec_j2・rec_j3、j_b デッキ）で合わない: Talishar では Runechant を壊す選択（PayDamagePreventionCost、CRUCards.php:1952-1958）が
+    MAYCHOOSEMULTIZONE（パスあり。dqVars の may が前の Await から残る？）で、ダメージの確定（FINALIZEDAMAGE）の後に出て、1 回選ぶと全部壊れる
+    （rec_j2/g9274 #25）。エンジンは確定の前に CHOOSEMZ を n 回（1 択なので自動）。原因は切り分けていない。
+  - 未実装: Runechant of Lust（担当 F の項のとおり。IsRunechant で数え方が全部変わる）。
 - **v3 K3（担当 D、cards/viserai_k3.rs）の残り**:
   - 未実装（implemented = false。**担当 H が Call for Backup・Permanent Interment・Deep Recesses を実装**、下の「v3 担当 H」）: Call for Backup（防御時の誘発で墓地の攻撃 1〜2 枚を MULTICHOOSEDISCARD、相手が 1 枚を選んで追放・残りを
     デッキの上。CardLogic.php:4066-4092。複数選択の判断点の作りが要る）、Permanent Interment（攻撃時に払う量の BUTTONINPUT →

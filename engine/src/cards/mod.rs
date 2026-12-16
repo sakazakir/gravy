@@ -39,6 +39,7 @@ pub mod viserai_h; // v3 担当 H: Call for Backup・Deep Recesses・Permanent I
 pub mod viserai_i; // v3 担当 I（2 回目）: Spoiled Skull など Levia 側
 pub mod viserai_l; // v3 担当 L（3 回目）: Consuming Appetite・Nourishing Emptiness・Swing Big・Quicken
 pub mod viserai_k; // v3 担当 K（3 回目）: Haunting Rendition・Shelter from the Storm
+pub mod viserai_j; // v3 担当 J（3 回目）: Sonata Fantasmia（X コスト）
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
 // ---- カード固有の決定キュー操作（100 以上）----
@@ -110,6 +111,7 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     // v3 担当 L: Consuming Appetite は K1 の windup・Hunger（K2）の攻撃、Swing Big は相手に Quicken を作らせる
     t[FAM_VISERAI_L as usize] = FT_VISERAI | viserai_l::FT_VISERAI_L | FT_LEVIA | FT_LEVIA_K1 | FT_LEVIA_K2 | FT_GRAVE_BANISH | FT_BLOOD_DEBT;
     t[FAM_VISERAI_K as usize] = FT_VISERAI; // v3 担当 K
+    t[FAM_VISERAI_J as usize] = FT_VISERAI | FT_LEVIA_K2; // v3 担当 J（Runechant・追放からのプレイ）
     t
 };
 
@@ -641,6 +643,7 @@ pub fn play_cost(_g: &Game, card: CardId, from: u8, ability: u8) -> i8 {
             if let Some(c) = levia_k1::play_cost(card, from, ability) { return c; } // v2 K1
             if let Some(c) = viserai_k2::play_cost(_g, card, from) { return c; } // v3 C: SelfCostModifier
             if let Some(c) = viserai_g::play_cost(_g, card, from) { return c; } // v3 担当 G: Usurp the Shadow Throne
+            if let Some(c) = viserai_j::play_cost(_g, card) { return c; } // v3 担当 J: Sonata Fantasmia（X）
             ci(card).cost.max(0)
         }
     }
@@ -689,6 +692,9 @@ pub fn add_prepitch_dq(g: &mut Game, card: CardId, from: u8, _idx: u8) {
         _ if viserai_k::modal(card) => viserai_k::add_prepitch_dq(g, card, from), // v3 担当 K
         F_HAND | F_ARS | F_BANISH if levia_k1::modal(card) => levia_k1::add_prepitch_dq(g, card, from), // v2 K1
         _ => {}
+    }
+    if g.feat & FT_VISERAI != 0 {
+        viserai_j::add_prepitch_dq(g, card); // v3 担当 J: DYNPITCH（AddPrePitchDecisionQueue の後、NetworkingLibraries.php:2858-2860）
     }
 }
 
@@ -898,6 +904,9 @@ pub fn resolve_permanent(g: &mut Game, card: CardId, from: u8, player: u8) {
         g.p[pl].add_ally(Ally { card, status: 2, life: info.ally_health, tapped: false, uid, power: 0 });
     } else if info.sub == SUB_AURA {
         g.p[pl].auras.push(card);
+        if card == RUNEBLOOD_BARRIER_YELLOW {
+            viserai_j::enters_arena(g, player); // v3 担当 J: EntersArenaAbility（CRUCards.php:1919-1921）
+        }
     }
 }
 
@@ -1075,6 +1084,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_VISERAI_G => viserai_g::play_ability(g, l), // v3 担当 G
                 FAM_VISERAI_H => viserai_h::play_ability(g, l), // v3 担当 H
                 FAM_VISERAI_L => viserai_l::play_ability(g, l), // v3 担当 L: Swing Big
+                FAM_VISERAI_J => viserai_j::play_ability(g, l), // v3 担当 J
                 _ => {}
             },
         },
@@ -1556,6 +1566,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             FAM_VISERAI_K3 => viserai_k3::process_trigger(g, l), // v3 K3
             FAM_VISERAI_K5 => viserai_k5::process_trigger(g, l), // v3 K5
             FAM_VISERAI_F => viserai_f::process_trigger(g, l), // v3 担当 F
+            FAM_VISERAI_J => viserai_j::process_trigger(g, l), // v3 担当 J
             FAM_VISERAI_G => viserai_g::process_trigger(g, l), // v3 担当 G
             FAM_VISERAI_H => viserai_h::process_trigger(g, l), // v3 担当 H
             FAM_VISERAI_L => viserai_l::process_trigger(g, l), // v3 担当 L: Nourishing Emptiness・Quicken
@@ -1969,6 +1980,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if viserai_h::is_my_op(op) => viserai_h::exec_op(g, f, last), // v3 担当 H
         op if viserai_i::is_my_op(op) => viserai_i::exec_op(g, f, last), // v3 I
         op if viserai_k::is_my_op(op) => viserai_k::exec_op(g, f, last), // v3 担当 K
+        op if viserai_j::is_my_op(op) => viserai_j::exec_op(g, f, last), // v3 担当 J
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

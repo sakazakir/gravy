@@ -181,9 +181,6 @@ reach_of_the_abyss
 
 [viserai_f]
 spellbound_creepers
-runechant_of_lust_yellow
-runeblood_barrier_yellow
-sonata_fantasmia_blue
 machinations_of_dominion_blue
 seven_sin_nebula
 
@@ -211,3 +208,8 @@ quicken
 [viserai_k]
 haunting_rendition_red
 shelter_from_the_storm_red
+
+[viserai_j]
+sonata_fantasmia_blue
+runechant_of_lust_yellow
+runeblood_barrier_yellow

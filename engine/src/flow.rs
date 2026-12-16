@@ -358,6 +358,7 @@ impl Game {
             OP_DMGPREV_OPTS => self.dmgprev_opts(f),
             OP_DMGPREV_DO => self.dmgprev_do(f, last),
             OP_FINALIZEDAMAGE => {
+                self.p[f.player as usize].vkj_barrier_used = 0; // v3 担当 J: ResetAuraStatus（GameLogic.php:2478）
                 let dmg = self.dqvar_damage();
                 if dmg > 0 {
                     self.lose_life(f.player, dmg);
@@ -510,11 +511,13 @@ impl Game {
                 self.n_opts += 1;
             }
         }
+        // v3 担当 J: Runeblood Barrier（MYAURAS が CURRENTTURNEFFECTS より先。CoreLogic.php:3459-3464）
+        let barrier = self.feat & FT_VISERAI != 0 && cards::viserai_j::dmgprev_auras(self, f.player);
         if self.n_opts == 0 {
             return Ret::Static(Lr::Pass);
         }
         self.phase = PH_CHOOSEMZ;
-        self.prompt_card = cards::effect_card(self.eff[self.opts[0].idx() as usize].id);
+        self.prompt_card = if barrier { RUNEBLOOD_BARRIER_YELLOW } else { cards::effect_card(self.eff[self.opts[0].idx() as usize].id) };
         Ret::Prompt
     }
 
@@ -535,10 +538,16 @@ impl Game {
                 }
             }
         }
+        // v3 担当 J: Runeblood Barrier（AuraTakeDamageAbility → PermDamagePreventionAmount、CRUCards.php:1937-1944）
+        let barrier = if let Lr::Mz(cards::levia_k3::Z_K3, i) = last { cards::viserai_j::barrier_prevent(self, f.player, i as usize, dmg) } else { 0 };
+        dmg -= barrier as i16;
         let dmg = dmg.max(0);
         self.dqvar[1] = Lr::Num(dmg);
         if dmg > 0 {
             self.add_damage_prevention_selection(f.player, dmg);
+        }
+        if barrier > 0 {
+            cards::viserai_j::barrier_pay(self, f.player, barrier); // PayDamagePreventionCost（次の選択より先、GameLogic.php:3196-3198）
         }
         Ret::Static(last)
     }
@@ -749,6 +758,10 @@ impl Game {
                 self.process_dq();
             }
             LK_STARTTURN => {
+                // StartActionPhaseAbilities（CardLogic.php:693-694 → CoreLogic.php:430-434）
+                if self.feat & FT_VISERAI != 0 {
+                    cards::viserai_j::start_action_phase(self); // v3 担当 J: Runeblood Barrier
+                }
                 self.process_dq();
             }
             LK_ABILITY => {

@@ -255,6 +255,7 @@ pub fn phase_name(p: u8) -> &'static str {
         crate::cards::viserai_g::PH_VG_MULTI => "MULTICHOOSETHEIRDISCARD", // v3 担当 G
         crate::cards::viserai_i::PH_I_MULTIBAN => "MULTICHOOSEBANISH", // v3 I: Spoiled Skull
         crate::cards::viserai_k::PH_VK_SHOWDECK => "MULTISHOWCARDSDECK", // v3 担当 K: Sinspeaker
+        crate::cards::viserai_j::PH_J_DYNPITCH => "DYNPITCH", // v3 担当 J: Sonata Fantasmia
         _ => "?",
     }
 }
@@ -319,6 +320,9 @@ pub struct Player {
     pub vk1: crate::cards::viserai_k1::State,
     /// v3 担当 F（cards/viserai_f.rs）: CS_NextNAAInstant・CS_NumAttackCardsAttacked/Blocked・CS_NumPlayedFromBanish
     pub vkf: crate::cards::viserai_f::State,
+    /// v3 担当 J（cards/viserai_j.rs）: このダメージで防ぐのに使った Runeblood Barrier の数（オーラの Status 1。FINALIZEDAMAGE の
+    /// ResetAuraStatus で 0 に戻す。CoreLogic.php:797-809、GameLogic.php:2478）
+    pub vkj_barrier_used: u8,
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
     /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
     pub card_adj: i8,
