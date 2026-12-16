@@ -122,7 +122,11 @@ class TurnSearcher:
     def _sample(self, lg: torch.Tensor) -> np.ndarray:
         if self.cfg.rollout_greedy:
             return lg.argmax(-1).numpy()
-        return torch.multinomial(torch.softmax(lg, -1), 1, generator=self.gen).squeeze(-1).numpy()
+        # train.model.sample_masked と同じ逆累積分布（1 行に乱数 1 個）。torch.multinomial より速い（プロファイルで 38% → 小）。
+        # 乱数は自分の Generator から引くので種で再現できる。塞いだ行動は確率 0 で累積が平らなので u > 0 なら選ばれない。
+        c = torch.softmax(lg, -1).cumsum(-1)
+        u = torch.rand(c.shape[0], 1, generator=self.gen, dtype=c.dtype).clamp_(min=1e-7) * c[:, -1:]
+        return torch.searchsorted(c, u).squeeze(-1).clamp_(max=lg.shape[-1] - 1).numpy()
 
     # ---- 探索 ----
     def candidates(self, logits_row: torch.Tensor) -> np.ndarray:
