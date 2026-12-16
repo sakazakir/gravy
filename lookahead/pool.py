@@ -186,6 +186,8 @@ class PoolSearcher:
     def _hand_worlds(self, r: dict, cfg: SearchConfig, me: int, seed: int) -> np.ndarray | None:
         """手札の推理（cfg.hand_m > 0）: 一様な世界 hand_m 個の相手の手札側を手札モデルで点数にし、重みで cfg.n 個を選び直した
         決定化の種。しないときは None。"""
+        if cfg.hand_m > 0 and self.hand_model is None and not r.get("oracle"):
+            raise ValueError("cfg.hand_m > 0 には hand_model が要る（bench_pool h2h --hand-model）")
         if cfg.hand_m <= 0 or self.hand_model is None or r.get("oracle"):
             return None
         from .handmodel import resample
@@ -236,7 +238,7 @@ class PoolSearcher:
                 v = np.concatenate([r.pop("v_prev"), v], axis=1)
             q = v.mean(1)
             sc = logp + cfg.c_q * q
-            order = np.argsort(-sc)
+            order = np.argsort(-sc, kind="stable")  # 同点は先頭（argmax と同じ）
             b, s2 = int(order[0]), int(order[1])
             nw = v.shape[1]
 

@@ -5,7 +5,7 @@
 リポジトリの CLAUDE.md と DESIGN.md を最初に読むこと（性能最優先、1 手の中で動的確保しない、判断点は Talishar と 1:1、重いテストは #[ignore]/slow）。
 
 ## 背景（測定済み）
-- 今の先読み lookahead/turn.py（TurnSearcher）: 方策で p≥0.03 が 2 手以上の判断で、上位 K≤6 手 × N=8 決定化世界
+- 今の先読み lookahead/turn.py（TurnSearcher）: 方策で p≥p_min（既定 0.01、12-16 に 0.03 から）が 2 手以上の判断で、上位 K≤6 手 × N=8 決定化世界
   （determinize、全候補で同じ世界）を、手番の持ち主が替わる（相手が my_turn=1 で最初に判断する）まで両者の方策（温度 1 の抽選）で試し打ち、
   葉は価値ネット（cobs、席で符号）、途中終局は結果、max_steps 200 で打ち切り。q = 世界の平均、選ぶ手 argmax log π + c_q·q（c_q 25）。
 - 手元 4 コアのプロファイル: torch.multinomial 38%、ネット 38%、エンジン 11%、Python その他 11%。試し打ちの 1 回の推論は平均 14 行（バッチが痩せる）。

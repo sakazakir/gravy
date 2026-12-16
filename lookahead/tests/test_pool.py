@@ -241,15 +241,15 @@ def test_extra_worlds_gate_and_greedy_me():
     ext = SearchConfig(k=3, n=4, p_min=0.0, seed=5, n_extra=4, z_extend=1e9)  # 全部の根に 4 世界を足す
     acts_r, rr, sr = _choose("rust", ext, roots, dpool, cap)
     acts_f, rf, sf = _choose("ref", ext, roots, dpool, cap)
-    # 世界ごとの q の差の SE が 0 の根（全世界で同じ値）は足さない。浮動小数の端数で SE が 0 になる根の数は
-    # 前に走ったテストの torch のスレッド数で変わるので、件数は「ほぼ全部」で見る
-    assert acts_r == acts_f and sr.stats.searches > 0 and sr.stats.extended >= sr.stats.searches - 2
+    # 世界ごとの q の差の SE が 0 の根（全世界で同じ値）は足さない。SE が 0 になる根の数は前に走ったテストの
+    # torch の状態で変わるので、件数は rust == ref と「足した根だけ q が変わる」で見る
+    assert acts_r == acts_f and sr.stats.searches > 0 and sr.stats.extended == sf.stats.extended > 0
     n_diff = 0
     for a, b, c in zip(r0, rr, rf):
         if "q" in b:
             np.testing.assert_allclose(b["q"], c["q"], atol=1e-5)
             n_diff += not np.allclose(a["q"], b["q"])  # 8 世界の平均（最初の 4 世界は同じ、足した 4 世界は別の種）
-    assert n_diff >= sr.stats.extended - 2 > 0
+    assert n_diff == sr.stats.extended
     # 関門を無限にすると方策の 1 位から替えない
     _, rg, sg = _choose("rust", SearchConfig(k=3, n=4, p_min=0.0, seed=5, z_gate=1e9), roots, dpool, cap)
     assert sg.stats.changed == 0 and all(int(r["action"]) == int(r["cands"][0]) for r in rg if "q" in r)
