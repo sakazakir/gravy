@@ -68,6 +68,7 @@ pub fn reset_turn(p: &mut Player) {
     p.gates = 0;
     p.health_lost = 0;
     p.bd_attacks = 0;
+    p.arc_dealt = 0;
 }
 
 // ======================= Runechant =======================
@@ -317,6 +318,10 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 _ => 0,
             };
             let dmg = (f.p as i16 - prevented).max(0);
+            // ARCANEHITEFFECT（GameLogic.php:1867-1869）: 与えた側の CS_ArcaneDamageDealt に DealDamageAsync の戻り値（選んで防ぐ前の量）を足す。
+            // Talishar はダメージの解決の後に足すが、間で読むものは無いのでここで足す（v3 K3: Sigil of Suffering）
+            let src = 1 - pl;
+            g.p[src].arc_dealt = g.p[src].arc_dealt.saturating_add(dmg.clamp(0, 255) as u8);
             g.prepend_dq(OP_DEALDAMAGE, p, dmg as u16, false);
             Ret::Static(last)
         }

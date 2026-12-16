@@ -46,6 +46,8 @@ fn obs_and_effect_tables_unchanged() {
 
 // v3（Viserai の土台）: カードの表が 198 種に（NC）、末尾に v3. の区間（Runechant の数・誘発、変身、Gate・失ったライフの数、秘術ダメージ）。
 // v2 の値は OBS_DIM 5808・layout 0x74a250b7390044d6（効果の表は変わらない）
-const OBS_DIM_BEFORE: usize = 9198;
-const LAYOUT_BEFORE: u64 = 0xb511ba187b6ed45b;
-const EFFECTS_BEFORE: u64 = 0xf809c538ccc1e4d8;
+// v3 K3（担当 D）: 効果 4 種（Looking for a Scrap 3 色・Pummel、ID 181〜184）を区間 G に。前は OBS_DIM 9198・layout 0xb511ba187b6ed45b・
+// effects 0xf809c538ccc1e4d8（他の担当の効果と合わせるときは親が測り直す）
+const OBS_DIM_BEFORE: usize = 9206;
+const LAYOUT_BEFORE: u64 = 0x1b722a41ed3a548d;
+const EFFECTS_BEFORE: u64 = 0xd9576d2f5f1c2ea;

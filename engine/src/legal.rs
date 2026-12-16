@@ -371,7 +371,7 @@ impl Game {
         // HasPlayableCard は戦闘連鎖の今のリンクのカードも IsPlayable("CC") で見る（AI/PlayerMacros.php:556-561）。
         // 防御リアクションは CanPlayAsInstant が場所を問わず真になるので、連鎖上の Blood in the Water でも
         // 防御側は「出せるカードがある」扱いになり、自動パスされない（合法手はパスだけ）。
-        if p == self.def() && self.is_hero_attack_target() && cards::dr_window(self, phase) {
+        if p == self.def() && self.is_hero_attack_target() && cards::dr_window(self, phase) && !(self.feat & FT_VISERAI != 0 && cards::viserai_k3::dr_blocked(self)) {
             for c in &self.chain[..self.n_chain as usize] {
                 if c.card != 0 && crate::cards_gen::CARDS[c.card as usize].ty == TY_DR {
                     return true;

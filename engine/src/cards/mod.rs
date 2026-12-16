@@ -27,6 +27,7 @@ pub mod levia_k1; // v2 K1: IAR の Shadow Brute の攻撃 12 枚＋トークン
 pub mod levia_k2; // v2 K2: 大きい効果（Horror・Soul Harvest・Doomsday＋Blasmophet・Deadwood・Beast Within・Pull・Rites・Goremass）
 pub mod levia; // v2: Levia の土台（武器・追放・Blood Debt・無作為）と基本のカード
 pub mod levia_k3; // v2 K3: 装備・汎用・Gravy 側の対 Levia のカード（Hooves、Skullcap、Flesh Bag、Smashup、Bellow、Circlet、Flexors、Exorcism、Base of the Mountain、Gusto）
+pub mod viserai_k3; // v3 K3: 汎用・Runeblade の汎用・Shadow のカード（Fate Foreseen、Scrap、Pull 赤、Dam、Pummel、Sigil、C&C、Overcrowded）
 pub mod viserai; // v3: Viserai の土台（Runechant・秘術ダメージ・Arcane Barrier・ヒーローの変身・Reaping Blade・Grasp）
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
@@ -287,10 +288,14 @@ pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from:
 /// hand_playable の v2 の局の分（カードのモジュールの判定の後に共通の判定）。
 #[inline(never)]
 fn hand_playable_v2(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
+    if g.feat & FT_VISERAI != 0 && ci(c).ty == TY_DR && viserai_k3::dr_blocked(g) {
+        return false; // v3 K3: Command and Conquer（IsDefenseReactionPlayable、CardDictionary.php:3283-3295）
+    }
     let r = match family(c) {
         FAM_LEVIA => levia::hand_playable(g, p, c, phase, main_ok, from, strict), // v2
         FAM_LEVIA_K1 => levia_k1::hand_playable(g, p, c, phase, main_ok, from, strict), // v2 K1: 能力か攻撃かを選ぶカード
         FAM_LEVIA_K2 => levia_k2::hand_playable(g, p, c, phase, main_ok, from, strict), // v2 K2
+        FAM_VISERAI_K3 => viserai_k3::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 K3: Pummel（AR）
         _ => None,
     };
     if let Some(r) = r {
@@ -698,6 +703,9 @@ pub fn pay_additional_costs(_g: &mut Game, _card: CardId, _from: u8, _idx: u8) {
     if _g.feat & FT_LEVIA_K2 != 0 {
         levia_k2::pay_additional_costs(_g, _card, _from, _idx); // v2 K2
     }
+    if _g.feat & FT_VISERAI != 0 {
+        viserai_k3::pay_additional_costs(_g, _card, _from); // v3 K3: Looking for a Scrap
+    }
 }
 
 /// PlayCard の支払いの後（ブロック以外）の誘発（MainCharacterPlayCardAbilities・AuraPlayAbilities・CardPlayTrigger…、
@@ -969,6 +977,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_LEVIA_K2 => levia_k2::play_ability(g, l), // v2 K2
                 FAM_LEVIA_K3 => levia_k3::play_ability(g, l), // v2 K3
                 FAM_VISERAI => viserai::play_ability(g, l), // v3
+                FAM_VISERAI_K3 => viserai_k3::play_ability(g, l), // v3 K3
                 _ => {}
             },
         },
@@ -1087,6 +1096,9 @@ pub fn on_block_resolve(g: &mut Game, card: CardId, player: u8, _i: usize) {
     if g.feat & FT_LEVIA_K3 != 0 {
         levia_k3::on_block_resolve(g, card, player, _i); // v2 K3
     }
+    if g.feat & FT_VISERAI != 0 {
+        viserai_k3::on_block_resolve(g, card, player, _i); // v3 K3: Dam the Shadowake・Overcrowded
+    }
 }
 
 // ======================= コンバットの値 =======================
@@ -1161,6 +1173,7 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
         id if levia_k1::is_my_effect(id) => levia_k1::combat_effect_active(g, id), // v2 K1
         id if levia_k2::is_my_effect(id) => levia_k2::combat_effect_active(id), // v2 K2
         id if levia_k3::is_my_effect(id) => levia_k3::combat_effect_active(g, e), // v2 K3
+        id if viserai_k3::is_my_effect(id) => viserai_k3::combat_effect_active(id), // v3 K3
         _ => false,
     }
 }
@@ -1222,6 +1235,9 @@ pub fn hit_effects(g: &mut Game, hero: bool) {
     if a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED {
         g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: a.card, ability: TR_HIT, ..Default::default() });
     }
+    if g.feat & FT_VISERAI != 0 {
+        viserai_k3::hit_effects(g, hero); // v3 K3: Command and Conquer（攻撃のカード自身）
+    }
     // 攻撃に付いた効果のヒット時の誘発は、今ターンの効果を後ろから見て積む（NetworkingLibraries.php:2044-2050）
     // v1.1 K1: Loot the Hold / Arsenal と並びを混ぜるため、cc_hit_seq ではなく今ターンの効果（active）を後ろから見る
     if g.feat & FT_LEVIA_K2 != 0 {
@@ -1231,6 +1247,9 @@ pub fn hit_effects(g: &mut Game, hero: bool) {
         levia_k3::attack_hit_triggers(g, hero); // v2 K3: 攻撃のカード自身の命中時（Violent Gusto）
     }
     v11_k1::effect_hit_triggers(g, m);
+    if g.feat & FT_VISERAI != 0 {
+        viserai_k3::effect_hit_triggers(g, hero); // v3 K3: Pummel の効果
+    }
     if g.feat & FT_LEVIA_K3 != 0 {
         levia_k3::buff_hit_triggers(g, hero); // v2 K3: 攻撃のバフ（Exorcism）の命中時
     }
@@ -1379,6 +1398,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             FAM_LEVIA_K2 => levia_k2::process_trigger(g, l), // v2 K2
             FAM_LEVIA_K3 => levia_k3::process_trigger(g, l), // v2 K3（トークンの Vigor は誘発にならない）
             FAM_VISERAI => viserai::process_trigger(g, l), // v3: Runechant・ヒーロー
+            FAM_VISERAI_K3 => viserai_k3::process_trigger(g, l), // v3 K3
             _ => {}
         },
     }
@@ -1779,6 +1799,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if levia_k2::is_my_op(op) => levia_k2::exec_op(g, f, last), // v2 K2
         op if levia_k3::is_my_op(op) => levia_k3::exec_op(g, f, last), // v2 K3
         150..=169 => viserai::exec_op(g, f, last), // v3: Viserai の土台
+        op if viserai_k3::is_my_op(op) => viserai_k3::exec_op(g, f, last), // v3 K3
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

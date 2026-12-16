@@ -300,6 +300,7 @@ pub struct Player {
     pub gates: u8,      // CS_IARGatesMadeorUsed（Gate to i'Arathael を作った・使った数。AuraAbilities.php:174、NetworkingLibraries.php:3103）
     pub health_lost: u8, // CS_HealthLost（このターンに失ったライフ。PlayerLoseHealth、CoreLogic.php:1224-1232）
     pub bd_attacks: u8, // CS_NumBloodDebtAttacksPlayed（NetworkingLibraries.php:3102）
+    pub arc_dealt: u8, // CS_ArcaneDamageDealt（このターンに与えた秘術ダメージ。ARCANEHITEFFECT、GameLogic.php:1867-1869。v3 K3: Sigil of Suffering が読む）
     /// CS_OriginalHero（変身する前のヒーロー。0 = "-"。ターンをまたいで残る: ResetMainClassState が戻さない）
     pub orig_hero: CardId,
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・

@@ -208,6 +208,15 @@ effects! {
         /// "blasmophet_the_insatiable_hunger"（追放領域の Blood Debt の A・AA を 1 回プレイできる。IARCards.php:1444-1506）。uid = その Ally の uid
         E_HUNGER = 120, "blasmophet_the_insatiable_hunger", BLASMOPHET_THE_INSATIABLE_HUNGER, K2;
     }
+    /// v3 K3（cards/viserai_k3.rs、範囲 181〜200）
+    mod viserai_k3 {
+        /// Looking for a Scrap「パワー 1 のカードを墓地から追放したら +1 と go again」（OUTShared.php:104,158,416-421）
+        E_SCRAP_R = 181, "looking_for_a_scrap_red", LOOKING_FOR_A_SCRAP_RED, G("eff.scrap_r");
+        E_SCRAP_Y = 182, "looking_for_a_scrap_yellow", LOOKING_FOR_A_SCRAP_YELLOW, G("eff.scrap_y");
+        E_SCRAP_B = 183, "looking_for_a_scrap_blue", LOOKING_FOR_A_SCRAP_BLUE, G("eff.scrap_b");
+        /// Pummel「この攻撃 +4、ヒーローに命中したら相手は 1 枚捨てる」（WTRShared.php:93,143,363-365、CardLogic.php:1431-1438）
+        E_PUMMEL = 184, "pummel_red", PUMMEL_RED, G("eff.pummel");
+    }
 }
 
 // ---------------- 表から作るもの（すべて const。実行時の確保なし） ----------------
@@ -219,7 +228,7 @@ const ROW: [u8; 256] = {
     let mut i = 0;
     while i < EFFECTS.len() {
         let id = EFFECTS[i].id;
-        assert!(id >= 1 && id < 0x80, "効果 ID は 1..=127");
+        assert!(id >= 1 && id < 0xFF, "効果 ID は 1..=254");
         assert!(t[id as usize] == 0xFF, "効果 ID が重複している");
         t[id as usize] = i as u8;
         i += 1;
