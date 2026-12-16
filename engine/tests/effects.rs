@@ -46,6 +46,8 @@ fn obs_and_effect_tables_unchanged() {
 
 // v3（Viserai の土台）: カードの表が 198 種に（NC）、末尾に v3. の区間（Runechant の数・誘発、変身、Gate・失ったライフの数、秘術ダメージ）。
 // v2 の値は OBS_DIM 5808・layout 0x74a250b7390044d6（効果の表は変わらない）
-const OBS_DIM_BEFORE: usize = 9198;
-const LAYOUT_BEFORE: u64 = 0xb511ba187b6ed45b;
-const EFFECTS_BEFORE: u64 = 0xf809c538ccc1e4d8;
+// v3 担当 B（viserai_k1）: 区間 G（eff.*）の末尾に効果 11 種（席ごとに 2 → +22）。前の値は OBS_DIM 9198・layout 0xb511ba187b6ed45b・
+// effects 0xf809c538ccc1e4d8
+const OBS_DIM_BEFORE: usize = 9220;
+const LAYOUT_BEFORE: u64 = 0x44f48dd0e81e4c7c;
+const EFFECTS_BEFORE: u64 = 0xc2d573a521de449a;

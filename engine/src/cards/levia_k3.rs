@@ -91,7 +91,7 @@ pub fn zone_name(g: &Game) -> &'static str {
     match g.prompt_card {
         CIRCLET_OF_ETERNAL_END => "theirbanish",
         SCOWLING_FLESH_BAG => "mychar",
-        VIOLENT_GUSTO_RED => "theirauras",
+        VIOLENT_GUSTO_RED | BLOODSONG_GLOOMBLADE_RED => "theirauras", // v3 担当 B: Bloodsong
         _ => "?",
     }
 }
@@ -101,7 +101,7 @@ pub fn mz_string(g: &Game, o: Opt) -> String {
     match g.prompt_card {
         CIRCLET_OF_ETERNAL_END => format!("THEIRBANISH-{}", o.idx() as usize * 3),
         SCOWLING_FLESH_BAG => "MYCHAR-0".to_string(),
-        VIOLENT_GUSTO_RED => format!("THEIRAURAS-{}", o.idx() as usize * 15), // AuraPieces
+        VIOLENT_GUSTO_RED | BLOODSONG_GLOOMBLADE_RED => format!("THEIRAURAS-{}", o.idx() as usize * 15), // AuraPieces
         _ => "?".to_string(),
     }
 }
@@ -112,7 +112,7 @@ pub fn opt_card(g: &Game, o: Opt) -> CardId {
     match g.prompt_card {
         CIRCLET_OF_ETERNAL_END => g.p[th].banish.c[o.idx() as usize],
         SCOWLING_FLESH_BAG => g.p[1 - th].hero(),
-        VIOLENT_GUSTO_RED => g.p[th].auras.c[o.idx() as usize],
+        VIOLENT_GUSTO_RED | BLOODSONG_GLOOMBLADE_RED => g.p[th].auras.c[o.idx() as usize],
         _ => 0,
     }
 }
@@ -224,6 +224,7 @@ fn bounce_aura(g: &mut Game, player: u8, i: usize) {
     if i >= g.p[pl].auras.len() {
         return;
     }
+    super::viserai_k1::on_aura_removed(g, player, i); // v3 担当 B: Malefic の状態を詰める
     let c = g.p[pl].auras.remove(i);
     if ci(c).ty != TY_TOKEN {
         g.p[pl].hand.push(c);

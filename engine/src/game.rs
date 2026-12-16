@@ -302,6 +302,8 @@ pub struct Player {
     pub bd_attacks: u8, // CS_NumBloodDebtAttacksPlayed（NetworkingLibraries.php:3102）
     /// CS_OriginalHero（変身する前のヒーロー。0 = "-"。ターンをまたいで残る: ResetMainClassState が戻さない）
     pub orig_hero: CardId,
+    /// v3 担当 B（cards/viserai_k1.rs）: CS_NumAuras・CS_NumNonAttackCards・CS_NumAttackCards・CS_DamageDealtToOpponent と Malefic の状態
+    pub vk1: crate::cards::viserai_k1::State,
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
     /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
     pub card_adj: i8,
@@ -764,6 +766,7 @@ impl Game {
         let p = &mut self.p[player as usize];
         p.auras.push(GATE_TO_IARATHAEL);
         p.gates = p.gates.saturating_add(1);
+        p.vk1.num_auras = p.vk1.num_auras.saturating_add(1); // v3 担当 B: CS_NumAuras（AuraAbilities.php:164）
     }
 
     /// ライフを失う（PlayerLoseHealth、CoreLogic.php:1224-1232）: CS_HealthLost も数える。ダメージ（FINALIZEDAMAGE）もこれを通る。

@@ -310,8 +310,8 @@ pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
             m |= 1 << MODE_HUNGER;
         }
     }
-    if pos < 128 && me.ban_tt >> pos & 1 != 0 {
-        m |= 1 << MODE_PAY;
+    if (pos < 128 && me.ban_tt >> pos & 1 != 0) || (g.feat & FT_VISERAI != 0 && super::viserai_k1::playable_from_banish(c)) {
+        m |= 1 << MODE_PAY; // v3 担当 B: Gloomblade の PlayableFromBanish（常に真）
     }
     m
 }
@@ -337,7 +337,7 @@ pub fn banish_class(g: &Game, owner: u8, pos: usize) -> u32 {
 /// 同じ名前のカードは状態の鍵（banish_class）ごとに 1 手: 1 組目は A_CHOOSE(Z_MYBANISH)、2 組目以降は A_ALT（PR #22 レビュー 重大3）。
 pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, shortcut: bool, out: &mut ActionList) {
     let me = &g.p[p as usize];
-    if g.n_eff == 0 && me.ban_tt == 0 {
+    if g.n_eff == 0 && me.ban_tt == 0 && g.feat & FT_VISERAI == 0 {
         return;
     }
     let mut checked = CardSet::default(); // カードごとにプレイできるかを 1 回だけ調べる
