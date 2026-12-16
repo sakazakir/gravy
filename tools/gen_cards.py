@@ -10,6 +10,8 @@
 **既存のカードの ID は変えない**: 新しいプールは一覧の後ろに足し、プールの中の並びも後ろに足すだけにする。
 ID の上限は 127（エンジンの墓地の裏向きの印が ID の最上位ビット 0x80 を使うため。行動番号もこの上限で固定してある）。
 
+カードごとの処理のモジュール（FAMILY の表、FAM_* の定数）は data/card_family.txt から（無いカードは base = 0）。
+
 cards.json の各カードに `implemented`（エンジンが効果を実装済みか）と `pool`（最初に出てきたプールの名前）を持たせる。
 `implemented` は --dump で取り直しても前の値を残す（新しいカードは data/pool.txt のものだけ true、それ以外は false）。
 カードを実装したら cards.json の `implemented` を true にして、このスクリプトを流し直す。
@@ -35,6 +37,34 @@ SUB = {"": "SUB_NONE", "Head": "SUB_HEAD", "Off-Hand": "SUB_OFFHAND", "Chest": "
 CLASS_BITS = {"PIRATE": "CL_PIRATE", "NECROMANCER": "CL_NECRO", "GENERIC": "CL_GENERIC", "BRUTE": "CL_BRUTE", "NONE": None}
 # タレント（CardTalent）。"NONE" はなし
 TALENT_BITS = {"SHADOW": "TL_SHADOW", "NONE": None}
+
+
+FAMILY_FILE = "data/card_family.txt"
+
+
+def read_families(order):
+    """data/card_family.txt → (モジュール名の並び（base を除く）, {カード ID 文字列: 番号})。番号は base = 0、節の順に 1 から。"""
+    names, fam = [], {}
+    known = {cid for cid, _ in order}
+    cur = None
+    for raw in open(os.path.join(ROOT, FAMILY_FILE)):
+        l = raw.strip()
+        if not l or l.startswith("#"):
+            continue
+        if l.startswith("[") and l.endswith("]"):
+            cur = l[1:-1]
+            if cur in names or cur == "base":
+                sys.exit(f"{FAMILY_FILE}: 節 {cur} が重複")
+            names.append(cur)
+            continue
+        if cur is None:
+            sys.exit(f"{FAMILY_FILE}: 節の前にカード {l}")
+        if l not in known:
+            sys.exit(f"{FAMILY_FILE}: プールに無いカード {l}")
+        if l in fam:
+            sys.exit(f"{FAMILY_FILE}: カード {l} が 2 つの節にある")
+        fam[l] = len(names)
+    return names, fam
 
 
 def read_pool(path):
@@ -75,11 +105,16 @@ def dump(order):
     print("wrote", path, len(out), "cards")
 
 
+def fam_const(names, i):
+    return "FAM_BASE" if i == 0 else f"FAM_{names[i - 1].upper()}"
+
+
 def rs_bool(x):
     return "true" if x else "false"
 
 
 def gen(order):
+    fam_names, fam = read_families(order)
     cards = {c["id"]: c for c in json.load(open(os.path.join(ROOT, "data/cards.json")))}
     missing = [cid for cid, _ in order if cid not in cards]
     if missing:
@@ -102,6 +137,13 @@ def gen(order):
     w(f"pub const N_V11: usize = {sum(1 for _, p in order if p in ('v1', 'v11'))};")
     for i, (cid, _) in enumerate(order):
         w(f"pub const {cid.upper()}: u8 = {i + 1};")
+    w("")
+    w(f"/// カードの処理のモジュール（FAMILY。{FAMILY_FILE} の節の順。base = engine/src/cards/mod.rs が直接書くカード）")
+    w("pub const FAM_BASE: u8 = 0;")
+    for i, n in enumerate(fam_names):
+        w(f"pub const FAM_{n.upper()}: u8 = {i + 1};")
+    w(f"pub const N_FAM: usize = {len(fam_names) + 1};")
+    w(f"pub const FAM_NAMES: [&str; N_FAM] = [\"base\", {', '.join(chr(34) + n + chr(34) for n in fam_names)}];")
     w("")
     w("pub static CARDS: [CardInfo; N_CARDS] = [")
     w('    CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, '
@@ -133,6 +175,14 @@ def gen(order):
     w("")
     allies = [cid for cid, _ in order if SUB[cards[cid]["subtype"]] == "SUB_ALLY"]
     equips = [cid for cid, _ in order if cards[cid]["type"] in ("C", "E", "W")]
+    w("/// カード ID → 処理のモジュール（FAM_*）。カード ID の上限（128）ぶんの表で、添字は `c & 0x7f`（`game::family`）。")
+    w("pub static FAMILY: [u8; 128] = [")
+    fams = ["FAM_BASE"] + [fam_const(fam_names, fam.get(cid, 0)) for cid, _ in order]
+    fams += ["FAM_BASE"] * (128 - len(fams))
+    for i in range(0, 128, 8):
+        w("    " + ", ".join(fams[i:i + 8]) + ",")
+    w("];")
+    w("")
     w("/// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。")
     w(f"pub const ALLY_CARDS: [u8; {len(allies)}] = [{', '.join(a.upper() for a in allies)}];")
     w("/// 表にあるヒーロー・武器・装備のカード（ID 順）。観測の装備スロットの one-hot の並び。")

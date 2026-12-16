@@ -253,7 +253,7 @@ impl Game {
             PH_P => {
                 // v2: 追加コストで手札を 1 枚捨てるカードの支払い中は、払い終えた後に手札が 1 枚残るピッチだけ
                 // （残らない筋は Talishar が巻き戻す = 行き止まり。tools/talishar/legal.php LegalStateAlive）
-                let keep = (strict && self.v2 && self.pend_from != F_EQUIP && self.pend_from != F_PLAY && cards::levia::requires_discard(self.pend_card)) as usize;
+                let keep = (strict && self.feat & FT_LEVIA != 0 && self.pend_from != F_EQUIP && self.pend_from != F_PLAY && cards::levia::requires_discard(self.pend_card)) as usize;
                 for &c in me.hand.as_slice() {
                     let pv = ci(c).pitch;
                     if pv > 0 {
@@ -303,7 +303,7 @@ impl Game {
                 if !strict && !out.is_empty() {
                     return;
                 }
-                if self.v2 {
+                if self.feat & FT_LEVIA_K2 != 0 {
                     cards::levia_k2::banish_moves(self, p, phase, main_ok, strict, shortcut, out); // v2 K2: 追放領域
                 }
                 // 墓地（watery grave）
@@ -336,7 +336,7 @@ impl Game {
                             out.push(Action::new(A_ITEM, c));
                         }
                     }
-                    if self.v2 {
+                    if self.feat & FT_LEVIA_K2 != 0 {
                         cards::levia_k2::aura_moves(self, p, phase, strict, out); // v2 K2: オーラの起動（Gate to i'Arathael）
                     }
                     // Ally

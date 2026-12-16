@@ -842,11 +842,11 @@ impl Game {
         let cur = self.current as usize;
         let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
         if playing {
-            if self.v2 && self.pend_from == F_BANISH { cards::levia_k2::apply_banish_mode(self); } // v2 K2
+            if self.feat & FT_LEVIA_K2 != 0 && self.pend_from == F_BANISH { cards::levia_k2::apply_banish_mode(self); } // v2 K2
             let cost = cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability);
             self.p[cur].need += cost;
             self.p[cur].need += cards::v11_k4::cost_modifier(self, self.pend_card, self.pend_from); // v1.1 K4: Give No Quarter
-            if self.v2 {
+            if self.feat & FT_LEVIA != 0 {
                 self.p[cur].need += cards::levia::cost_modifier(self, self.pend_card, self.pend_from); // v2: Savage Sash
             }
             if self.p[cur].need < 0 {
@@ -917,7 +917,7 @@ impl Game {
             // EquipPayAdditionalCosts / AllyPayAdditionalCosts
             cards::pay_zone_costs(self, card, from, idx);
             let can_instant = cards::can_play_as_instant_paid(self, card, from, idx);
-            if self.v2 { cards::levia_k3::assign_effects(self, card, from); } // v2 K3: AssignEffectToCard（Battle Clearing Bellow）
+            if self.feat & FT_LEVIA_K3 != 0 { cards::levia_k3::assign_effects(self, card, from); } // v2 K3: AssignEffectToCard（Battle Clearing Bellow）
             self.p[pl].cards_played += 1;
             if from == F_GY && ci(card).watery_grave {
                 self.p[pl].wg_played += 1;
@@ -1229,7 +1229,7 @@ impl Game {
     /// DestroyAlly: 墓地へ（Chum の効果も消す）。
     pub fn destroy_ally(&mut self, player: u8, i: usize) {
         let a = self.p[player as usize].remove_ally(i);
-        if self.v2 { cards::levia_k2::ally_removed(self, a); } // v2 K2: RemoveAllyEffects（Hunger の効果）
+        if self.feat & FT_LEVIA_K2 != 0 { cards::levia_k2::ally_removed(self, a); } // v2 K2: RemoveAllyEffects（Hunger の効果）
         cards::v11_k3::ally_destroyed(self, player, a); // v1.1 K3: 死亡時の能力（AllyDestroyedAbility）は墓地より先
         // RemoveAllyEffects: Chum の「攻撃対象にしなければならない」。相手の最初の Chum の効果の対象がこの Ally のときだけ
         // それを消す（AllyAbilities.php:118。2 つ目以降の効果の対象が死んでも残る。trace g2008 #482）
@@ -1536,10 +1536,16 @@ impl Game {
         self.ab_idx = [AB_NONE, AB_NONE]; // ResetMainClassState を両者に（NetworkingLibraries.php:2556,2594）
         self.main = 1 - self.main;
         self.current = self.main;
-        if self.v2 {
-            cards::levia::start_turn(self); // v2: StartTurnAbilities の装備（Carrion Husk）
-            cards::levia_k2::start_turn(self); // v2 K2: AllyStartTurnAbilities（Hunger の効果）
-            cards::levia_k3::start_turn(self); // v2 K3: AuraStartTurnAbilities（Vigor）
+        if self.feat != 0 {
+            if self.feat & FT_LEVIA != 0 {
+                cards::levia::start_turn(self); // v2: StartTurnAbilities の装備（Carrion Husk）
+            }
+            if self.feat & FT_LEVIA_K2 != 0 {
+                cards::levia_k2::start_turn(self); // v2 K2: AllyStartTurnAbilities（Hunger の効果）
+            }
+            if self.feat & FT_LEVIA_K3 != 0 {
+                cards::levia_k3::start_turn(self); // v2 K3: AuraStartTurnAbilities（Vigor）
+            }
         }
         self.add_layer(Layer { kind: LK_STARTTURN, player: self.main, ..Default::default() });
         self.layer_prio = [true, true];

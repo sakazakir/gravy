@@ -35,6 +35,12 @@ fn main() {
     let mut kn_stats = [0u64; 5]; // top_pub>0, top_own>0, bot_pub>0, khand, kdeck/khid
     let mut det_checks = 0u64;
     let (mut o1, mut o2) = (vec![0u8; gravy_engine::obs::OBS_DIM], vec![0u8; gravy_engine::obs::OBS_DIM]);
+    // 全局の手順と最終局面の観測（両席）のハッシュ（FNV-1a）。リファクタの前後で同じ局が同じに進むかを比べる
+    let mut fnv: u64 = 0xcbf29ce484222325;
+    let mix = |h: &mut u64, b: u8| {
+        *h ^= b as u64;
+        *h = h.wrapping_mul(0x100000001b3);
+    };
     for gi in 0..n {
         let seed = seed0.wrapping_add(gi);
         let cfg = Config::from_deck_jsons(&deck, &deck2, seed).unwrap();
@@ -139,12 +145,24 @@ fn main() {
             std::process::exit(1);
         }
         total_steps += steps as u64;
+        for a in &hist {
+            for b in a.index().to_le_bytes() {
+                mix(&mut fnv, b);
+            }
+        }
+        for v in 0..2u8 {
+            gravy_engine::obs::write_policy_obs(&g, v, &mut o1);
+            for &b in &o1 {
+                mix(&mut fnv, b);
+            }
+        }
         match g.winner() {
             Some(w) => wins[w as usize] += 1,
             None => {}
         }
     }
     let dt = t0.elapsed().as_secs_f64();
+    println!("手順と最終観測のハッシュ: {fnv:016x}");
     println!(
         "既知情報が立った手（プレイヤー×手）: 上の公開 {} 上を持ち主が知る {} 下の公開 {} 手札に既知 {} 位置の分からない既知 {}、determinize の確認 {det_checks} 回",
         kn_stats[0], kn_stats[1], kn_stats[2], kn_stats[3], kn_stats[4]

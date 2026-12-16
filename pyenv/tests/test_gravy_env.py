@@ -258,7 +258,7 @@ def test_determinized_obs_and_determinize():
 
 
 def test_levia_rules_active_in_vecenv():
-    """PR #22 再レビュー R1: 席を入れ替える reset でも Game.v2 が立ち、Levia の処理（追放からのプレイ・Gate の起動）が
+    """PR #22 再レビュー R1: 席を入れ替える reset でも Game.feat（前の Game.v2）が立ち、Levia の処理（追放からのプレイ・Gate の起動）が
     合法手に出る。無作為の手で数百手が止まらずに進む。"""
     lev = os.path.join(ROOT, "data", "decks_levia", "levia_k2_b.json")
     e = E(64, 2, 7, decks=[lev, lev], max_decisions=3000)

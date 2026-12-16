@@ -346,10 +346,27 @@ pub struct Game {
     /// v2: 無作為の結果の上書き（再生で Talishar の結果に合わせる入口。`Rig`）。空なら状態の中の rng で選ぶ
     pub rig: Rig,
     pub steps: u32,
-    /// v2: この局に v2（Levia）のカード（ID > N_V11: Levia の札・武器・装備、Gravy 側の対 Levia の札・装備）があるか。無い局（ミラー）は
-    /// v2 の判定・処理を飛ばす（PR #22 レビュー 重大5: 速さ）。トークン（Gate・Hunger など）は v2 のカードからしか出ないので含めて考えなくてよい
-    pub v2: bool,
+    /// この局で働きうる処理（FT_* のビット）。局のカード（両者のデッキ・装備・シナリオのゾーン）の family から
+    /// `cards::feat_of_card` で決める（`Config::feat`）。ビットの無い処理は飛ばす（ミラーは 0。PR #22 レビュー 重大5: 速さ）。
+    pub feat: u32,
 }
+
+// ---- 局ごとに働きうる処理（Game.feat のビット）。どのモジュールのカードがどのビットを立てるかは cards::FAM_FEAT ----
+/// levia.rs の処理: Savage Sash のコスト軽減、追加コスト（無作為に捨てる・墓地から追放）、攻撃に当てる効果（Maw・Gauntlets・Screamer・
+/// Bellow）と非アタックアクションの go again、Diabolic Offering・Rockyard Rodeo の値、Carrion Husk
+pub const FT_LEVIA: u32 = 1 << 0;
+/// 墓地に置かれる代わりに追放（Engulfing Shadows（levia）・Mark of the Beast（levia_k1））
+pub const FT_GRAVE_BANISH: u32 = 1 << 1;
+/// 終了フェイズの Blood Debt の誘発（Blood Debt のカードがある局）
+pub const FT_BLOOD_DEBT: u32 = 1 << 2;
+/// levia_k1.rs の処理: Consuming Lash の効果、Feasting Shadowbeast の力、Feeding Frenzy の go again、ヒット時の誘発
+pub const FT_LEVIA_K1: u32 = 1 << 3;
+/// levia_k2.rs の処理: 追放からのプレイ（Horror・Gate・Hunger の許可）、Gate の起動、Hunger（Blasmophet）の開始・終了フェイズ、
+/// 追加コスト（Soul Harvest・Horror）、攻撃の効果、Soul Harvest のヒット、Beast Within の誘発。K1 のカードも Gate・Hunger を作る
+pub const FT_LEVIA_K2: u32 = 1 << 4;
+/// levia_k3.rs の処理: Battle Clearing Bellow・Exorcism の効果、防御したときの誘発、Base of the Mountain・Flexors の防御、
+/// Violent Gusto のヒット、威圧を戻す誘発、Flexors の破壊、Vigor
+pub const FT_LEVIA_K3: u32 = 1 << 5;
 
 /// 無作為の処理の結果を外から決める入口（replay.rs が記録の次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方）。
 /// 入れた値は先頭から使い、使わなかった値は次の `step` の終わりに捨てる（`Game::step`）。値が使えない（そのカードが手札に無い、
@@ -398,6 +415,12 @@ pub const CTX_WATERYGRAVE: u8 = 0xFE;
 #[inline]
 pub fn ci(c: u8) -> &'static CardInfo {
     &CARDS[(c & 0x7f) as usize]
+}
+
+/// カードの処理のモジュール（FAM_*。data/card_family.txt から生成した FAMILY の表）。cards/mod.rs の入口はこれで 1 回 match して振り分ける。
+#[inline]
+pub fn family(c: u8) -> u8 {
+    FAMILY[(c & 0x7f) as usize]
 }
 
 /// 色（1 赤、2 黄、3 青、0 なし）。Talishar の ColorContains はピッチ値で決まる。
@@ -534,12 +557,12 @@ impl Game {
             self.p[pl].allies_to_grave += 1;
         }
         // v2: 墓地に置かれる代わりに追放（Engulfing Shadows。AddGraveyardEffect、CardSetters.php:832-835）
-        if self.v2 && crate::cards::levia::grave_replaced(self, card, player, from) {
+        if self.feat & FT_GRAVE_BANISH != 0 && crate::cards::levia::grave_replaced(self, card, player, from) {
             return;
         }
         // v1.1 K2: 「墓地に置かれたとき」の誘発（Fiddler's Green・Sea Legs。CardSetters.php:851-859）
         crate::cards::v11_k2::grave_trigger(self, card, player, from);
-        if self.v2 {
+        if self.feat & FT_LEVIA_K2 != 0 {
             crate::cards::levia_k2::grave_trigger(self, card, player, from, from_deck_by_effect); // v2 K2: Beast Within
         }
         self.p[pl].grave.push(card);
@@ -588,7 +611,7 @@ impl Game {
 
     /// 追放領域の添字 i のカードを取り除く（印の bitset も詰める）。戻り値は FACE_DOWN を落としたカード。
     pub fn banish_remove(&mut self, player: u8, i: usize) -> u8 {
-        if self.v2 {
+        if self.feat & FT_LEVIA_K2 != 0 {
             crate::cards::levia_k2::on_banish_remove(self, player, i); // v2 K2: 追放からプレイする許可の位置を直す
         }
         let p = &mut self.p[player as usize];

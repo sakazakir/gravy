@@ -162,20 +162,7 @@ pub const TR_K2_GRAVE: u8 = 51;
 /// この担当が実装したカード。
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(
-        c,
-        DEADWOOD_RUMBLER_BLUE
-            | BEAST_WITHIN_YELLOW
-            | DOOMSDAY_BLUE
-            | BLASMOPHET_THE_SOUL_HARVESTER
-            | SOUL_HARVEST_BLUE
-            | SHADOWREALM_HORROR_RED
-            | PULL_FROM_BEYOND_BLUE
-            | RITES_OF_NIGHTFALL_BLUE
-            | GOREMASS_SUMMONING_BLUE
-            | BLASMOPHET_THE_INSATIABLE_HUNGER
-            | GATE_TO_IARATHAEL
-    )
+    family(c) == FAM_LEVIA_K2 // data/card_family.txt の [levia_k2]
 }
 
 #[inline]

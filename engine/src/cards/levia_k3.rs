@@ -70,19 +70,7 @@ pub const CC_EXOR_MASK: u8 = 0b11;
 
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(
-        c,
-        HOOVES_OF_THE_SHADOWBEAST
-            | BONESEER_SKULLCAP
-            | SCOWLING_FLESH_BAG
-            | VIGOROUS_SMASHUP_YELLOW
-            | BATTLE_CLEARING_BELLOW_BLUE
-            | CIRCLET_OF_ETERNAL_END
-            | QUICKDODGE_FLEXORS
-            | EXORCISM_RED
-            | BASE_OF_THE_MOUNTAIN
-            | VIOLENT_GUSTO_RED
-    )
+    family(c) == FAM_LEVIA_K3 // data/card_family.txt の [levia_k3]
 }
 
 #[inline]

@@ -61,6 +61,11 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | `begin_end_phase_triggers` | 終了フェイズの誘発 | |
 | `exec_op` | カード固有の DQ 操作 | `OP_C_*` を足して `add_dq` で積む |
 
+カードごとの振り分けは `game::family(c)`（`cards_gen::FAMILY`、`data/card_family.txt` から生成。`FAM_*`）で 1 回 match する
+（`play_ability`・`process_trigger`・`pay_zone_costs`・`equip_playable` の v2 の分・`hand_playable` の v2 の分）。
+各モジュールの `is_mine(c)` は `family(c) == FAM_<モジュール>` を引くだけ。1 枚のカードは 1 つのモジュールにだけ入る
+（`tests/actions.rs` の `card_family_matches_old_is_mine`）。
+
 手順:
 
 1. Talishar の該当箇所を読み、どの入口に当たるかを決める（Talishar のコードは写さず、自分の言葉で書く）。
@@ -68,6 +73,18 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 3. 状態を足すときは固定長にする（`Vec` は使わない）。`config.rs` の初期化にも足す。
 4. 根拠の `ファイル:行` をコメントに書き、`tests/fixes.rs`（記録のずれ）か `tests/rules.rs`（規則）にテストを 1 つ足す。
 5. `cargo test --release -q`、`selfplay`、`replay` を通す。
+
+新しいモジュール（新しいヒーローのカードの束）を足すとき:
+
+1. `src/cards/<名前>.rs` を作り、`src/cards/mod.rs` に `pub mod <名前>;`。
+2. `data/card_family.txt` の末尾に `[<名前>]` の節とカード ID を足し、`python3 tools/gen_cards.py`（`FAM_<名前>` が次の番号で生成される。
+   既存の節の順は変えない）。`is_mine` を書くなら `family(c) == FAM_<名前>`。
+3. `src/cards/mod.rs` の入口のうち、そのモジュールが持つものだけ `match family(c)` に `FAM_<名前> => <名前>::関数(..)` を 1 行足す
+   （持たない入口は既定の `_ => {}`・`false`・`None` に落ちる）。
+4. カードに依らない処理（攻撃の始まり・ヒット時・終了フェイズなどで効果を見て回るもの）を足すなら、`game.rs` に `FT_<名前>` の
+   ビットを足して、呼ぶ所を `if g.feat & FT_<名前> != 0` で囲み、`cards::FAM_FEAT[FAM_<名前>]` にそのビット（とトークン・効果を
+   作る先のモジュールのビット）を書く。ミラーの道に新しい処理を混ぜない（`g.feat == 0` の局は今までどおり）。
+5. `tests/actions.rs` の `card_family_matches_old_is_mine` は前の `is_mine` の写しなので、新しいモジュールの行を足す。
 
 ## カード表（cards_gen.rs）
 
@@ -154,8 +171,10 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
   乱数は状態の中の `rng`。`Game.rig` に値があればそれを使う（replay が次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方。
   使わなかった値は `step` の終わりに捨てる）。
 - **大きさ**: `Game` は 2696 → 2960 バイト（追放 16 → 96 枚、印の bitset 2 つ、class state 7 つ、`Rig`）。
-- **`Game.v2`**: 開始局面（Config）に v2 のカード（ID > `N_V11`）が 1 枚でもあれば真。v2 の誘発・判定はこれが真の局だけ呼ぶ
-  （ミラーの速さ。v2 のカードは局の途中で増えない）。
+- **`Game.feat`**（前の `Game.v2`）: 局で働きうる処理のビット（`game::FT_*`: `FT_LEVIA`・`FT_GRAVE_BANISH`・`FT_BLOOD_DEBT`・
+  `FT_LEVIA_K1`〜`K3`）。開始局面（Config）の全カードの family から `cards::FAM_FEAT` で立てる（`Config` の `SideConfig::feat`、
+  pyenv の席の入れ替えは `DeckPool.feat` の和）。ビットの無い処理は呼ばない（ミラーは 0。Gravy 側が K3 のカードだけの局は
+  `FT_LEVIA_K3` だけ）。カードやトークンは局の途中で増えるが、作るカードのモジュールに作られる側のビットも立てる（K1 → K2 の Gate・Hunger）。
 
 ## 観測の版（obs.rs、OBS_VERSION = 5）
 

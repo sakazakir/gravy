@@ -47,26 +47,7 @@ pub fn is_weapon(c: u8) -> bool {
 /// この担当が実装したカード（Levia の基本のカード）。
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(
-        c,
-        LEVIA_SHADOWBORN_ABOMINATION
-            | HEXAGORE_THE_DEATH_HYDRA
-            | GAUNTLETS_OF_TYRANNICAL_REX
-            | SAVAGE_SASH
-            | SCABSKIN_LEATHERS
-            | CARRION_HUSK
-            | DREAD_SCREAMER_RED
-            | DREAD_SCREAMER_BLUE
-            | BONEYARD_MARAUDER_RED
-            | ENDLESS_MAW_RED
-            | GRAVELING_GROWL_RED
-            | GRAVELING_GROWL_YELLOW
-            | DIABOLIC_OFFERING_BLUE
-            | WRECKER_ROMP_BLUE
-            | BLOODRUSH_BELLOW_YELLOW
-            | ROCKYARD_RODEO_BLUE
-            | ENGULFING_SHADOWS_YELLOW
-    )
+    family(c) == FAM_LEVIA // data/card_family.txt の [levia]
 }
 
 #[inline]

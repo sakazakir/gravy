@@ -42,7 +42,7 @@ pub const TR_CS_WAGER: u8 = 11; // wager の勝敗（Layer.idx = 勝者 0/1）
 
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(c, LAST_DITCH_EFFORT_BLUE | LOOT_THE_HOLD_BLUE | LOOT_THE_ARSENAL_BLUE | SINK_BELOW_RED | SKELETAL_PUPPETRY_BLUE | CHEATING_SCOUNDREL_RED)
+    family(c) == FAM_V11_K1 // data/card_family.txt の [v11_k1]
 }
 
 #[inline]

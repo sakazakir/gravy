@@ -151,3 +151,63 @@ fn variant_set_counts_classes_per_card() {
     assert_eq!(variant_action(0, 5, base), Some(base));
     assert_eq!(variant_action(2, 5, base), Some(Action::alt(2, 5)));
 }
+
+/// カード → モジュール（cards_gen::FAMILY、data/card_family.txt から生成）が、表に置き換える前の各モジュールの `is_mine` の
+/// matches!（v11_k2 は is_mine_play ∪ is_mine_trigger。Vigor は K3 が処理するトークンで、前は is_mine に無かった）と同じで、
+/// 1 枚のカードが 2 つのモジュールに入っていないこと（入口の match の順番で結果が変わらないこと）。
+#[test]
+fn card_family_matches_old_is_mine() {
+    let old: &[(u8, &[u8])] = &[
+        (FAM_V11_K1, &[LAST_DITCH_EFFORT_BLUE, LOOT_THE_HOLD_BLUE, LOOT_THE_ARSENAL_BLUE, SINK_BELOW_RED, SKELETAL_PUPPETRY_BLUE, CHEATING_SCOUNDREL_RED]),
+        (FAM_V11_K2, &[JITTERY_BONES_RED, JITTERY_BONES_YELLOW, RESTLESS_BONES_BLUE, SALTWATER_SWELL_RED, SALTWATER_SWELL_YELLOW, BACK_ALLEY_BREAKLINE_RED, BACK_ALLEY_BREAKLINE_YELLOW, FIDDLERS_GREEN_RED, SEA_LEGS_YELLOW, EYE_OF_OPHIDIA_BLUE]),
+        (FAM_V11_K3, &[OYSTEN_HEART_OF_GOLD_YELLOW, WAILER_HUMPERDINCK_YELLOW, SWABBIE_YELLOW, CHOWDER_HEARTY_COOK_YELLOW, MORAY_LE_FAY_YELLOW, LIMPIT_HOP_A_LONG_YELLOW]),
+        (FAM_V11_K4, &[SWIFTWATER_SLOOP_RED, SEA_FLOOR_SALVAGE_BLUE, GIVE_NO_QUARTER_BLUE, CROWN_OF_PROVIDENCE, BALANCE_OF_JUSTICE, TRICORN_OF_SALTWATER_DEATH, CROWN_OF_DOMINION]),
+        (FAM_LEVIA, &[LEVIA_SHADOWBORN_ABOMINATION, HEXAGORE_THE_DEATH_HYDRA, GAUNTLETS_OF_TYRANNICAL_REX, SAVAGE_SASH, SCABSKIN_LEATHERS, CARRION_HUSK, DREAD_SCREAMER_RED, DREAD_SCREAMER_BLUE, BONEYARD_MARAUDER_RED, ENDLESS_MAW_RED, GRAVELING_GROWL_RED, GRAVELING_GROWL_YELLOW, DIABOLIC_OFFERING_BLUE, WRECKER_ROMP_BLUE, BLOODRUSH_BELLOW_YELLOW, ROCKYARD_RODEO_BLUE, ENGULFING_SHADOWS_YELLOW]),
+        (FAM_LEVIA_K1, &[CLEAVE_THE_HEAVENS_RED, CLEAVE_THE_HEAVENS_BLUE, FEEDING_FRENZY_RED, FEEDING_FRENZY_BLUE, RUMBLING_HUNGER_RED, RUMBLING_HUNGER_BLUE, FEASTING_SHADOWBEAST_RED, BECKONING_HUNGER_RED, CONSUMING_LASH_YELLOW, FALLEN_HERALD_YELLOW, BLOOD_HARVEST, MARK_OF_THE_BEAST_YELLOW]),
+        (FAM_LEVIA_K2, &[DEADWOOD_RUMBLER_BLUE, BEAST_WITHIN_YELLOW, DOOMSDAY_BLUE, BLASMOPHET_THE_SOUL_HARVESTER, SOUL_HARVEST_BLUE, SHADOWREALM_HORROR_RED, PULL_FROM_BEYOND_BLUE, RITES_OF_NIGHTFALL_BLUE, GOREMASS_SUMMONING_BLUE, BLASMOPHET_THE_INSATIABLE_HUNGER, GATE_TO_IARATHAEL]),
+        (FAM_LEVIA_K3, &[HOOVES_OF_THE_SHADOWBEAST, BONESEER_SKULLCAP, SCOWLING_FLESH_BAG, VIGOROUS_SMASHUP_YELLOW, BATTLE_CLEARING_BELLOW_BLUE, CIRCLET_OF_ETERNAL_END, QUICKDODGE_FLEXORS, EXORCISM_RED, BASE_OF_THE_MOUNTAIN, VIOLENT_GUSTO_RED, VIGOR]),
+    ];
+    let mut want = [FAM_BASE; N_CARDS];
+    for &(f, cs) in old {
+        for &c in cs {
+            assert_eq!(want[c as usize], FAM_BASE, "{} が 2 つのモジュールにある", CARDS[c as usize].id);
+            want[c as usize] = f;
+        }
+    }
+    for c in 1..N_CARDS {
+        assert_eq!(FAMILY[c], want[c], "{} の family", CARDS[c].id);
+    }
+    // is_mine は表を引く
+    for c in 1..N_CARDS as u8 {
+        let f = FAMILY[c as usize];
+        assert_eq!(gravy_engine::cards::v11_k1::is_mine(c), f == FAM_V11_K1);
+        assert_eq!(gravy_engine::cards::v11_k3::is_mine(c), f == FAM_V11_K3);
+        assert_eq!(gravy_engine::cards::v11_k4::is_mine(c), f == FAM_V11_K4);
+        assert_eq!(gravy_engine::cards::levia::is_mine(c), f == FAM_LEVIA);
+        assert_eq!(gravy_engine::cards::levia_k1::is_mine(c), f == FAM_LEVIA_K1);
+        assert_eq!(gravy_engine::cards::levia_k2::is_mine(c), f == FAM_LEVIA_K2);
+        assert_eq!(gravy_engine::cards::levia_k3::is_mine(c), f == FAM_LEVIA_K3);
+        // v11_k2 の 2 つは振り分けの中の小分け（どちらもモジュールの中）
+        if gravy_engine::cards::v11_k2::is_mine_play(c) || gravy_engine::cards::v11_k2::is_mine_trigger(c) {
+            assert_eq!(f, FAM_V11_K2);
+        }
+    }
+    assert_eq!(FAM_NAMES.len(), N_FAM);
+}
+
+/// Game.feat（前の Game.v2）: v2 のカード（ID > N_V11）なら何かのビットが立ち、v1・v1.1 のカードは 0（feat != 0 ⇔ 前の v2）。
+/// ミラーは 0、Gravy 側が K3 のカードだけなら FT_LEVIA_K3 だけ、Levia のデッキは Levia の処理を全部。
+#[test]
+fn feat_from_card_families() {
+    use gravy_engine::cards::feat_of_card;
+    use gravy_engine::game::*;
+    for c in 1..N_CARDS as u8 {
+        assert_eq!(feat_of_card(c) != 0, c as usize > N_V11, "{}", CARDS[c as usize].id);
+    }
+    let rd = |p: &str| std::fs::read_to_string(format!("{}/../data/decks/{p}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let feat = |a: &str, b: &str| Game::new(&Config::from_deck_jsons(&rd(a), &rd(b), 1).unwrap(), 1).feat;
+    assert_eq!(feat("gravy_best_1207.json", "mirror_1207/m01.json"), 0);
+    assert_eq!(feat("gravy_vs_levia_1207/g01.json", "mirror_1207/m01.json"), FT_LEVIA_K3);
+    let all = FT_LEVIA | FT_GRAVE_BANISH | FT_BLOOD_DEBT | FT_LEVIA_K1 | FT_LEVIA_K2;
+    assert_eq!(feat("gravy_best_1207.json", "levia_1207/l01.json") & all, all);
+}

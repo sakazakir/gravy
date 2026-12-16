@@ -33,21 +33,7 @@ pub const K1S_ATTACK: u16 = 1;
 pub const K1S_ABILITY_BANISH: u16 = 2;
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(
-        c,
-        CLEAVE_THE_HEAVENS_RED
-            | CLEAVE_THE_HEAVENS_BLUE
-            | FEEDING_FRENZY_RED
-            | FEEDING_FRENZY_BLUE
-            | RUMBLING_HUNGER_RED
-            | RUMBLING_HUNGER_BLUE
-            | FEASTING_SHADOWBEAST_RED
-            | BECKONING_HUNGER_RED
-            | CONSUMING_LASH_YELLOW
-            | FALLEN_HERALD_YELLOW
-            | BLOOD_HARVEST
-            | MARK_OF_THE_BEAST_YELLOW
-    )
+    family(c) == FAM_LEVIA_K1 // data/card_family.txt の [levia_k1]
 }
 
 #[inline]

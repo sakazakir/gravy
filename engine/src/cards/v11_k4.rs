@@ -27,10 +27,7 @@ pub const OP_K4_TRICORN_DO: u8 = 224;
 
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(
-        c,
-        SWIFTWATER_SLOOP_RED | SEA_FLOOR_SALVAGE_BLUE | GIVE_NO_QUARTER_BLUE | CROWN_OF_PROVIDENCE | BALANCE_OF_JUSTICE | TRICORN_OF_SALTWATER_DEATH | CROWN_OF_DOMINION
-    )
+    family(c) == FAM_V11_K4 // data/card_family.txt の [v11_k4]
 }
 
 #[inline]
