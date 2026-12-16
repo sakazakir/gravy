@@ -195,14 +195,16 @@ usurp_the_shadow_throne_blue
 dimenxxional_ferryman_blue
 invert_existence_blue
 succumb_to_temptation_yellow
-haunting_rendition_red
 
 [viserai_h]
 call_for_backup_red
 deep_recesses_of_existence_blue
-shelter_from_the_storm_red
 permanent_interment_blue
 painful_passage_red
 
 [viserai_i]
 spoiled_skull
+
+[viserai_k]
+haunting_rendition_red
+shelter_from_the_storm_red

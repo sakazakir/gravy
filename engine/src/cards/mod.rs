@@ -37,6 +37,7 @@ pub mod viserai_k5; // v3 K5: Levia 側の残りのカードと Viserai 側の�
 pub mod viserai_f; // v3 担当 F: Spellbound Creepers・Machinations・Seven Sin Nebula
 pub mod viserai_h; // v3 担当 H: Call for Backup・Deep Recesses・Permanent Interment
 pub mod viserai_i; // v3 担当 I（2 回目）: Spoiled Skull など Levia 側
+pub mod viserai_k; // v3 担当 K（3 回目）: Haunting Rendition・Shelter from the Storm
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
 // ---- カード固有の決定キュー操作（100 以上）----
@@ -105,6 +106,7 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     t[FAM_VISERAI_K5 as usize] = FT_VISERAI | viserai_k5::FT_VISERAI_K5 | FT_LEVIA | FT_LEVIA_K1 | FT_LEVIA_K2 | FT_GRAVE_BANISH | FT_BLOOD_DEBT;
     // v3 担当 I: Spoiled Skull は追放の TT の印（levia_k2 の追放からのプレイ）
     t[FAM_VISERAI_I as usize] = FT_VISERAI | viserai_i::FT_VISERAI_I | FT_LEVIA | FT_LEVIA_K2 | FT_BLOOD_DEBT;
+    t[FAM_VISERAI_K as usize] = FT_VISERAI; // v3 担当 K
     t
 };
 
@@ -225,6 +227,10 @@ pub fn is_layer_step(g: &Game) -> bool {
     if is_modal(l.card) && (l.card == FEARLESS_CONFRONTATION_BLUE || l.from == F_PLAY || levia_k1::modal(l.card)) {
         return g.ab_idx[g.current as usize] == BTN_ATTACK;
     }
+    // v3 担当 K: Shelter（"I,DR"）は添字 1 が DR（GoesOnCombatChain、CardDictionary.php:3367-3368）
+    if l.card == SHELTER_FROM_THE_STORM_RED && l.from == F_HAND {
+        return g.ab_idx[g.current as usize] == BTN_ATTACK;
+    }
     goes_on_chain(g, l.card, l.from, l.ability, false)
 }
 
@@ -321,6 +327,7 @@ fn hand_playable_v2(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: 
         FAM_VISERAI_K5 => viserai_k5::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 K5
         FAM_VISERAI_G => viserai_g::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 担当 G
         FAM_VISERAI_H => viserai_basic::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 担当 H: Deep Recesses の Rune Gate
+        FAM_VISERAI_K => viserai_k::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 担当 K
         _ => None,
     };
     if let Some(r) = r {
@@ -478,7 +485,7 @@ pub fn can_play_as_instant(g: &Game, card: CardId, from: u8, _idx: u8) -> bool {
             CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW => hand_has_wg(g, g.current),
             _ => false,
         },
-        F_HAND => (card == FEARLESS_CONFRONTATION_BLUE && fearless_ability_ok(g)) || levia_k1::modal(card) || levia_k2::is_instant_card(card) || viserai_basic::can_play_as_instant(g, card, from) || viserai_f::can_play_as_instant(g, card, from), // v2 K1: CanActivateAsInstant、K2: Instant のカード
+        F_HAND => (card == FEARLESS_CONFRONTATION_BLUE && fearless_ability_ok(g)) || levia_k1::modal(card) || viserai_k::modal(card) || levia_k2::is_instant_card(card) || viserai_basic::can_play_as_instant(g, card, from) || viserai_f::can_play_as_instant(g, card, from), // v2 K1: CanActivateAsInstant、K2: Instant のカード
         _ => levia_k2::is_instant_card(card) || viserai_basic::can_play_as_instant(g, card, from) || viserai_f::can_play_as_instant(g, card, from),
     }
 }
@@ -517,7 +524,7 @@ pub fn resolved_ability_type(g: &Game, card: CardId, from: u8, _idx: u8) -> u8 {
             }
         },
         _ => {
-            if (card == FEARLESS_CONFRONTATION_BLUE || levia_k1::modal(card)) && pend && g.pend_ability == BTN_INSTANT {
+            if (card == FEARLESS_CONFRONTATION_BLUE || levia_k1::modal(card) || viserai_k::modal(card)) && pend && g.pend_ability == BTN_INSTANT {
                 return AT_I;
             }
             match ci(card).ty {
@@ -573,6 +580,9 @@ pub fn is_attack_play(g: &Game, card: CardId, from: u8, ability: u8) -> bool {
 }
 
 pub fn goes_on_chain(g: &Game, card: CardId, from: u8, ability: u8, is_block: bool) -> bool {
+    if card == SHELTER_FROM_THE_STORM_RED && from == F_HAND && ability == BTN_INSTANT && !is_block {
+        return false; // v3 担当 K: Shelter を能力として使った
+    }
     if is_block || ci(card).ty == TY_DR {
         return true;
     }
@@ -665,6 +675,7 @@ pub fn add_prepitch_dq(g: &mut Game, card: CardId, from: u8, _idx: u8) {
             g.add_dq(OP_C_FEARLESS_DISCARD, p, 0, true);
         }
         _ if card == SKELETAL_PUPPETRY_BLUE => v11_k1::add_prepitch_dq(g, card), // v1.1 K1
+        _ if viserai_k::modal(card) => viserai_k::add_prepitch_dq(g, card, from), // v3 担当 K
         F_HAND | F_ARS | F_BANISH if levia_k1::modal(card) => levia_k1::add_prepitch_dq(g, card, from), // v2 K1
         _ => {}
     }
@@ -1058,6 +1069,9 @@ pub fn process_ability(g: &mut Game, l: Layer) {
     g.ctx = l.card as u16; // ProcessAbility（CardLogic.php:1810）
     if levia_k1::modal(l.card) {
         return levia_k1::process_ability(g, l); // v2 K1
+    }
+    if viserai_k::modal(l.card) {
+        return viserai_k::process_ability(g, l); // v3 担当 K
     }
     if l.card == FEARLESS_CONFRONTATION_BLUE && !g.is_resolution_step() {
         // CardLogic.php:1904: 攻撃側に -1 の効果（解決ステップ中は前の攻撃が対象なので何もしない）
@@ -1924,6 +1938,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if viserai_g::is_my_op(op) => viserai_g::exec_op(g, f, last), // v3 担当 G
         op if viserai_h::is_my_op(op) => viserai_h::exec_op(g, f, last), // v3 担当 H
         op if viserai_i::is_my_op(op) => viserai_i::exec_op(g, f, last), // v3 I
+        op if viserai_k::is_my_op(op) => viserai_k::exec_op(g, f, last), // v3 担当 K
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

@@ -164,6 +164,9 @@ impl Game {
             }
             Z_EFFECT => {
                 let e = self.eff[o.idx() as usize];
+                if cards::viserai_k::is_my_effect(e.id) {
+                    return Some(cards::viserai_k::class_key(&e)); // v3 担当 K
+                }
                 let uses = if cards::levia_k1::is_prevention(e.id) { e.uid as u32 } else { 0 };
                 Some(e.id as u32 | uses << 8)
             }

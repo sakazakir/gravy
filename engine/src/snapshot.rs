@@ -77,7 +77,7 @@ impl Game {
             crate::cards::viserai::PH_CHOOSEARCANE => opts.iter().map(|o| (o.idx() - crate::cards::viserai::BTN_ARC0 as u16).to_string()).collect::<Vec<_>>().join(","),
             PH_BUTTON => {
                 let ability = if self.pend_from == F_HAND { "Ability" } else { "Instant" };
-                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if crate::cards::viserai_k2::is_desc_prompt(self) || crate::cards::viserai_h::is_pi_prompt(self) { ["0", "1", "2", "3"][(o.idx() - crate::cards::viserai::BTN_ARC0 as u16) as usize & 3] } else if o.idx() == BTN_INSTANT as u16 { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
+                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if let Some(l) = crate::cards::viserai_k::button_label(self, o.idx()) { l } else if crate::cards::viserai_k2::is_desc_prompt(self) || crate::cards::viserai_h::is_pi_prompt(self) { ["0", "1", "2", "3"][(o.idx() - crate::cards::viserai::BTN_ARC0 as u16) as usize & 3] } else if o.idx() == BTN_INSTANT as u16 { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
             }
             _ => "-".to_string(),
         }
@@ -409,7 +409,11 @@ pub fn normalize(&self, a: Action) -> Value {
         }
         A_EFFECT => {
             // v2 K1: 引数は効果 ID の下 6 ビット。選択肢から元の効果を引く
-            let e = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == Z_EFFECT).map(|o| g.eff[o.idx() as usize].id).find(|&e| crate::effects::action_arg(e) == arg).unwrap_or(arg);
+            let ef = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == Z_EFFECT).map(|o| g.eff[o.idx() as usize]).find(|e| crate::effects::action_arg(e.id) == arg);
+            if let Some(n) = ef.and_then(|e| crate::cards::viserai_k::effect_name(e.id, e.uid)) {
+                return json!({"t": "choose", "zone": "effect", "card": n}); // v3 担当 K: Talishar の効果の名前（量つき）
+            }
+            let e = ef.map_or(arg, |e| e.id);
             json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(e))})
         }
         A_OPT => crate::cards::v11_k2::normalize_opt(g, arg), // v1.1 K2
@@ -420,6 +424,11 @@ pub fn normalize(&self, a: Action) -> Value {
                 (Action::choose(crate::cards::levia_k2::Z_MYBANISH, c), crate::cards::levia_k2::banish_play_pos(g, v, c).map(|x| x as i64))
             } else {
                 match g.alt_opt(v, c) {
+                    // v3 担当 K: 名前が状態ごとに違う効果は組の "i" を付けない（legal.php LegalSplitClasses は名前ごとに組を作る）
+                    Some(o) if o.zone() == Z_EFFECT && crate::cards::viserai_k::is_my_effect(g.eff[o.idx() as usize].id) => {
+                        let e = g.eff[o.idx() as usize];
+                        return json!({"t": "choose", "zone": "effect", "card": crate::cards::viserai_k::effect_name(e.id, e.uid)});
+                    }
                     Some(o) => (g.opt_base_action(o), Some(o.idx() as i64)),
                     None => (a, None),
                 }
@@ -435,7 +444,9 @@ pub fn normalize(&self, a: Action) -> Value {
         }
         A_BUTTON if arg >= crate::cards::viserai::BTN_ARC0 => json!({"t": "button", "label": (arg - crate::cards::viserai::BTN_ARC0).to_string()}), // v3: CHOOSEARCANE
         A_BUTTON => {
-            let label = if arg == BTN_ATTACK {
+            let label = if let Some(l) = crate::cards::viserai_k::button_label(g, arg as u16) {
+                l // v3 担当 K: Shelter の "Defense Reaction"
+            } else if arg == BTN_ATTACK {
                 "Attack"
             } else if arg == crate::cards::v11_k1::BTN_MINE {
                 "Mine" // v1.1 K1: CHOOSETRIGGERS
