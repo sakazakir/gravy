@@ -215,6 +215,7 @@ impl LanePool {
         n_worlds: usize,
         seed: u64,
         max_steps: u32,
+        oracle: bool,
     ) -> Result<u64, String> {
         let sz = std::mem::size_of::<GravyEnv>();
         if rec.len() != REC_EXTRA + sz {
@@ -266,8 +267,11 @@ impl LanePool {
         r.worlds.clear();
         for w in 0..n_worlds {
             let mut e = base;
-            // turn.py の _determinize と同じ（GravyEnv::determinize = Game::determinize + 合法手の数え直し）
-            e.determinize(me, world_seed(rs, w as u32));
+            // turn.py の _determinize と同じ（GravyEnv::determinize = Game::determinize + 合法手の数え直し）。
+            // oracle は診断専用（本物の隠れ情報で試し打ちして天井を測る。対局の数字・既定の動きには使わない）。
+            if !oracle {
+                e.determinize(me, world_seed(rs, w as u32));
+            }
             for &a in cands {
                 if a < 0 || !e.legal.as_slice().iter().any(|x| x.index() as i64 == a) {
                     r.worlds.clear();
@@ -574,7 +578,7 @@ pub mod py {
 
         /// 根を受け付けて rid を返す（下の LanePool::submit）。cands は int64 の 1 次元。
         #[allow(clippy::too_many_arguments)]
-        #[pyo3(signature = (rec, base_seed, me, owner, cands, n_worlds, seed, max_steps = 200))]
+        #[pyo3(signature = (rec, base_seed, me, owner, cands, n_worlds, seed, max_steps = 200, oracle = false))]
         fn submit(
             &mut self,
             py: Python<'_>,
@@ -586,10 +590,11 @@ pub mod py {
             n_worlds: usize,
             seed: u64,
             max_steps: u32,
+            oracle: bool,
         ) -> PyResult<u64> {
             let c = cands.as_slice().map_err(|_| PyValueError::new_err("cands は連続した int64"))?.to_vec();
             let core = &mut self.core;
-            py.detach(|| core.submit(rec, base_seed, me, owner, &c, n_worlds, seed, max_steps)).map_err(PyValueError::new_err)
+            py.detach(|| core.submit(rec, base_seed, me, owner, &c, n_worlds, seed, max_steps, oracle)).map_err(PyValueError::new_err)
         }
 
         /// 前回の行への答え（pol_actions int64 (P,)、values float32 (V,)。最初は空）を渡して道を進め、dict を返す:
@@ -737,7 +742,7 @@ mod tests {
         for (i, (rec, e)) in rs.iter().enumerate() {
             let me = e.g.to_act();
             let owner = if e.g.main == me { me } else { 1 - me };
-            p.submit(rec, &[0u8; 8], me, owner, &cands_of(e, 3), nw, 1000 + i as u64, ms).unwrap();
+            p.submit(rec, &[0u8; 8], me, owner, &cands_of(e, 3), nw, 1000 + i as u64, ms, false).unwrap();
         }
     }
 
@@ -782,7 +787,7 @@ mod tests {
         let (rec, e) = roots(&c, 1).pop().unwrap();
         let mut p = LanePool::new(8, 1, 0, c).unwrap();
         let me = e.g.to_act();
-        let rid = p.submit(&rec, &[0; 8], me, me, &cands_of(&e, 1), 5, 3, 200).unwrap();
+        let rid = p.submit(&rec, &[0; 8], me, me, &cands_of(&e, 1), 5, 3, 200, false).unwrap();
         let d = drive(&mut p, 0.5);
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].0, rid);
@@ -801,7 +806,7 @@ mod tests {
         let mut p = LanePool::new(16, 2, 1, c.clone()).unwrap();
         for (i, (rec, e)) in rs.iter().enumerate() {
             let me = e.g.to_act();
-            p.submit(rec, &[0; 8], me, me, &cands_of(e, 3), 4, i as u64, 200).unwrap();
+            p.submit(rec, &[0; 8], me, me, &cands_of(e, 3), 4, i as u64, 200, false).unwrap();
         }
         let d = drive(&mut p, 1.0);
         let s = p.stats;
@@ -831,7 +836,7 @@ mod tests {
             let mut p = LanePool::new(32, 2, 4, c).unwrap();
             for (i, (rec, e)) in rs.iter().enumerate() {
                 let me = e.g.to_act();
-                p.submit(rec, &[0; 8], me, me, &cands_of(e, 2), 3, i as u64, 200).unwrap();
+                p.submit(rec, &[0; 8], me, me, &cands_of(e, 2), 3, i as u64, 200, false).unwrap();
             }
             let d = drive(&mut p, 0.7);
             assert_eq!(p.stats.leaves_terminal, p.stats.lanes_done);
@@ -864,7 +869,7 @@ mod tests {
         }
         // 候補が非合法
         let (rec, e) = &rs[0];
-        assert!(p.submit(rec, &[0; 8], e.g.to_act(), 0, &[GravyEnv::N_ACTIONS as i64 + 5], 1, 0, 10).is_err());
-        assert!(p.submit(&rec[1..], &[0; 8], 0, 0, &[0], 1, 0, 10).is_err());
+        assert!(p.submit(rec, &[0; 8], e.g.to_act(), 0, &[GravyEnv::N_ACTIONS as i64 + 5], 1, 0, 10, false).is_err());
+        assert!(p.submit(&rec[1..], &[0; 8], 0, 0, &[0], 1, 0, 10, false).is_err());
     }
 }

@@ -99,7 +99,8 @@ class PyRolloutPool:
         return len(self.queue) + int((self.st != self.FREE).sum())
 
     # ---- 根を入れる ----
-    def submit(self, rec: bytes, base_seed: bytes, me: int, owner: int, cands, n_worlds: int, seed: int, max_steps: int) -> int:
+    def submit(self, rec: bytes, base_seed: bytes, me: int, owner: int, cands, n_worlds: int, seed: int, max_steps: int,
+               oracle: bool = False) -> int:
         cands = np.asarray(cands, np.int64).reshape(-1)
         if len(cands) < 1 or n_worlds < 1:
             raise ValueError("候補と世界は 1 つ以上")
@@ -114,7 +115,8 @@ class PyRolloutPool:
         worlds = []
         for w in range(n_worlds):
             self.det.set_state(blob)
-            self.det.determinize(0, int(me), world_seed(rs, w))
+            if not oracle:  # oracle は診断専用（本物の局面で試し打ち）
+                self.det.determinize(0, int(me), world_seed(rs, w))
             worlds.append(self.det.get_state()[HDR:])
         self.roots[rid] = _Root(rid, int(me), int(owner), len(cands), int(n_worlds), int(max_steps))
         for c, a in enumerate(cands):

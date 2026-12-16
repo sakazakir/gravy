@@ -153,7 +153,10 @@ class PoolSearcher:
         owner = me if r["my_turn"] else 1 - me
         seed = self.root_seed(self._n_submit)
         self._n_submit += 1
-        rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps)
+        if r.get("oracle"):  # 診断専用（lookahead/diag_oracle.py）: 決定化せず本物の局面で試し打ち
+            rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps, oracle=True)
+        else:
+            rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps)
         self._roots[rid] = r
         return rid
 
@@ -188,7 +191,8 @@ class PoolSearcher:
                 owner = me if r["my_turn"] else 1 - me
                 seed = self.root_seed(self._n_submit)
                 self._n_submit += 1
-                nrid = self.pool.submit(r["rec"], r["base_seed"], me, owner, r["cands"], cfg.n_extra, seed, cfg.max_steps)
+                nrid = self.pool.submit(r["rec"], r["base_seed"], me, owner, r["cands"], cfg.n_extra, seed, cfg.max_steps,
+                                        **({"oracle": True} if r.get("oracle") else {}))
                 self._roots[nrid] = r
                 return None
             if cfg.z_gate > 0 and b != 0 and sc[b] - sc[0] <= cfg.z_gate * cfg.c_q * se(b, 0):
@@ -298,11 +302,12 @@ class PoolSearcher:
 @torch.inference_mode()
 def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg: SearchConfig, threads: int = 1, cap=None,
               log=None, pool_kind: str = "ref", capacity: int = 256, device=None, pool=None, a_seat0_only: bool = False,
-              cfg_b: SearchConfig | None = None) -> dict:
+              cfg_b: SearchConfig | None = None, oracle_a: bool = False) -> dict:
     """lookahead.compare.play と同じ対局・同じ結果の形。先読み（search / search1）は 1 つの PoolSearcher を両腕で共有し（両腕とも探索のとき out["search"] は 2 腕の合計）、
     根を submit して待つ間ほかの局を進める（待っている局は行動 −1 で進めない）。
     a_seat0_only: 席を入れ替えた側（A が席 1）を打たない（A が席 0 = c のリストの局だけ。局の数は半分）。
-    cfg_b: B の腕（arm_b が search / search1）の根だけこの設定で探索する（k・n・p_min・c_q・max_steps。新旧の直接対戦用）。"""
+    cfg_b: B の腕（arm_b が search / search1）の根だけこの設定で探索する（k・n・p_min・c_q・max_steps。新旧の直接対戦用）。
+    oracle_a: 診断専用。A の腕の根を決定化せず本物の局面で試し打ちする（隠れ情報を使う天井。報告の数字には使わない）。"""
     K = len(c_idx)
     n, G = (K if a_seat0_only else 2 * K), 1
     cap = norm_cap(cap or DEFAULT_CAP)
@@ -377,6 +382,8 @@ def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg
                         r = dict(rec=recs[int(j)], base_seed=base_seed, me=int(env.seat[j]), my_turn=int(obs_mt[k]), logits=lg[k])
                         if cfg_b is not None and m is not a_turn:  # B の腕の根だけ cfg_b
                             r["cfg"] = cfg_b
+                        if oracle_a and m is a_turn:
+                            r["oracle"] = True
                         rid = S.submit(r)
                         if rid is None:
                             pend[j] = int(samp[k]) if samp is not None else r["action"]

@@ -262,3 +262,33 @@ def test_extra_worlds_gate_and_greedy_me():
             np.testing.assert_allclose(a["q"], c["q"], atol=1e-5)
             diff |= not np.allclose(a["q"], d["q"])
     assert diff
+
+
+def test_oracle_uses_real_state():
+    """oracle（診断専用）: 決定化しない → 試し打ちを最大確率にすると全世界で同じ値。rust == ref。"""
+    ag = _agent()
+    cap = norm_cap(dict(max_decisions=6000, max_rounds=30, life_win=False))
+    roots, dpool = _roots(ag, cap, n_env=4, times=(40, 70, 106))
+    qs = {}
+    for kind in ("rust", "ref"):
+        p = make_pool(kind, 16, 1, 3, cap, dpool)
+        vs = []
+        for i, r in enumerate(roots):
+            owner = r["me"] if r["my_turn"] else 1 - r["me"]
+            p.submit(r["rec"], r["base_seed"], r["me"], owner, np.array([int(r["logits"].argmax())]), 4, i, 200, oracle=True)
+        pol, val = np.zeros(0, np.int64), np.zeros(0, np.float32)
+        while p.pending():
+            out = p.pump(pol, val)
+            vs += out["done"]
+            with torch.inference_mode():
+                pol = ag.logits(torch.from_numpy(out["pol_obs"]), torch.from_numpy(out["pol_mask"])).argmax(-1).numpy() \
+                    if len(out["pol_obs"]) else np.zeros(0, np.int64)
+                val = ag.value(torch.from_numpy(out["val_obs"]), torch.from_numpy(out["val_cobs"])).numpy() \
+                    if len(out["val_obs"]) else np.zeros(0, np.float32)
+        vs += p.pump(pol, val)["done"]
+        vs = sorted(vs, key=lambda x: x[0])
+        assert len(vs) == len(roots)
+        for _rid, _q, v in vs:
+            np.testing.assert_allclose(v, v[0], atol=1e-6)
+        qs[kind] = np.array([x[1][0] for x in vs])
+    np.testing.assert_allclose(qs["rust"], qs["ref"], atol=1e-5)
