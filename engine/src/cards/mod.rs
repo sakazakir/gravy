@@ -88,6 +88,7 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     t[FAM_VISERAI_K2 as usize] = FT_VISERAI;
     t[FAM_VISERAI_K3 as usize] = FT_VISERAI;
     t[FAM_VISERAI_K4 as usize] = FT_VISERAI;
+    t[FAM_VISERAI_K5 as usize] = FT_VISERAI; // v3 K5: Levia 側の残りのカード（担当が必要なら Levia のビットも足す）
     t
 };
 

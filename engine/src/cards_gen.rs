@@ -225,8 +225,9 @@ pub const FAM_VISERAI_K1: u8 = 10;
 pub const FAM_VISERAI_K2: u8 = 11;
 pub const FAM_VISERAI_K3: u8 = 12;
 pub const FAM_VISERAI_K4: u8 = 13;
-pub const N_FAM: usize = 14;
-pub const FAM_NAMES: [&str; N_FAM] = ["base", "v11_k1", "v11_k2", "v11_k3", "v11_k4", "levia", "levia_k1", "levia_k2", "levia_k3", "viserai", "viserai_k1", "viserai_k2", "viserai_k3", "viserai_k4"];
+pub const FAM_VISERAI_K5: u8 = 14;
+pub const N_FAM: usize = 15;
+pub const FAM_NAMES: [&str; N_FAM] = ["base", "v11_k1", "v11_k2", "v11_k3", "v11_k4", "levia", "levia_k1", "levia_k2", "levia_k3", "viserai", "viserai_k1", "viserai_k2", "viserai_k3", "viserai_k4", "viserai_k5"];
 
 pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },

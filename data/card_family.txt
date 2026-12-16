@@ -128,3 +128,5 @@ vantom_wraith_red
 [viserai_k3]
 
 [viserai_k4]
+
+[viserai_k5]
