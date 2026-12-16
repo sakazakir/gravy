@@ -369,10 +369,11 @@ def cmd_play_async(a, agent, decks, lev, cfg):
 
 def _cfg(a, suffix: str = "") -> SearchConfig:
     g = lambda k: getattr(a, k + suffix)  # noqa: E731
-    ex = {k: g(k) for k in ("n_extra", "z_extend", "z_gate", "greedy_me") if hasattr(a, k + suffix)}
+    ex = {k: g(k) for k in ("n_extra", "z_extend", "z_gate", "greedy_me", "hand_m") if hasattr(a, k + suffix)}
     return SearchConfig(k=g("k"), n=g("n"), p_min=g("p_min"), c_q=g("c_q"), max_steps=a.max_steps, seed=a.seed * 7919 + 17,
                         rollout_greedy=a.rollout_greedy, n_extra=ex.get("n_extra", 0), z_extend=ex.get("z_extend", 0.0),
-                        z_gate=ex.get("z_gate", 0.0), rollout_greedy_me=bool(ex.get("greedy_me", False)))
+                        z_gate=ex.get("z_gate", 0.0), rollout_greedy_me=bool(ex.get("greedy_me", False)),
+                        hand_m=ex.get("hand_m", 0))
 
 
 def cmd_h2h(a):
@@ -387,14 +388,19 @@ def cmd_h2h(a):
     c_idx = np.zeros(K, np.int64)
     o_idx = np.tile(np.arange(1, len(lev) + 1), a.reps).astype(np.int64)
     cfg_a, cfg_b = _cfg(a), _cfg(a, "_b")
+    hm = None
+    if a.hand_model:
+        from .handmodel import load as load_hand
+
+        hm = load_hand(a.hand_model, a.device)
     rows = play_pool(agent, "search", "search", decks, c_idx, o_idx, 970_000 + a.seed, cfg_a, a.threads, cap=CAP,
                      capacity=a.capacity, pool_kind="rust", device=a.device, cfg_b=cfg_b, log=lambda x: print(x, flush=True),
-                     oracle_a=a.diag_oracle_a, fast=a.fast)
+                     oracle_a=a.diag_oracle_a, fast=a.fast, hand_model=hm)
     r = rows["result"].astype(float) * np.where(rows["a_seat"] == 0, 1.0, -1.0)  # A から見た +1/0/−1
     g = np.where(r > 0, 1.0, np.where(r < 0, 0.0, 1 / 3))
     pair = rows["pair"]
     ps = np.array([g[pair == i].mean() for i in np.unique(pair)])  # 同じ配牌の 2 局の平均（席の有利が消える）
-    rec = dict(cmd="h2h", split=a.split, diag_oracle_a=a.diag_oracle_a, seed=a.seed, reps=a.reps, games=len(g), a=cfg_a.__dict__, b=cfg_b.__dict__,
+    rec = dict(cmd="h2h", split=a.split, diag_oracle_a=a.diag_oracle_a, hand_model=a.hand_model, seed=a.seed, reps=a.reps, games=len(g), a=cfg_a.__dict__, b=cfg_b.__dict__,
                a_score=float(g.mean()), se_pair=float(ps.std(ddof=1) / math.sqrt(len(ps))),
                a_score_gravy=float(g[rows["a_seat"] == 0].mean()), a_score_levia=float(g[rows["a_seat"] == 1].mean()),
                draws=int((r == 0).sum()), sec=round(rows["sec"], 1), sec_per_game=round(rows["sec"] / len(g), 3),
@@ -450,7 +456,8 @@ def main(argv=None):
             p.add_argument("--c-q", type=float, default=25.0)
             p.add_argument("--diag-oracle-a", action="store_true",
                            help="診断専用: A は決定化せず本物の局面で試し打ち（相手の手札が分かったときの天井。報告の数字には使わない）")
-            ext = (("n-extra", 0), ("z-extend", 0.0), ("z-gate", 0.0), ("greedy-me", 0))
+            p.add_argument("--hand-model", default="", help="手札モデル（lookahead.handmodel train の出力）。--hand-m と使う")
+            ext = (("n-extra", 0), ("z-extend", 0.0), ("z-gate", 0.0), ("greedy-me", 0), ("hand-m", 0))
             for k, v in ext:
                 p.add_argument(f"--{k}", type=type(v), default=v)
             for k, v in (("k", 6), ("n", 8), ("p-min", 0.03), ("c-q", 25.0)) + ext:

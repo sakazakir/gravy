@@ -335,3 +335,37 @@ def test_fast_equals_slow():
         assert sorted(rs[0][key].tolist()) == sorted(rs[1][key].tolist()), key
     assert rs[0]["search"]["search"]["changed"] == rs[1]["search"]["search"]["changed"]
     assert rs[0]["search"]["search"]["searches"] == rs[1]["search"]["search"]["searches"]
+
+
+def test_hand_resample_neutral_and_world_hands():
+    """手札の推理: 点数が全部 0 のモデルで hand_m = n なら、選び直した世界は既定の世界と同じ（q が一致）。
+    world_hands: 世界ごとに手札側の枚数は同じ、oracle は本当の札。"""
+    from lookahead.handmodel import HandModel
+
+    ag = _agent()
+    cap = norm_cap(dict(max_decisions=6000, max_rounds=30, life_win=False))
+    roots, dpool = _roots(ag, cap, n_env=4, times=(40, 70, 106))
+    E = g.GravyVecEnv
+    obs_dim = E.OBS_DIM
+    # 根の obs: rec を env に戻して読む代わりに、obs は点数 0 のモデルでは使われないので 0 でよい
+    for r in roots:
+        r["obs"] = np.zeros(obs_dim, np.uint8)
+    hm = HandModel(obs_dim, 8)
+    for p_ in hm.parameters():
+        torch.nn.init.zeros_(p_)
+    base = SearchConfig(k=3, n=4, p_min=0.0, seed=5)
+    _, r0, _ = _choose("rust", base, roots, dpool, cap)
+    s = PoolSearcher(ag, SearchConfig(k=3, n=4, p_min=0.0, seed=5, hand_m=4), cap, dpool, pool_kind="rust", capacity=16,
+                     hand_model=hm)
+    r1 = _copy(roots)
+    s.choose(r1)
+    assert s.stats.hand_resampled == s.stats.searches > 0
+    for a, b in zip(r0, r1):
+        if "q" in a:
+            np.testing.assert_allclose(a["q"], b["q"], atol=1e-6)
+    p = make_pool("rust", 4, 1, 0, cap, dpool)
+    for r in roots[:4]:
+        tr = p.world_hands(r["rec"], r["me"], np.zeros(1, np.uint64), oracle=True)
+        hs = p.world_hands(r["rec"], r["me"], np.arange(8, dtype=np.uint64))
+        assert hs.shape == (8, tr.shape[1])
+        assert ((hs != 0).sum(1) == (tr != 0).sum()).all()

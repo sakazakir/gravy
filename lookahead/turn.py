@@ -48,6 +48,7 @@ class SearchConfig:
     n_extra: int = 0  # 僅差の根に足す世界の数（0 = 足さない）
     z_extend: float = 0.0  # 1 位と 2 位の点差 < z_extend·c_q·SE なら n_extra 世界を足す（SE は世界ごとの q の差から）
     z_gate: float = 0.0  # 方策の 1 位と違う手に替えるのは、点差 > z_gate·c_q·SE のときだけ（0 = 関門なし）
+    hand_m: int = 0  # 手札の推理: 一様な世界を hand_m 個作り、手札モデルの重みで n 個を選び直す（0 = しない。PoolSearcher.hand_model が要る）
 
 
 @dataclass
@@ -62,6 +63,7 @@ class SearchStats:
     leaves_cap: int = 0
     extended: int = 0  # 僅差で世界を足した根（PoolSearcher の n_extra）
     gated: int = 0  # 関門で方策の 1 位に戻した根（PoolSearcher の z_gate）
+    hand_resampled: int = 0  # 手札の推理で世界を選び直した根（PoolSearcher の hand_m）
     sec: float = 0.0
     depth_hist: list = field(default_factory=list)  # 試し打ち 1 本の手の数
 

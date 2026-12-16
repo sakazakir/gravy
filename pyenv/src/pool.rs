@@ -272,7 +272,13 @@ impl LanePool {
         seed: u64,
         max_steps: u32,
         oracle: bool,
+        world_seeds: Option<&[u64]>,
     ) -> Result<u64, String> {
+        if let Some(ws) = world_seeds {
+            if ws.len() != n_worlds {
+                return Err(format!("world_seeds の長さ {} != n_worlds {n_worlds}", ws.len()));
+            }
+        }
         let sz = std::mem::size_of::<GravyEnv>();
         if rec.len() != REC_EXTRA + sz {
             return Err(format!("rec の長さ {} != {}（ep_count + cur_len + 状態 {sz}）", rec.len(), REC_EXTRA + sz));
@@ -326,7 +332,8 @@ impl LanePool {
             // turn.py の _determinize と同じ（GravyEnv::determinize = Game::determinize + 合法手の数え直し）。
             // oracle は診断専用（本物の隠れ情報で試し打ちして天井を測る。対局の数字・既定の動きには使わない）。
             if !oracle {
-                e.determinize(me, world_seed(rs, w as u32));
+                // world_seeds があれば世界 w の決定化の種はそれ（手札の推理で選び直した世界）。無ければ (根の種, w) から
+                e.determinize(me, world_seeds.map_or_else(|| world_seed(rs, w as u32), |ws| ws[w]));
             }
             for &a in cands {
                 if a < 0 || !e.legal.as_slice().iter().any(|x| x.index() as i64 == a) {
@@ -555,6 +562,46 @@ impl LanePool {
         });
     }
 
+    /// 根の記録 rec を me から見て seeds で決定化した各世界の、相手の手札側の札（手札 + 裏向きのアーセナル。番号順、0 で埋める）を
+    /// out (M × (MAX_HAND+1)) に書く。oracle なら決定化せず本当の札（seeds は 1 つ、値は使わない）。手札の推理の学習・世界の選び直し用。
+    pub fn world_hands(&self, rec: &[u8], me: u8, seeds: &[u64], oracle: bool, out: &mut [u8]) -> Result<(), String> {
+        let sz = std::mem::size_of::<GravyEnv>();
+        let hw = gravy_engine::game::MAX_HAND + 1;
+        if rec.len() != REC_EXTRA + sz {
+            return Err(format!("rec の長さ {} != {}", rec.len(), REC_EXTRA + sz));
+        }
+        if me > 1 || out.len() != seeds.len() * hw {
+            return Err("me は 0 か 1、out は seeds の数 × (MAX_HAND+1)".into());
+        }
+        let mut base = GravyEnv::blank(&self.cfg);
+        // 安全性: submit と同じ写し方（GravyEnv は固定長の POD）
+        unsafe {
+            std::ptr::copy_nonoverlapping(rec[REC_EXTRA..].as_ptr(), &mut base as *mut GravyEnv as *mut u8, sz);
+        }
+        let o = (1 - me) as usize;
+        self.tp.install(|| {
+            out.par_chunks_mut(hw).zip(seeds.par_iter()).for_each(|(h, &sd)| {
+                let mut e = base;
+                if !oracle {
+                    e.determinize(me, sd);
+                }
+                let pl = &e.g.p[o];
+                h.fill(0);
+                let mut n = 0;
+                for &c in pl.hand.as_slice() {
+                    h[n] = c;
+                    n += 1;
+                }
+                if pl.arsenal != 0 && !pl.arsenal_up {
+                    h[n] = pl.arsenal;
+                    n += 1;
+                }
+                h[..n].sort_unstable();
+            });
+        });
+        Ok(())
+    }
+
     /// write_rows の疎な版（転送を軽くする）: 方策の行の観測を非零の (列, 値)、マスクを合法手の番号のリストで書く。
     /// 出力先の長さが足りなければ何も書かずに Err((必要な非零の数, 必要な合法手の数)) を返す（呼び出し側が広げて呼び直す）。
     /// 何度呼んでも同じ内容（pump の状態を変えない）。Ok((非零の数, 合法手の数))。
@@ -740,7 +787,7 @@ pub mod py {
 
         /// 根を受け付けて rid を返す（下の LanePool::submit）。cands は int64 の 1 次元。
         #[allow(clippy::too_many_arguments)]
-        #[pyo3(signature = (rec, base_seed, me, owner, cands, n_worlds, seed, max_steps = 200, oracle = false))]
+        #[pyo3(signature = (rec, base_seed, me, owner, cands, n_worlds, seed, max_steps = 200, oracle = false, world_seeds = None))]
         fn submit(
             &mut self,
             py: Python<'_>,
@@ -753,10 +800,15 @@ pub mod py {
             seed: u64,
             max_steps: u32,
             oracle: bool,
+            world_seeds: Option<PyReadonlyArray1<'_, u64>>,
         ) -> PyResult<u64> {
             let c = cands.as_slice().map_err(|_| PyValueError::new_err("cands は連続した int64"))?.to_vec();
+            let ws: Option<Vec<u64>> = match world_seeds {
+                Some(a) => Some(a.as_slice().map_err(|_| PyValueError::new_err("world_seeds は連続した uint64"))?.to_vec()),
+                None => None,
+            };
             let core = &mut self.core;
-            py.detach(|| core.submit(rec, base_seed, me, owner, &c, n_worlds, seed, max_steps, oracle)).map_err(PyValueError::new_err)
+            py.detach(|| core.submit(rec, base_seed, me, owner, &c, n_worlds, seed, max_steps, oracle, ws.as_deref())).map_err(PyValueError::new_err)
         }
 
         /// 前回の行への答え（pol_actions int64 (P,)、values float32 (V,)。最初は空）を渡して道を進め、dict を返す:
@@ -799,6 +851,17 @@ pub mod py {
             }
             d.set_item("done", lst)?;
             Ok(d)
+        }
+
+        /// 決定化した各世界の相手の手札側の札（uint8 (M, MAX_HAND+1)、番号順、0 で埋める）。oracle=True なら本当の札（seeds は 1 つ）。
+        #[pyo3(signature = (rec, me, seeds, oracle = false))]
+        fn world_hands<'py>(&self, py: Python<'py>, rec: &[u8], me: u8, seeds: PyReadonlyArray1<'_, u64>, oracle: bool) -> PyResult<Bound<'py, PyArray2<u8>>> {
+            let sd = seeds.as_slice().map_err(|_| PyValueError::new_err("seeds は連続した uint64"))?.to_vec();
+            let hw = gravy_engine::game::MAX_HAND + 1;
+            let mut out = vec![0u8; sd.len() * hw];
+            let core = &self.core;
+            py.detach(|| core.world_hands(rec, me, &sd, oracle, &mut out)).map_err(PyValueError::new_err)?;
+            Ok(PyArray1::from_vec(py, out).reshape([sd.len(), hw])?)
         }
 
         /// pump の速い版の 1 段目: 答えを渡して道を進めるだけ（行は write_csr で書く）。(方策の行の数, 価値の行の数, done)。
@@ -963,7 +1026,7 @@ mod tests {
         for (i, (rec, e)) in rs.iter().enumerate() {
             let me = e.g.to_act();
             let owner = if e.g.main == me { me } else { 1 - me };
-            p.submit(rec, &[0u8; 8], me, owner, &cands_of(e, 3), nw, 1000 + i as u64, ms, false).unwrap();
+            p.submit(rec, &[0u8; 8], me, owner, &cands_of(e, 3), nw, 1000 + i as u64, ms, false, None).unwrap();
         }
     }
 
@@ -1008,7 +1071,7 @@ mod tests {
         let (rec, e) = roots(&c, 1).pop().unwrap();
         let mut p = LanePool::new(8, 1, 0, c).unwrap();
         let me = e.g.to_act();
-        let rid = p.submit(&rec, &[0; 8], me, me, &cands_of(&e, 1), 5, 3, 200, false).unwrap();
+        let rid = p.submit(&rec, &[0; 8], me, me, &cands_of(&e, 1), 5, 3, 200, false, None).unwrap();
         let d = drive(&mut p, 0.5);
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].0, rid);
@@ -1027,7 +1090,7 @@ mod tests {
         let mut p = LanePool::new(16, 2, 1, c.clone()).unwrap();
         for (i, (rec, e)) in rs.iter().enumerate() {
             let me = e.g.to_act();
-            p.submit(rec, &[0; 8], me, me, &cands_of(e, 3), 4, i as u64, 200, false).unwrap();
+            p.submit(rec, &[0; 8], me, me, &cands_of(e, 3), 4, i as u64, 200, false, None).unwrap();
         }
         let d = drive(&mut p, 1.0);
         let s = p.stats;
@@ -1057,7 +1120,7 @@ mod tests {
             let mut p = LanePool::new(32, 2, 4, c).unwrap();
             for (i, (rec, e)) in rs.iter().enumerate() {
                 let me = e.g.to_act();
-                p.submit(rec, &[0; 8], me, me, &cands_of(e, 2), 3, i as u64, 200, false).unwrap();
+                p.submit(rec, &[0; 8], me, me, &cands_of(e, 2), 3, i as u64, 200, false, None).unwrap();
             }
             let d = drive(&mut p, 0.7);
             assert_eq!(p.stats.leaves_terminal, p.stats.lanes_done);
@@ -1090,7 +1153,7 @@ mod tests {
         }
         // 候補が非合法
         let (rec, e) = &rs[0];
-        assert!(p.submit(rec, &[0; 8], e.g.to_act(), 0, &[GravyEnv::N_ACTIONS as i64 + 5], 1, 0, 10, false).is_err());
-        assert!(p.submit(&rec[1..], &[0; 8], 0, 0, &[0], 1, 0, 10, false).is_err());
+        assert!(p.submit(rec, &[0; 8], e.g.to_act(), 0, &[GravyEnv::N_ACTIONS as i64 + 5], 1, 0, 10, false, None).is_err());
+        assert!(p.submit(&rec[1..], &[0; 8], 0, 0, &[0], 1, 0, 10, false, None).is_err());
     }
 }

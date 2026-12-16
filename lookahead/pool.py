@@ -109,7 +109,7 @@ class PoolSearcher:
     """TurnSearcher と同じ choose(roots) の口。step() で溜まりを 1 回進め、外の方策の行も同じ推論にまとめられる。"""
 
     def __init__(self, agent, cfg: SearchConfig, cap_kw: dict, deck_pool: list[str], threads: int = 1, pool=None,
-                 pool_kind: str = "ref", capacity: int = 256, device=None, fast: bool = False):
+                 pool_kind: str = "ref", capacity: int = 256, device=None, fast: bool = False, hand_model=None):
         self.agent = agent
         self.cfg = cfg
         self.device = torch.device(device) if device is not None else getattr(agent, "device", torch.device("cpu"))
@@ -126,6 +126,7 @@ class PoolSearcher:
         self.fast = bool(fast)
         if self.fast and not hasattr(self.pool, "write_csr"):
             raise ValueError("fast は rust の溜まり（write_csr）だけ")
+        self.hand_model = hand_model  # lookahead.handmodel.HandModel（cfg.hand_m > 0 の根で世界を選び直す）。根に r["obs"] が要る
         self._buf: dict[str, np.ndarray] = {}
         self._tbuf: dict[str, torch.Tensor] = {}
 
@@ -171,12 +172,34 @@ class PoolSearcher:
         me = int(r["me"])
         owner = me if r["my_turn"] else 1 - me
         seed = self._seed_for(r, 0)
-        if r.get("oracle"):  # 診断専用（lookahead/diag_oracle.py）: 決定化せず本物の局面で試し打ち
+        ws = self._hand_worlds(r, cfg, me, seed)
+        if ws is not None:
+            rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps, world_seeds=ws)
+        elif r.get("oracle"):  # 診断専用（lookahead/diag_oracle.py）: 決定化せず本物の局面で試し打ち
             rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps, oracle=True)
         else:
             rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps)
         self._roots[rid] = r
         return rid
+
+    @torch.inference_mode()
+    def _hand_worlds(self, r: dict, cfg: SearchConfig, me: int, seed: int) -> np.ndarray | None:
+        """手札の推理（cfg.hand_m > 0）: 一様な世界 hand_m 個の相手の手札側を手札モデルで点数にし、重みで cfg.n 個を選び直した
+        決定化の種。しないときは None。"""
+        if cfg.hand_m <= 0 or self.hand_model is None or r.get("oracle"):
+            return None
+        from .handmodel import resample
+        from .pool_ref import splitmix64
+
+        seeds = np.asarray(self.pool.world_seeds(seed, cfg.hand_m), np.uint64)
+        hands = self.pool.world_hands(r["rec"], me, seeds)
+        hm = self.hand_model
+        dev = next(hm.parameters()).device
+        s = hm.card_scores(torch.from_numpy(np.ascontiguousarray(r["obs"])[None]).to(dev))
+        logw = hm.score(s, torch.from_numpy(hands)[None].to(dev))[0].float().cpu().numpy().astype(np.float64)
+        u0 = (splitmix64(seed ^ 0x68616E64) >> 11) / float(1 << 53)
+        self.stats.hand_resampled += 1
+        return seeds[resample(logw, cfg.n, u0)]
 
     def _seed_for(self, r: dict, part: int) -> int:
         """根の種。r["seed_key"]（整数の組。play_pool は (局の番号, その局の何局目, その局の何手目)）があればそれと part
@@ -437,7 +460,7 @@ class PoolSearcher:
 @torch.inference_mode()
 def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg: SearchConfig, threads: int = 1, cap=None,
               log=None, pool_kind: str = "ref", capacity: int = 256, device=None, pool=None, a_seat0_only: bool = False,
-              cfg_b: SearchConfig | None = None, oracle_a: bool = False, fast: bool = False) -> dict:
+              cfg_b: SearchConfig | None = None, oracle_a: bool = False, fast: bool = False, hand_model=None) -> dict:
     """lookahead.compare.play と同じ対局・同じ結果の形。先読み（search / search1）は 1 つの PoolSearcher を両腕で共有し（両腕とも探索のとき out["search"] は 2 腕の合計）、
     根を submit して待つ間ほかの局を進める（待っている局は行動 −1 で進めない）。
     a_seat0_only: 席を入れ替えた側（A が席 1）を打たない（A が席 0 = c のリストの局だけ。局の数は半分）。
@@ -464,7 +487,7 @@ def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg
     S = None
     if arm_a.startswith("search") or arm_b.startswith("search"):
         S = PoolSearcher(agent, cfg, cap, dpool, threads, pool=pool, pool_kind=pool_kind, capacity=capacity, device=device,
-                         fast=fast)
+                         fast=fast, hand_model=hand_model)
     k_top = max(cfg.k, cfg_b.k if cfg_b is not None else 0)
     off_mt = _layout_offset("my_turn")
     a_seat = np.concatenate([np.zeros(K), np.ones(K)])[:n].astype(np.uint8)
@@ -526,6 +549,8 @@ def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg
                             r["cfg"] = cfg_b
                         if oracle_a and m is a_turn:
                             r["oracle"] = True
+                        if hand_model is not None:
+                            r["obs"] = env.obs[j].copy()
                         rid = S.submit(r)
                         if rid is None:
                             pend[j] = int(samp[k]) if samp is not None else r["action"]
