@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -208,6 +209,14 @@ def play_game(args_tuple):
                 n, r = legal[i]["n"], legal[i]["r"]
                 size = rng.randint(n["min"], n["max"])
                 js = sorted(rng.sample(range(len(r["pool"])), size))
+                # v3 I: Spoiled Skull（MULTICHOOSEBANISH）は同じ名前を 2 枚選ぶと Talishar が巻き戻す（DTDCards.php:2541-2545。
+                # 行き止まり）ので、名前（色の接尾辞を除いた ID）が違う組だけを選ぶ
+                if state["phase"] == "MULTICHOOSEBANISH":
+                    nm = lambda j: re.sub(r"_(red|yellow|blue)$", "", n["items"][j]["card"])
+                    for _ in range(200):
+                        if len({nm(j) for j in js}) == len(js):
+                            break
+                        js = sorted(rng.sample(range(len(r["pool"])), size))
                 # 同じ正規化のカードは前のものから使う（エンジンは名前で選び、先頭の同名のカードを取る: levia_k2.rs OP_K2_SH_PICK）
                 key = lambda j: json.dumps(n["items"][j], sort_keys=True)
                 want = sorted(key(j) for j in js)

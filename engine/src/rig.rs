@@ -107,6 +107,15 @@ pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
             }
         }
     }
+    // v3 I: Spoiled Skull の無作為の 1 枚（DTDCards.php:2500-2508 の WriteLog「You may play <名前> this turn」）
+    for l in log.as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+        let t = strip_tags(l);
+        if let Some(n) = t.trim().strip_prefix("You may play ").and_then(|x| x.strip_suffix(" this turn")) {
+            if let Some(i) = crate::cards_gen::CARDS.iter().position(|c| c.name == n) {
+                r.pick = i as crate::types::CardId;
+            }
+        }
+    }
     for (k, p) in ["p1", "p2"].iter().enumerate() {
         let pl = &g.p[k];
         let grave_now: Vec<crate::types::CardId> = pl.grave.as_slice().iter().map(|&c| c).collect();

@@ -110,7 +110,6 @@ fyendals_spring_tunic
 face_purgatory
 spellbound_creepers
 nullrune_gloves
-spoiled_skull
 runeblood_barrier_yellow
 widespread_destruction_yellow
 widespread_annihilation_blue
@@ -197,3 +196,6 @@ dyadic_carapace
 snapdragon_scalers
 reach_of_the_abyss
 seven_sin_nebula
+
+[viserai_i]
+spoiled_skull

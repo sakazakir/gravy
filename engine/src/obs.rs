@@ -675,7 +675,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
             s.s(pre, "banish_playable", n as i32, 3);
             s.s(pre, "aura.gate", g.p[who as usize].auras.count(crate::cards_gen::GATE_TO_IARATHAEL) as i32, 3);
         }
-        let multi = g.phase == k2::PH_K2_MULTI || g.turn2 == k2::PH_K2_MULTI;
+        let multi = g.phase == k2::PH_K2_MULTI || g.turn2 == k2::PH_K2_MULTI || crate::cards::viserai_i::is_my_phase(g.phase) || crate::cards::viserai_i::is_my_phase(g.turn2); // v3 I: Spoiled Skull の複数選択も
         s.s("k2.", "phase_multi", multi as i32, 1);
         let picked = if multi { g.opts[..g.n_opts as usize].iter().filter(|x| x.zone() >= 16).count() } else { 0 };
         s.s("k2.", "multi_picked", picked as i32, 6);
@@ -713,7 +713,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
 /// 観測の表に入らない値が局面にあれば、その説明を返す（フェイズ・効果 ID・Ally の数。one-hot は範囲外を黙って落とすので、
 /// 新しいフェイズ・効果を足したときに観測へ足し忘れたことを selfplay の不変量とテストで見つける）。対局の経路の外。
 pub fn uncovered(g: &Game) -> Option<String> {
-    let k2ph = |p: u8| p == crate::cards::levia_k2::PH_K2_MULTI; // v2 K2: 末尾の k2. の区間にある
+    let k2ph = |p: u8| p == crate::cards::levia_k2::PH_K2_MULTI || crate::cards::viserai_i::is_my_phase(p); // v2 K2・v3 I: 末尾の k2. の区間にある
     if (g.phase as usize >= N_PHASES && !k2ph(g.phase)) || (g.turn2 as usize >= N_PHASES && !k2ph(g.turn2)) {
         return Some(format!("phase {} / turn2 {} が N_PHASES {} の外", g.phase, g.turn2, N_PHASES));
     }

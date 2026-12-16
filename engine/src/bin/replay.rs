@@ -151,10 +151,12 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
             if pool["t"] == "multi_pool" {
                 // 記録は選べるカードの一覧と枚数の範囲だけを持つ（legal.php）。エンジンの選択肢（墓地の表向きのカード）と名前の多重集合で比べる
                 let mut tn: Vec<String> = pool["items"].as_array().map(|a| a.iter().map(|x| x["card"].as_str().unwrap_or("").to_string() + if x["down"] == true { "(down)" } else { "" }).collect()).unwrap_or_default();
-                let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == Z_MYGRAVE).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize].id.to_string()).collect();
+                // v3 I: Spoiled Skull（MULTICHOOSEBANISH）は追放領域から 3 枚
+                let (zone, need) = if gravy_engine::cards::viserai_i::is_my_phase(g.phase) { (gravy_engine::cards::levia_k2::Z_MYBANISH, 3) } else { (Z_MYGRAVE, 6) };
+                let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == zone).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize].id.to_string()).collect();
                 tn.sort();
                 en.sort();
-                if tn != en || pool["min"] != 6 || pool["max"] != 6 {
+                if tn != en || pool["min"] != need || pool["max"] != need {
                     return (matched, format!("合法手 #{} (複数選択の一覧): engine {:?} / talishar {:?} min {} max {}", row["k"], en, tn, pool["min"], pool["max"]));
                 }
             } else {
@@ -167,10 +169,11 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
             }
             let mut ids: Vec<gravy_engine::types::CardId> = row["input"]["items"].as_array().map(|a| a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x["card"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
             ids.sort();
-            if let Some(next) = rows.get(ri + 1) {
-                g.rig = rig_from(&g, &row["log"], &next["state"]);
-            }
             for c in ids {
+                // rig は step の終わりに捨てられるので、1 枚ごとに入れ直す（v3 I: Spoiled Skull は 3 枚目の後に解決まで進む）
+                if let Some(next) = rows.get(ri + 1) {
+                    g.rig = rig_from(&g, &row["log"], &next["state"]);
+                }
                 g.legal(&mut l);
                 let Some(&a) = l.as_slice().iter().find(|a| a.kind() == A_CHOOSE && a.card() == c) else {
                     return (matched, format!("入力が見つからない #{}（複数選択の {}）", row["k"], c));

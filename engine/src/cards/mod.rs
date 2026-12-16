@@ -33,6 +33,7 @@ pub mod viserai_k2; // v3 担当 C: Viserai・Arknight・Ursur・Gate の系の�
 pub mod viserai_k3; // v3 K3: 汎用・Runeblade の汎用・Shadow のカード（Fate Foreseen、Scrap、Pull 赤、Dam、Pummel、Sigil、C&C、Overcrowded）
 pub mod viserai; // v3: Viserai の土台（Runechant・秘術ダメージ・Arcane Barrier・ヒーローの変身・Reaping Blade・Grasp）
 pub mod viserai_k5; // v3 K5: Levia 側の残りのカードと Viserai 側の装備
+pub mod viserai_i; // v3 担当 I（2 回目）: Spoiled Skull など Levia 側
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
 // ---- カード固有の決定キュー操作（100 以上）----
@@ -96,6 +97,8 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     t[FAM_VISERAI_K4 as usize] = FT_VISERAI;
     // v3 K5: Levia 側の残りのカード。Consuming Strength は K1 の windup、Beckoning は Blasmophet（K2）、Depths は墓地の置き換え
     t[FAM_VISERAI_K5 as usize] = FT_VISERAI | viserai_k5::FT_VISERAI_K5 | FT_LEVIA | FT_LEVIA_K1 | FT_LEVIA_K2 | FT_GRAVE_BANISH | FT_BLOOD_DEBT;
+    // v3 担当 I: Spoiled Skull は追放の TT の印（levia_k2 の追放からのプレイ）
+    t[FAM_VISERAI_I as usize] = FT_VISERAI | viserai_i::FT_VISERAI_I | FT_LEVIA | FT_LEVIA_K2 | FT_BLOOD_DEBT;
     t
 };
 
@@ -369,6 +372,7 @@ fn equip_playable_v2(g: &Game, p: u8, i: usize, phase: u8, main_ok: bool, strict
         FAM_LEVIA_K3 => levia_k3::equip_playable(g, p, i, phase, main_ok, strict), // v2 K3
         FAM_VISERAI => viserai::equip_playable(g, p, i, phase, main_ok, strict), // v3
         FAM_VISERAI_K5 => viserai_k5::equip_playable(g, p, i, phase, main_ok, strict), // v3 K5
+        FAM_VISERAI_I => viserai_i::equip_playable(g, p, i, phase, main_ok, strict), // v3 I
         _ => false,
     }
 }
@@ -579,6 +583,8 @@ pub fn play_cost(_g: &Game, card: CardId, from: u8, ability: u8) -> i8 {
                 1
             } else if let Some(c) = levia_k3::equip_cost(card) {
                 c // v2 K3
+            } else if let Some(c) = viserai_i::equip_cost(card) {
+                c // v3 I: Spoiled Skull
             } else {
                 if viserai::is_mine(card) { viserai::equip_cost(_g, _g.current, card) } else { levia::equip_cost(card) } // v2・v3
             }
@@ -680,6 +686,7 @@ pub fn pay_zone_costs(g: &mut Game, card: CardId, from: u8, idx: u8) {
                     FAM_LEVIA => levia::pay_zone_costs_equip(g, c, p, i), // v2
                     FAM_VISERAI => viserai::pay_zone_costs_equip(g, c, p, i), // v3
                     FAM_VISERAI_K5 => viserai_k5::pay_zone_costs_equip(g, c, p, i), // v3 K5
+                    FAM_VISERAI_I => viserai_i::pay_zone_costs_equip(g, c, p, i), // v3 I
                     FAM_LEVIA_K3 => levia_k3::pay_zone_costs_equip(g, c, p, i), // v2 K3
                     _ => {}
                 },
@@ -732,6 +739,9 @@ pub fn pay_additional_costs(_g: &mut Game, _card: CardId, _from: u8, _idx: u8) {
     }
     if _g.feat & viserai_k5::FT_VISERAI_K5 != 0 {
         viserai_k5::pay_additional_costs(_g, _card, _from); // v3 K5: Reckless Swing
+    }
+    if _g.feat & viserai_i::FT_VISERAI_I != 0 {
+        viserai_i::pay_additional_costs(_g, _card, _from, _idx); // v3 I: Spoiled Skull
     }
 }
 
@@ -880,6 +890,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_LEVIA_K3 => levia_k3::play_ability(g, l), // v2 K3
                 FAM_VISERAI => viserai::play_ability(g, l), // v3
                 FAM_VISERAI_K5 => viserai_k5::play_ability(g, l), // v3 K5
+                FAM_VISERAI_I => viserai_i::play_ability(g, l), // v3 I
                 _ => {}
             },
         },
@@ -1058,7 +1069,7 @@ pub fn resolve_go_again(g: &mut Game, l: Layer) {
     if l.from == F_EQUIP || l.from == F_PLAY {
         let at = resolved_ability_type_layer(l);
         if at == AT_A {
-            ga = matches!(l.card, GOLD | GOLD_BAITED_HOOK | MAGE_MASTER_BOOTS | CARRION_CROWN) || (l.from == F_EQUIP && (levia::equip_go_again(l.card) || viserai::equip_go_again(l.card)));
+            ga = matches!(l.card, GOLD | GOLD_BAITED_HOOK | MAGE_MASTER_BOOTS | CARRION_CROWN) || (l.from == F_EQUIP && (levia::equip_go_again(l.card) || viserai::equip_go_again(l.card) || viserai_i::equip_go_again(l.card)));
             ga = take_goldkiss(g, p) || ga;
             ga = (g.feat & FT_LEVIA != 0 && levia::take_naa_go_again(g, p)) || ga; // v2: Bloodrush Bellow の -GOAGAIN
         }
@@ -1873,6 +1884,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if viserai_k2::is_my_op(op) => viserai_k2::exec_op(g, f, last), // v3 C
         op if viserai_k3::is_my_op(op) => viserai_k3::exec_op(g, f, last), // v3 K3
         op if viserai_k5::is_my_op(op) => viserai_k5::exec_op(g, f, last), // v3 K5
+        op if viserai_i::is_my_op(op) => viserai_i::exec_op(g, f, last), // v3 I
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

@@ -258,6 +258,9 @@ fn window(uid: u16) -> (usize, usize) {
 /// 展開されると前置きが重くなる。展開しない。
 #[inline(never)]
 pub fn on_banish_remove(g: &mut Game, player: u8, i: usize) {
+    if g.feat & super::viserai_i::FT_VISERAI_I != 0 {
+        super::viserai_i::on_banish_remove(g, player, i); // v3 I: Spoiled Skull の対象の位置
+    }
     // 層にある Gate to i'Arathael の対象（追放の位置 + 1）も詰める（PR #22 レビュー 軽微7）。Talishar は対象を固有 ID で持つ
     // （IARCards.php:922-930 の PlayAbility は target の uid で効果を足す）ので、位置がずれても同じカードを指す。対象のカード自身が
     // 追放から離れたら、効果は足すがどのカードにも当たらない（GATE_TARGET_GONE。推測: Talishar は消えた uid のまま効果を足す）
