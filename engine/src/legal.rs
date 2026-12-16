@@ -278,14 +278,19 @@ impl Game {
             PH_B => {
                 // 対象が Ally の B は普通は自動パスされるが、自動処理の 10 回の上限（unsettled、TALISHAR_PROTOCOL.md §3.4）で
                 // 止まったときは IsPlayable がブロックを出せるとする（対象を見ない）ので、ここでも対象は見ない。
+                // v3 担当 F: Overpower（Machinations of Dominion）で攻撃・アクションのカードが 1 枚ブロックしていれば、もうアクションで防げない
+                let op = self.feat & FT_VISERAI != 0 && cards::viserai_f::overpower_blocks(self);
                 for &c in me.hand.as_slice() {
                     let info = ci(c);
+                    if op && matches!(info.ty, TY_ACTION | TY_ATTACK) {
+                        continue;
+                    }
                     if info.block >= 0 && info.ty != TY_DR {
                         out.push(Action::with_card(A_HAND, c));
                     }
                 }
                 // v3 K3: Ambush（アーセナルから防御できる。CardDictionary.php:1849、GeneratedHasAmbush: このプールでは Overcrowded だけ）
-                if me.arsenal != 0 && cards::viserai_k3::has_ambush(me.arsenal) {
+                if me.arsenal != 0 && cards::viserai_k3::has_ambush(me.arsenal) && !(op && matches!(ci(me.arsenal).ty, TY_ACTION | TY_ATTACK)) {
                     out.push(Action::new(A_ARS_PLAY, 0));
                 }
                 for i in 0..me.n_chr as usize {
@@ -416,6 +421,11 @@ impl Game {
             && (self.p[0].health_lost > 0 || self.p[1].health_lost > 0)
             && self.chain[..self.n_chain as usize].iter().any(|c| c.card == crate::cards_gen::CULL_RED)
         {
+            return true;
+        }
+        // v3 担当 F: 連鎖の今のリンクの Spellbound Creepers（ブロックに出た）も IsPlayable("CC") で Instant の能力として数える。
+        // 制限（CardDictionary.php:2672-2673）は判断するプレイヤーの CS_NumAttackCardsAttacked/Blocked だけ（持ち主・使用回数を問わない）
+        if self.feat & FT_VISERAI != 0 && cards::viserai_f::chain_playable(self, p, phase) {
             return true;
         }
         if cards::v11_k4::chain_equip_playable(self, p, phase) {

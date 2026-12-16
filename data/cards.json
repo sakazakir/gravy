@@ -2941,7 +2941,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "demonbound_gloomblade_blue",
@@ -3263,7 +3263,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "otherworldly_sins_red",
@@ -3585,7 +3585,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "looking_for_a_scrap_yellow",
@@ -3930,7 +3930,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "haunting_rendition_red",

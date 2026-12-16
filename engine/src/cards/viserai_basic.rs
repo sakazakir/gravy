@@ -44,7 +44,7 @@ pub fn is_my_effect(id: u8) -> bool {
 /// HasRunegate（GeneratedHasRuneGate.php）のうちこのプールのカード。
 #[inline]
 pub fn has_runegate(c: CardId) -> bool {
-    matches!(c, VANTOM_WRAITH_RED | WIDESPREAD_ANNIHILATION_BLUE | WIDESPREAD_DESTRUCTION_YELLOW | WIDESPREAD_RUIN_RED)
+    matches!(c, VANTOM_WRAITH_RED | VANTOM_WRAITH_BLUE | WIDESPREAD_ANNIHILATION_BLUE | WIDESPREAD_DESTRUCTION_YELLOW | WIDESPREAD_RUIN_RED)
 }
 
 /// GetBanishPlayModes の "Runegate"（NetworkingLibraries.php:2631: Runechant の数 ≥ 追放からのコスト）と、

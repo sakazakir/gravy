@@ -74,6 +74,7 @@ pub fn reset_turn(p: &mut Player) {
     p.bd_attacks = 0;
     p.usurped = false;
     viserai_k1::reset_turn(p); // v3 担当 B
+    viserai_f::reset_turn(p); // v3 担当 F
     p.arc_dealt = 0;
 }
 

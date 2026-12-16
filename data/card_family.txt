@@ -108,10 +108,8 @@ reaping_blade
 grasp_of_the_arknight
 fyendals_spring_tunic
 face_purgatory
-spellbound_creepers
 nullrune_gloves
 spoiled_skull
-runeblood_barrier_yellow
 widespread_destruction_yellow
 widespread_annihilation_blue
 widespread_ruin_red
@@ -120,6 +118,7 @@ deadwood_dirge_red
 murmuring_gloomblade_red
 murmuring_gloomblade_blue
 vantom_wraith_red
+vantom_wraith_blue
 
 # v3 の残りのカード群（後の担当 K1〜K4 が各自の節にカードを書く。今は空）
 [viserai_k1]
@@ -135,12 +134,10 @@ swarming_gloomveil_red
 mordred_tide_red
 read_the_runes_red
 revel_in_runeblood_red
-runechant_of_lust_yellow
 malefic_incantation_red
 malefic_incantation_yellow
 spellblade_assault_blue
 spellblade_assault_yellow
-sonata_fantasmia_blue
 
 [viserai_k2]
 become_the_shadow_lord_blue
@@ -158,7 +155,6 @@ shadow_of_ursur_blue
 enshrine_sin_red
 otherworldly_sins_red
 succumb_to_temptation_yellow
-machinations_of_dominion_blue
 haunting_rendition_red
 soul_of_existence_purple
 
@@ -196,4 +192,11 @@ nourishing_emptiness_red
 dyadic_carapace
 snapdragon_scalers
 reach_of_the_abyss
+
+[viserai_f]
+spellbound_creepers
+runechant_of_lust_yellow
+runeblood_barrier_yellow
+sonata_fantasmia_blue
+machinations_of_dominion_blue
 seven_sin_nebula

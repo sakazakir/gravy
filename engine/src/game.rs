@@ -309,6 +309,8 @@ pub struct Player {
     pub orig_hero: CardId,
     /// v3 担当 B（cards/viserai_k1.rs）: CS_NumAuras・CS_NumNonAttackCards・CS_NumAttackCards・CS_DamageDealtToOpponent と Malefic の状態
     pub vk1: crate::cards::viserai_k1::State,
+    /// v3 担当 F（cards/viserai_f.rs）: CS_NextNAAInstant・CS_NumAttackCardsAttacked/Blocked・CS_NumPlayedFromBanish
+    pub vkf: crate::cards::viserai_f::State,
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
     /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
     pub card_adj: i8,

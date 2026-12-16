@@ -261,6 +261,12 @@ effects! {
         /// CurrentEffectAbilities.php:1753-1770）
         E_SNAP = 202, "snapdragon_scalers", SNAPDRAGON_SCALERS, K1("eff.snapdragon_scalers");
     }
+    /// v3 担当 F（cards/viserai_f.rs、範囲 161〜170）
+    mod viserai_f {
+        /// Machinations of Dominion: Runeblade の攻撃アクションに、このターンにオーラを出した・作った（CS_NumAuras ≥ 1）なら go again
+        /// （ROSShared.php:57,225-228、CurrentEffectAbilities.php:1842-1844）
+        E_MACH = 161, "machinations_of_dominion_blue", MACHINATIONS_OF_DOMINION_BLUE, G("eff.machinations");
+    }
 }
 
 // ---------------- 表から作るもの（すべて const。実行時の確保なし） ----------------
