@@ -28,6 +28,7 @@ pub mod levia_k2; // v2 K2: 大きい効果（Horror・Soul Harvest・Doomsday�
 pub mod levia; // v2: Levia の土台（武器・追放・Blood Debt・無作為）と基本のカード
 pub mod levia_k3; // v2 K3: 装備・汎用・Gravy 側の対 Levia のカード（Hooves、Skullcap、Flesh Bag、Smashup、Bellow、Circlet、Flexors、Exorcism、Base of the Mountain、Gusto）
 pub mod viserai; // v3: Viserai の土台（Runechant・秘術ダメージ・Arcane Barrier・ヒーローの変身・Reaping Blade・Grasp）
+pub mod viserai_k5; // v3 K5: Levia 側の残りのカードと Viserai 側の装備
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
 // ---- カード固有の決定キュー操作（100 以上）----
@@ -88,7 +89,8 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     t[FAM_VISERAI_K2 as usize] = FT_VISERAI;
     t[FAM_VISERAI_K3 as usize] = FT_VISERAI;
     t[FAM_VISERAI_K4 as usize] = FT_VISERAI;
-    t[FAM_VISERAI_K5 as usize] = FT_VISERAI; // v3 K5: Levia 側の残りのカード（担当が必要なら Levia のビットも足す）
+    // v3 K5: Levia 側の残りのカード。Consuming Strength は K1 の windup、Beckoning は Blasmophet（K2）、Depths は墓地の置き換え
+    t[FAM_VISERAI_K5 as usize] = FT_VISERAI | viserai_k5::FT_VISERAI_K5 | FT_LEVIA | FT_LEVIA_K1 | FT_LEVIA_K2 | FT_GRAVE_BANISH | FT_BLOOD_DEBT;
     t
 };
 
@@ -291,6 +293,7 @@ fn hand_playable_v2(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: 
         FAM_LEVIA => levia::hand_playable(g, p, c, phase, main_ok, from, strict), // v2
         FAM_LEVIA_K1 => levia_k1::hand_playable(g, p, c, phase, main_ok, from, strict), // v2 K1: 能力か攻撃かを選ぶカード
         FAM_LEVIA_K2 => levia_k2::hand_playable(g, p, c, phase, main_ok, from, strict), // v2 K2
+        FAM_VISERAI_K5 => viserai_k5::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 K5
         _ => None,
     };
     if let Some(r) = r {
@@ -698,6 +701,9 @@ pub fn pay_additional_costs(_g: &mut Game, _card: CardId, _from: u8, _idx: u8) {
     if _g.feat & FT_LEVIA_K2 != 0 {
         levia_k2::pay_additional_costs(_g, _card, _from, _idx); // v2 K2
     }
+    if _g.feat & viserai_k5::FT_VISERAI_K5 != 0 {
+        viserai_k5::pay_additional_costs(_g, _card, _from); // v3 K5: Reckless Swing
+    }
 }
 
 /// PlayCard の支払いの後（ブロック以外）の誘発（MainCharacterPlayCardAbilities・AuraPlayAbilities・CardPlayTrigger…、
@@ -786,6 +792,9 @@ pub fn on_attack(g: &mut Game, card: CardId, from: u8, _idx: u8) {
         }
         if g.feat & FT_LEVIA_K3 != 0 {
             levia_k3::on_attack(g, card, from); // v2 K3
+        }
+        if g.feat & viserai_k5::FT_VISERAI_K5 != 0 {
+            viserai_k5::on_attack(g); // v3 K5: Consuming Strength
         }
     }
 }
@@ -969,6 +978,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_LEVIA_K2 => levia_k2::play_ability(g, l), // v2 K2
                 FAM_LEVIA_K3 => levia_k3::play_ability(g, l), // v2 K3
                 FAM_VISERAI => viserai::play_ability(g, l), // v3
+                FAM_VISERAI_K5 => viserai_k5::play_ability(g, l), // v3 K5
                 _ => {}
             },
         },
@@ -1161,6 +1171,7 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
         id if levia_k1::is_my_effect(id) => levia_k1::combat_effect_active(g, id), // v2 K1
         id if levia_k2::is_my_effect(id) => levia_k2::combat_effect_active(id), // v2 K2
         id if levia_k3::is_my_effect(id) => levia_k3::combat_effect_active(g, e), // v2 K3
+        id if viserai_k5::is_my_effect(id) => viserai_k5::combat_effect_active(g, id), // v3 K5
         _ => false,
     }
 }
@@ -1379,6 +1390,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             FAM_LEVIA_K2 => levia_k2::process_trigger(g, l), // v2 K2
             FAM_LEVIA_K3 => levia_k3::process_trigger(g, l), // v2 K3（トークンの Vigor は誘発にならない）
             FAM_VISERAI => viserai::process_trigger(g, l), // v3: Runechant・ヒーロー
+            FAM_VISERAI_K5 => viserai_k5::process_trigger(g, l), // v3 K5
             _ => {}
         },
     }
@@ -1779,6 +1791,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if levia_k2::is_my_op(op) => levia_k2::exec_op(g, f, last), // v2 K2
         op if levia_k3::is_my_op(op) => levia_k3::exec_op(g, f, last), // v2 K3
         150..=169 => viserai::exec_op(g, f, last), // v3: Viserai の土台
+        op if viserai_k5::is_my_op(op) => viserai_k5::exec_op(g, f, last), // v3 K5
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)
