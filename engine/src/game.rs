@@ -67,21 +67,8 @@ pub struct Effect {
     pub active: bool,
 }
 
-pub const E_GRAVY: u8 = 1; // 今ターン青が墓地に置かれた（watery grave を墓地からプレイ可）
-pub const E_AVAST: u8 = 2; // Avast Ye!: 次の Pirate の Ally の攻撃に go again と「ヒット時 Gold」
-pub const E_HOOK: u8 = 3; // Gold-Baited Hook: 次の Pirate の攻撃に「ヒット時 Gold を奪う、なければ作る」
-pub const E_LEYLINE: u8 = 4; // Prismatic Leyline
-pub const E_BOOTS: u8 = 5; // Mage Master Boots
-pub const E_GOLDKISS: u8 = 6; // Goldkiss Rum: 次のアクションに go again
-pub const E_GOLDKISS_PREV: u8 = 7; // Goldkiss Rum: Pirate でないヒーローはアンタップできない（Gravy は Pirate なので意味なし）
-pub const E_JITTERY: u8 = 8; // Jittery Bones の go again
-pub const E_CHUM: u8 = 9; // Chum: 相手（player）はこの Ally（uid）を攻撃対象にしなければならない
-pub const E_ANKA: u8 = 10; // Anka: player が次に引いたとき 1 枚捨てる
-pub const E_SAWBONES: u8 = 11; // Sawbones: 次のダメージを 1 軽減
-pub const E_FEARLESS: u8 = 12; // Fearless Confrontation: 攻撃 -1、dominate を失う
-pub const E_CARRION: u8 = 13; // Carrion Crown（効果の印）
-pub const E_LEY_Y: u8 = 14; // Prismatic Leyline: 次の黄の攻撃 +2（E_LEYLINE は赤 +1）
-pub const E_LEY_B: u8 = 15; // Prismatic Leyline: 次の青の攻撃 +3
+// 今ターンの効果の ID（E_*）は宣言表 src/effects.rs に書く。
+pub use crate::effects::base::*;
 
 /// 層（Talishar の layers）。添字 0 が一番上（次に解決）。
 #[derive(Clone, Copy, Default)]

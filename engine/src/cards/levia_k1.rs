@@ -12,11 +12,7 @@
 use super::*;
 
 // ---- 今ターンの効果（E_*、K1 の範囲 100〜109）----
-/// "consuming_lash_yellow": 次の攻撃に go again（IARCards.php:2410-2420）
-pub const E_LASH: u8 = 101;
-/// "fallen_herald_yellow": 次のダメージを合計 4 まで防ぐ（uid = 残りの量。IARCards.php:6642-6652、FloatingPrevention OMNShared.php:135-147）。
-/// 防ぐ効果の選択（A_EFFECT、区間 64）の引数は効果 ID の下 6 ビット（102 → 38。64 未満の効果 ID 24〜39 は空きなので重ならない）
-pub const E_HERALD: u8 = 102;
+pub use crate::effects::levia_k1::*; // 今ターンの効果の ID（E_*）は宣言表 src/effects.rs
 
 // ---- 誘発の引数（TR_*、K1 の範囲 40〜49。Layer.ability）----
 /// 攻撃時の誘発（ATTACKTRIGGER）: デッキの上を追放する
@@ -44,22 +40,6 @@ pub fn is_my_effect(id: u8) -> bool {
 #[inline]
 pub fn is_my_op(op: u8) -> bool {
     op == OP_K1_STATIC // 60〜69 のうち統合後に残ったのはこれだけ（トークンの操作は levia_k2.rs）
-}
-
-pub fn effect_name(id: u8) -> &'static str {
-    match id {
-        E_LASH => "consuming_lash_yellow",
-        E_HERALD => "fallen_herald_yellow",
-        _ => "?",
-    }
-}
-
-pub fn effect_card(id: u8) -> u8 {
-    match id {
-        E_LASH => CONSUMING_LASH_YELLOW,
-        E_HERALD => FALLEN_HERALD_YELLOW,
-        _ => 0,
-    }
 }
 
 /// CleanUpCombatEffects で消えるか。

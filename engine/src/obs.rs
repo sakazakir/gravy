@@ -47,37 +47,9 @@ pub const OBS_EQUIP: usize = 6;
 const N_PHASES: usize = PH_OPT as usize + 1;
 const N_LK: usize = 13; // 層の種類 0..=12
 const N_FROM: usize = 7; // F_NONE..=F_DECK
-/// 観測に入れる今ターンの効果の ID（この並びが区間の並び。名前は EFF_NAMES）。新しい効果を足したらここにも足す
+/// 観測に入れる今ターンの効果の ID（この並びが区間の並び。名前は EFF_NAMES）。宣言表 src/effects.rs の区間 G の行の順
 /// （`uncovered` が表に無い ID を見つける）。
-const EFF_IDS: [u8; 27] = [
-    E_GRAVY,
-    E_AVAST,
-    E_HOOK,
-    E_LEYLINE,
-    E_BOOTS,
-    E_GOLDKISS,
-    E_GOLDKISS_PREV,
-    E_JITTERY,
-    E_CHUM,
-    E_ANKA,
-    E_SAWBONES,
-    E_FEARLESS,
-    E_CARRION,
-    E_LEY_Y,
-    E_LEY_B,
-    crate::cards::v11_k1::E_LOOT_H,
-    crate::cards::v11_k1::E_LOOT_A,
-    crate::cards::v11_k1::E_LDE,
-    crate::cards::v11_k1::E_PUPPETRY,
-    crate::cards::v11_k1::E_PUP_PAID,
-    crate::cards::v11_k1::E_CS_BUFF,
-    crate::cards::v11_k1::E_CS_WAGER,
-    crate::cards::v11_k1::E_CS_MARK,
-    crate::cards::v11_k2::E_JITTERY_RED,
-    crate::cards::v11_k2::E_JITTERY_YELLOW,
-    crate::cards::v11_k2::E_RESTLESS,
-    crate::cards::v11_k4::E_GNQ,
-];
+const EFF_IDS: [u8; crate::effects::N_OBS_G] = crate::effects::OBS_G_IDS;
 const N_EFF_IDS: usize = EFF_IDS.len();
 /// 効果 ID → EFF_IDS の添字（表に無い ID は 0xFF）。
 const EFF_SLOT: [u8; 256] = {
@@ -105,24 +77,16 @@ const CHAIN_DIM: usize = 4 + (NC + 1) + 1 + N_FROM + TARGET_DIM + 2 + NC * 2 + 1
 const LAYER_DIM: usize = 1 + N_LK + (NC + 1) + 1 + N_LK + NC * 2;
 const CARDVEC_DIM: usize = NC * 12;
 const KNOW_DIM: usize = 2 * KN_TOP * (NC + 1) + 5 + 6 * NC + OPT_SEEN * (NC + 1);
-/// v2（Levia）の今ターンの効果（cards/levia.rs。この並びが区間の並び）
-const V2_EFF_IDS: [u8; 7] = [
-    crate::cards::levia::E_MAW,
-    crate::cards::levia::E_SCREAM_R,
-    crate::cards::levia::E_SCREAM_B,
-    crate::cards::levia::E_BELLOW,
-    crate::cards::levia::E_BELLOW_GA,
-    crate::cards::levia::E_GAUNT,
-    crate::cards::levia::E_SASH,
-];
-const V2_EFF_NAMES: [&str; 7] = ["eff.endless_maw", "eff.dread_screamer_r", "eff.dread_screamer_b", "eff.bloodrush_bellow", "eff.bloodrush_bellow_ga", "eff.gauntlets_rex", "eff.savage_sash"];
+/// v2（Levia）の今ターンの効果（宣言表 src/effects.rs の区間 V2。この並びが区間の並び）
+const V2_EFF_IDS: [u8; crate::effects::N_OBS_V2] = crate::effects::OBS_V2_IDS;
+const V2_EFF_NAMES: [&str; crate::effects::N_OBS_V2] = crate::effects::OBS_V2_NAMES;
 /// v2 の区間（観測の末尾に足した。既存の区間の名前・並びは変えない）: 席ごとに追放・Blood Debt・6 以上のパワーの数（8）と効果（7）、
 /// 全体に Blood Debt の誘発の層（1）
 const V2_DIM: usize = 2 * (8 + V2_EFF_IDS.len()) + 1;
-/// v2 K1 の今ターンの効果（cards/levia_k1.rs。V2 の区間のさらに後ろに足す。この並びが区間の並び）。
+/// v2 K1 の今ターンの効果（宣言表 src/effects.rs の区間 K1。V2 の区間のさらに後ろに足す。この並びが区間の並び）。
 /// トークン（Blasmophet, the Insatiable Hunger・Gate to i'Arathael）の効果は K2 の区間（k2.*.eff.hunger・eff.gate）にある
-const K1_EFF_IDS: [u8; 2] = [crate::cards::levia_k1::E_LASH, crate::cards::levia_k1::E_HERALD];
-const K1_EFF_NAMES: [&str; 2] = ["eff.consuming_lash", "eff.fallen_herald"];
+const K1_EFF_IDS: [u8; crate::effects::N_OBS_K1] = crate::effects::OBS_K1_IDS;
+const K1_EFF_NAMES: [&str; crate::effects::N_OBS_K1] = crate::effects::OBS_K1_NAMES;
 /// v2 K1 の区間: 席ごとに効果 2 種の数と Fallen Herald の残りの軽減量（1）
 const K1_DIM: usize = 2 * (K1_EFF_IDS.len() + 1);
 
@@ -132,7 +96,7 @@ const K2_DIM: usize = 2 * 8 + 4;
 
 /// v2 K3 の区間（K2 の後ろ。cards/levia_k3.rs）: 席ごとに効果 3 つ・Flexors の破壊予定・Base of the Mountain の追放の数・Vigor の数、
 /// 全体に Exorcism の数（このリンク）
-const V2K3_DIM: usize = 2 * (crate::cards::levia_k3::OBS_EFF_IDS.len() + 3) + 1;
+const V2K3_DIM: usize = 2 * (crate::effects::OBS_K3_IDS.len() + 3) + 1;
 
 /// 方策の観測の長さ。
 pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM + V2_DIM + K1_DIM + K2_DIM + V2K3_DIM;
@@ -567,7 +531,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
         s.s(pre, "num6_disc", pl.num6_disc as i32, 2);
         s.s(pre, "bd_banished", pl.bd_banished as i32, 3);
         s.s(pre, "die_roll", pl.die_roll as i32, 6);
-        let mut eff = [0i32; 7];
+        let mut eff = [0i32; V2_EFF_IDS.len()];
         for e in &g.eff[..g.n_eff as usize] {
             if e.player == who {
                 if let Some(k) = V2_EFF_IDS.iter().position(|&x| x == e.id) {
@@ -634,9 +598,9 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     }
     for (who, pre) in [(v, "v2k3.me."), (o, "v2k3.op.")] {
         let pl = &g.p[who as usize];
-        for (k, &id) in crate::cards::levia_k3::OBS_EFF_IDS.iter().enumerate() {
+        for (k, &id) in crate::effects::OBS_K3_IDS.iter().enumerate() {
             let n = g.eff[..g.n_eff as usize].iter().filter(|e| e.player == who && e.id == id).count();
-            s.s(pre, crate::cards::levia_k3::OBS_EFF_NAMES[k], n as i32, 3);
+            s.s(pre, crate::effects::OBS_K3_NAMES[k], n as i32, 3);
         }
         s.s(pre, "flexors_destroy", (pl.k3_flags & crate::cards::levia_k3::PF_FLEX_DESTROY != 0) as i32, 1);
         s.s(pre, "mountain_banished", pl.k3_mountain as i32, 3);
@@ -653,13 +617,10 @@ pub fn uncovered(g: &Game) -> Option<String> {
         return Some(format!("phase {} / turn2 {} が N_PHASES {} の外", g.phase, g.turn2, N_PHASES));
     }
     for e in &g.eff[..g.n_eff as usize] {
-        if EFF_SLOT[e.id as usize] == 0xFF
-            && !V2_EFF_IDS.contains(&e.id)
-            && !K1_EFF_IDS.contains(&e.id)
-            && !crate::cards::levia_k2::is_my_effect(e.id)
-            && !crate::cards::levia_k3::OBS_EFF_IDS.contains(&e.id)
+        // 宣言表の行はどれかの区間に入る（effects::Obs）ので、表にあれば観測に入る
+        if !crate::effects::is_declared(e.id)
         {
-            return Some(format!("効果 ID {} が EFF_IDS に無い", e.id));
+            return Some(format!("効果 ID {} が宣言表（src/effects.rs）に無い", e.id));
         }
     }
     for p in &g.p {
@@ -700,35 +661,7 @@ fn encode_critic<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
 const TOP_NAMES: [&str; TOP_K] = ["deck_top0", "deck_top1", "deck_top2", "deck_top3"];
 const OPT_NAMES: [&str; OPT_SEEN] = ["opt_seen0", "opt_seen1"];
 
-const EFF_NAMES: [&str; N_EFF_IDS] = [
-    "eff.gravy",
-    "eff.avast",
-    "eff.hook",
-    "eff.leyline_r",
-    "eff.boots",
-    "eff.goldkiss",
-    "eff.goldkiss_prev",
-    "eff.jittery",
-    "eff.chum",
-    "eff.anka",
-    "eff.sawbones",
-    "eff.fearless",
-    "eff.carrion",
-    "eff.leyline_y",
-    "eff.leyline_b",
-    "eff.loot_the_hold",
-    "eff.loot_the_arsenal",
-    "eff.last_ditch",
-    "eff.puppetry",
-    "eff.puppetry_paid",
-    "eff.scoundrel_buff",
-    "eff.scoundrel_wager",
-    "eff.scoundrel_mark",
-    "eff.jittery_red",
-    "eff.jittery_yellow",
-    "eff.restless",
-    "eff.give_no_quarter",
-];
+const EFF_NAMES: [&str; N_EFF_IDS] = crate::effects::OBS_G_NAMES;
 
 const LK_NAMES: [&str; N_LK] = [
     "kind.none",

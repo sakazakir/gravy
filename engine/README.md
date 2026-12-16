@@ -15,6 +15,7 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | `src/flow.rs` | 進行の本体。Talishar の決定キュー（`dq`、`OP_*` の継続フレーム）、層（`LK_*`）、優先権、プレイと支払い、チェイン・ダメージ・リンクの終わり・ターンの終わり |
 | `src/legal.rs` | 合法手の列挙（`legal`）、行動の適用（`apply`）、自動処理（`macros` = Talishar の ProcessMacros）。`step` = `apply` + `macros` |
 | `src/cards/mod.rs` | カード固有の部分（直書き）。プレイできるか、能力の種類、プレイ・解決・誘発・ヒット時の効果、カード固有の DQ 操作（`OP_C_*`、100 以上） |
+| `src/effects.rs` | 今ターンの効果の ID（`E_*`）の宣言表。定数・`effect_name`・`effect_card`・観測の区間の並び・ダメージを防ぐ効果の印をここから作る（下の「効果の足し方」） |
 | `src/cards_gen.rs` | カードの静的データ（生成物。`tools/gen_cards.py` が `data/pool.txt`＋`data/pool_v11.txt` と `data/cards.json` から作る） |
 | `src/obs.rs` | 観測の符号化（版 3。方策用と critic 用） |
 | `src/snapshot.rs` | 照合用: runner.php と同じ形の Snapshot、`snapshot_x`（state.x の一部）、行動の正規化入力。対局の経路では使わない |
@@ -85,6 +86,26 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
    ビットを足して、呼ぶ所を `if g.feat & FT_<名前> != 0` で囲み、`cards::FAM_FEAT[FAM_<名前>]` にそのビット（とトークン・効果を
    作る先のモジュールのビット）を書く。ミラーの道に新しい処理を混ぜない（`g.feat == 0` の局は今までどおり）。
 5. `tests/actions.rs` の `card_family_matches_old_is_mine` は前の `is_mine` の写しなので、新しいモジュールの行を足す。
+
+## 今ターンの効果の足し方（effects.rs）
+
+効果（`g.add_effect(E_*, …)` で置くもの）を足すときは `src/effects.rs` の `effects!` の、そのカードのモジュールの `mod` に 1 行足すだけでよい:
+
+```rust
+/// 説明（Talishar の根拠の ファイル:行）
+E_FOO = 46, "foo_card_red-BUFF", FOO_CARD_RED, K3("eff.foo");
+```
+
+- 左から 定数名・ID・Talishar の効果の名前（`effect_name`）・元のカード（`effect_card`、cards_gen の定数）・観測の区間（と観測の名前）。
+  ダメージを防ぐ効果（PROCESSDAMAGEPREVENTION で A_EFFECT から選ぶ）は末尾に `, prevent`。
+- 定数は `effects::<mod>` に出来て、`game.rs`（`base`）・`cards/<mod>.rs` が `pub use` するので、今までの `levia_k3::E_FOO` のままで使える。
+  効果の処理（攻撃 +n など）は今までどおりそのカードのモジュールに書く（`combat_effect_active` などの入口が要るならそこも）。
+- ID は 1..=127 で空いているもの（モジュールごとの範囲はモジュールの冒頭）。**既存の ID・行の順は変えない**（観測と行動番号が変わる）。
+  ID の重複、`prevent` どうしで A_EFFECT の引数（ID の下 6 ビット、区間 64）が重なる、名前の付け忘れはコンパイル時に止まる。
+- 観測: `G`・`V2`・`K1`・`K3` の区間に足すと、その区間の末尾（表の順）に 1 つ増え OBS_DIM が変わる（学習のチェックポイントと合わなくなる。
+  `tests/effects.rs` の固定値を測り直す）。`K2` は obs.rs の v2 K2 の区間が個別に数えるので、そこにも足す。
+- `tests/effects.rs` が観測の区間（名前・長さ・並び）・OBS_DIM・全 ID の `effect_name`・`effect_card` を表にする前の値と比べる。
+  観測を変える PR ではここの固定値を更新し、PR 本文に書く。
 
 ## カード表（cards_gen.rs）
 
@@ -182,7 +203,7 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
   **相手のデッキリストは知らない前提**: 版 1 の `op.cards.unseen`（相手の手札＋デッキ＋裏向きアーセナルの合計の内訳）を外し、
   既知情報（`me.known_deck_top0..3`、`op.known_deck_top0..3`、`{me,op}.known.{deck,hand,hidden}`、`{me,op}.kn.top_pub`・`bot_pub`、`op.kn.top_own`）を足した。
   critic 用（`write_critic_extra`）は相手の手札・裏向きアーセナル・デッキの内訳と両者のデッキの上 4 枚（隠れ情報）。
-- 版 3（v1.1）: フェイズの one-hot を 25 に（CHOOSETRIGGERS 21、OPT 24）、今ターンの効果を表 `EFF_IDS`（27 種。v1.1 のカードの効果を含む）で引き、
+- 版 3（v1.1）: フェイズの one-hot を 25 に（CHOOSETRIGGERS 21、OPT 24）、今ターンの効果を表 `EFF_IDS`（27 種。v1.1 のカードの効果を含む。今は effects.rs の区間 G）で引き、
   Give No Quarter の残り回数（`eff.gnq_left`）を足した。Ally のスロットを 24 に、Ally の +1 力カウンター（`ally.power`）、攻撃対象の区間を
   ヒーロー＋24 スロットに、今ターンに引いた枚数（`drawn`）、OPT で自分が見ているカード（`me.opt_seen0/1`）。
   プール 59 枚で OBS_DIM 3611、COBS_DIM 657。表に入らないフェイズ・効果は `obs::uncovered` が見つける（selfplay の不変量）。

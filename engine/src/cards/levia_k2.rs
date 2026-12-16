@@ -72,51 +72,11 @@ pub const PH_K2_MULTI: u8 = 28;
 const ZM_PICKED: u8 = 0xF0;
 
 // ---- 今ターンの効果（110〜125）----
-/// "shadowrealm_horror_red-BUFF"（+1。MSTCards.php:2095,2103）
-pub const E_HORROR_BUFF: u8 = 110;
-/// "shadowrealm_horror_red-GOAGAIN"（MSTCards.php:2096,2107）
-pub const E_HORROR_GA: u8 = 111;
-/// "shadowrealm_horror_red-PLAY"（追放した 3 枚のうち 1 枚をプレイできる。MONBrute.php:93-96）。uid = 追放領域の位置 | 枚数<<8
-pub const E_HORROR_PLAY: u8 = 112;
-/// "soul_harvest_blue-n"（n = 1..6、+n。MONCards.php:3675,3684）。ID は E_SOUL1 + n - 1
-pub const E_SOUL1: u8 = 113;
-pub const E_SOUL6: u8 = 118;
-
-/// "gate_to_iarathael"（追放領域の 1 枚をプレイできる。IARCards.php:903-950）。uid = 追放領域の位置 | 1<<8
-pub const E_GATE: u8 = 119;
-/// "blasmophet_the_insatiable_hunger"（追放領域の Blood Debt の A・AA を 1 回プレイできる。IARCards.php:1444-1506）。uid = その Ally の uid
-pub const E_HUNGER: u8 = 120;
+pub use crate::effects::levia_k2::*; // 今ターンの効果の ID（E_*）は宣言表 src/effects.rs
 
 #[inline]
 pub fn is_my_effect(id: u8) -> bool {
     (110..=125).contains(&id)
-}
-
-pub fn effect_name(id: u8) -> &'static str {
-    match id {
-        E_HORROR_BUFF => "shadowrealm_horror_red-BUFF",
-        E_HORROR_GA => "shadowrealm_horror_red-GOAGAIN",
-        E_HORROR_PLAY => "shadowrealm_horror_red-PLAY",
-        E_GATE => "gate_to_iarathael",
-        E_HUNGER => "blasmophet_the_insatiable_hunger",
-        113 => "soul_harvest_blue-1",
-        114 => "soul_harvest_blue-2",
-        115 => "soul_harvest_blue-3",
-        116 => "soul_harvest_blue-4",
-        117 => "soul_harvest_blue-5",
-        118 => "soul_harvest_blue-6",
-        _ => "?",
-    }
-}
-
-pub fn effect_card(id: u8) -> u8 {
-    match id {
-        E_HORROR_BUFF | E_HORROR_GA | E_HORROR_PLAY => SHADOWREALM_HORROR_RED,
-        E_SOUL1..=E_SOUL6 => SOUL_HARVEST_BLUE,
-        E_GATE => GATE_TO_IARATHAEL,
-        E_HUNGER => BLASMOPHET_THE_INSATIABLE_HUNGER,
-        _ => 0,
-    }
 }
 
 /// CombatEffectActive（攻撃に当たり、CleanUpCombatEffects で消える）: Horror の BUFF・GOAGAIN（MSTCards.php:2099-2101）と

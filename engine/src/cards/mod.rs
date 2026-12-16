@@ -1140,33 +1140,10 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
     }
 }
 
-/// 効果 ID → Talishar の効果の名前（currentTurnEffects の ID）。
+/// 効果 ID → Talishar の効果の名前（currentTurnEffects の ID）。宣言表 src/effects.rs から。
+#[inline]
 pub fn effect_name(id: u8) -> &'static str {
-    match id {
-        E_GRAVY => "gravy_bones_shipwrecked_looter",
-        E_AVAST => "avast_ye_blue",
-        E_HOOK => "gold_baited_hook",
-        E_LEYLINE => "prismatic_leyline_yellow-RED",
-        E_LEY_Y => "prismatic_leyline_yellow-YELLOW",
-        E_LEY_B => "prismatic_leyline_yellow-BLUE",
-        E_BOOTS => "mage_master_boots",
-        E_GOLDKISS => "goldkiss_rum",
-        E_GOLDKISS_PREV => "goldkiss_rum-PREVENTION",
-        E_JITTERY => "jittery_bones_blue",
-        E_CHUM => "chum_friendly_first_mate_yellow",
-        E_ANKA => "anka_drag_under_yellow",
-        E_SAWBONES => "sawbones_dock_hand_yellow",
-        E_FEARLESS => "fearless_confrontation_blue",
-        E_CARRION => "carrion_crown",
-        id if v11_k1::is_my_effect(id) => v11_k1::effect_name(id), // v1.1 K1
-        id if v11_k2::is_my_effect(id) => v11_k2::effect_name(id),
-        id if v11_k4::is_my_effect(id) => v11_k4::effect_name(id),
-        id if levia::is_my_effect(id) => levia::effect_name(id), // v2
-        id if levia_k1::is_my_effect(id) => levia_k1::effect_name(id), // v2 K1
-        id if levia_k2::is_my_effect(id) => levia_k2::effect_name(id), // v2 K2
-        id if levia_k3::is_my_effect(id) => levia_k3::effect_name(id), // v2 K3
-        _ => "?",
-    }
+    crate::effects::NAME[id as usize]
 }
 
 /// $EffectContext の値を Talishar の文字列に（照合用）。
@@ -1181,30 +1158,10 @@ pub fn ctx_name(c: u8) -> &'static str {
     }
 }
 
-/// 効果 ID → 効果の元のカード（CURRENTTURNEFFECTS の選択肢の表示・正規化入力用）。
+/// 効果 ID → 効果の元のカード（CURRENTTURNEFFECTS の選択肢の表示・正規化入力用）。宣言表 src/effects.rs から。
+#[inline]
 pub fn effect_card(id: u8) -> u8 {
-    match id {
-        E_SAWBONES => SAWBONES_DOCK_HAND_YELLOW,
-        E_AVAST => AVAST_YE_BLUE,
-        E_HOOK => GOLD_BAITED_HOOK,
-        E_LEYLINE | E_LEY_Y | E_LEY_B => PRISMATIC_LEYLINE_YELLOW,
-        E_BOOTS => MAGE_MASTER_BOOTS,
-        E_GOLDKISS | E_GOLDKISS_PREV => GOLDKISS_RUM,
-        E_JITTERY => JITTERY_BONES_BLUE,
-        E_CHUM => CHUM_FRIENDLY_FIRST_MATE_YELLOW,
-        E_ANKA => ANKA_DRAG_UNDER_YELLOW,
-        E_FEARLESS => FEARLESS_CONFRONTATION_BLUE,
-        E_CARRION => CARRION_CROWN,
-        E_GRAVY => GRAVY_BONES_SHIPWRECKED_LOOTER,
-        id if v11_k1::is_my_effect(id) => v11_k1::effect_card(id), // v1.1 K1
-        id if v11_k2::is_my_effect(id) => v11_k2::effect_card(id),
-        id if v11_k4::is_my_effect(id) => v11_k4::effect_card(id),
-        id if levia::is_my_effect(id) => levia::effect_card(id), // v2
-        id if levia_k1::is_my_effect(id) => levia_k1::effect_card(id), // v2 K1
-        id if levia_k2::is_my_effect(id) => levia_k2::effect_card(id), // v2 K2
-        id if levia_k3::is_my_effect(id) => levia_k3::effect_card(id), // v2 K3
-        _ => 0,
-    }
+    crate::effects::CARD[id as usize]
 }
 
 pub fn attack_has_go_again(g: &Game) -> bool {
