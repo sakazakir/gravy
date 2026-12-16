@@ -284,3 +284,17 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - 記録で見つけた、この担当のカードに依らないずれ（直していない）: /tmp/vk/rec_i/g9029 #116 は追放の mod "-"（Plundersong Gloomblade の
   ヒットで追放）と "NA"（Levia のチェインの終わり）の違いで Talishar の InterchangeableChoices が同じカードを入れ替え可能と見ない
   （エンジンは BM_NONE で区別しない）。/tmp/vk/rec_i2/g9102 #98 は誘発 5 つ（Malefic 3・Runechant 2）の ORDERTRIGGERS でエンジンの並びが 24 個の上限を超える。
+
+## v3 L（cards/viserai_l.rs、担当 L、2026-12-16）
+
+- Dominate（Nourishing Emptiness）はブロック（PH_B の手札）だけ。Shelter from the Storm の "Defense Reaction" の名前の dominate の絞り込み
+  （CardDictionary.php:1448 の CachedDominateActive・CachedNumDefendedFromHand）は入れていない（照合のデッキに Shelter が無い）。
+- Swing Big: チェインが閉じたときのリンクのダメージは、そのリンクの Swing Big の効果（ヒーローを攻撃したときだけ作る）に書いた印から読む。
+  効果の無いリンク（Ally を攻撃した Swing Big）は 0 とみなす（Talishar は chainLinkSummary の DamageDealt）。このプールでは Levia の相手に Ally が無い。
+- Quicken の誘発の解決は Talishar は uid の Quicken を壊すが、ここでは最初の Quicken を壊す（Runechant と同じ。並びが違いうる）。
+- 記録 rec_l の g9333（112 手目、Viserai 側に Runechant 9 個・Malefic 3 枚）で runner.php が SIGKILL（メモリ）で止まる。エンジンとは 112 手まで一致。
+  Talishar 側（legal.php の列挙か）の重さで、このモジュールのカードは関わっていない（未調査）。
+- Dominate の IsPlayable（CardDictionary.php:1831-1833）は Talishar はキャッシュ（CacheCombatResult の時点の CachedDominateActive・
+  CachedNumDefendedFromHand）と今の NumDefendedFromHand を見るが、ここでは今の値だけ（dominate の条件が途中で変わる局面で違いうる）。
+- 照合の記録 rec_l5・rec_l6 は /tmp/vk/l_scr/rec_sc.py（record.py のシナリオに Levia 側の Hunger・手札の担当 L のカード・相手の Quicken を足す）。
+  config.rs は runner と同じく、開始局面の Hunger に Hunger の効果（EntersArenaAbility）を置くようにした。

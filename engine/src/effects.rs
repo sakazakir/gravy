@@ -272,6 +272,18 @@ effects! {
         /// CurrentEffectAbilities.php:1753-1770）
         E_SNAP = 202, "snapdragon_scalers", SNAPDRAGON_SCALERS, K1("eff.snapdragon_scalers");
     }
+    /// v3 担当 L（cards/viserai_l.rs、範囲 246〜255。観測は v2 K1 の区間 k1.* の末尾）
+    mod viserai_l {
+        /// "consuming_appetite_yellow": Blasmophet, the Insatiable Hunger が攻撃できる（タップ）・その攻撃に go again（IARCards.php:4627-4648、
+        /// AllyAbilities.php:688-721、CardDictionary.php:1176）
+        E_APPETITE = 246, "consuming_appetite_yellow", CONSUMING_APPETITE_YELLOW, K1("eff.consuming_appetite");
+        /// "nourishing_emptiness_red": 知性 +1（MONGeneric.php:78、CurrentEffectAbilities.php:1951）
+        E_NOURISH = 247, "nourishing_emptiness_red", NOURISHING_EMPTINESS_RED, K1("eff.nourishing_emptiness");
+        /// "swing_big_red": チェインが閉じたときにダメージ 0 なら防御側が Quicken を作る（EVRShared.php:187-191、CombatChain.php:1382-1386）
+        E_SWING = 248, "swing_big_red", SWING_BIG_RED, K1("eff.swing_big");
+        /// "quicken": 今の攻撃に go again（WTRCards.php:2073-2089）
+        E_QUICKEN = 249, "quicken", QUICKEN, K1("eff.quicken");
+    }
     /// v3 担当 F（cards/viserai_f.rs、範囲 161〜170）
     mod viserai_f {
         /// Machinations of Dominion: Runeblade の攻撃アクションに、このターンにオーラを出した・作った（CS_NumAuras ≥ 1）なら go again

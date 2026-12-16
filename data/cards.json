@@ -4275,7 +4275,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "depths_of_despair_blue",
@@ -4321,7 +4321,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "soul_cleaver_red",
@@ -4459,7 +4459,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "runechant",
@@ -4528,6 +4528,6 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     }
 ]

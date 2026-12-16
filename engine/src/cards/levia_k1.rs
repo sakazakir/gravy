@@ -153,13 +153,13 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
 /// Cleave the Heavens・Blood Harvest・Fallen Herald・Consuming Lash（GetAbilityTypes "I,AA"。IARCards.php:1027、2423、6128、6601）。
 #[inline]
 pub fn modal(c: CardId) -> bool {
-    matches!(c, CLEAVE_THE_HEAVENS_RED | CLEAVE_THE_HEAVENS_BLUE | BLOOD_HARVEST | FALLEN_HERALD_YELLOW | CONSUMING_LASH_YELLOW | CONSUMING_STRENGTH_YELLOW)
+    matches!(c, CLEAVE_THE_HEAVENS_RED | CLEAVE_THE_HEAVENS_BLUE | BLOOD_HARVEST | FALLEN_HERALD_YELLOW | CONSUMING_LASH_YELLOW | CONSUMING_STRENGTH_YELLOW | CONSUMING_APPETITE_YELLOW)
 }
 
 /// 能力（Instant）のコスト（CardCost: 能力なら Consuming Lash は 1、他は 0。IARCards.php:1042、2418、6149、6617）。
 #[inline]
 fn instant_cost(c: CardId) -> i8 {
-    needs_blasmo(c) as i8 // v3 K5: Consuming Strength も 1（IARCards.php:2369-2372）
+    (needs_blasmo(c) || c == CONSUMING_APPETITE_YELLOW) as i8 // v3 K5: Consuming Strength も 1（IARCards.php:2369-2372）、v3 L: Appetite も 1（:4650-4653）
 }
 
 /// 名前が 2 つあって Blasmophet をコントロールしていなければ先頭（Ability）だけになるカード（Lash IARCards.php:2431-2435、
@@ -278,6 +278,8 @@ pub fn process_ability(g: &mut Game, l: Layer) {
                 g.add_effect(id, p, 0);
             }
         }
+        // v3 L: IARCards.php:4631-4633（AddCurrentTurnEffect。名前の絞り込みは無い）
+        CONSUMING_APPETITE_YELLOW => g.add_effect(viserai_l::E_APPETITE, p, 0),
         _ => {}
     }
 }

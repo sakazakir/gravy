@@ -137,7 +137,8 @@ pub fn is_my_op(op: u8) -> bool {
 /// 攻撃だけの Ally（能力の種類 AA、コスト 0。MONShared.php:18,45）。v11_k3::attack_only から呼ぶ。
 #[inline]
 pub fn ally_attack_only(c: CardId) -> bool {
-    c == BLASMOPHET_THE_SOUL_HARVESTER
+    // v3 担当 L: Hunger も（Consuming Appetite の効果があるときだけ起動できる。ally_playable が見る）
+    c == BLASMOPHET_THE_SOUL_HARVESTER || c == BLASMOPHET_THE_INSATIABLE_HUNGER
 }
 
 /// カードの種類が Instant（"I"）。CanPlayInstant の段階ならいつでも出せ、アクションポイントを使わない（CardDictionary.php:1936）。

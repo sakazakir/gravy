@@ -1528,7 +1528,9 @@ impl Game {
                 self.draw(d as u8, false);
             }
         }
-        let nm = 4usize.saturating_sub(self.p[m].hand.len());
+        // v3 担当 L: CurrentEffectIntellectModifier（Nourishing Emptiness。NetworkingLibraries.php:2552）
+        let im = if self.feat & cards::viserai_l::FT_VISERAI_L != 0 { cards::viserai_l::intellect_mod(self) } else { 0 };
+        let nm = (4 + im).saturating_sub(self.p[m].hand.len());
         for _ in 0..nm {
             self.draw(m as u8, false);
         }

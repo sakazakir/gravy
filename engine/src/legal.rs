@@ -287,8 +287,13 @@ impl Game {
                 // 止まったときは IsPlayable がブロックを出せるとする（対象を見ない）ので、ここでも対象は見ない。
                 // v3 担当 F: Overpower（Machinations of Dominion）で攻撃・アクションのカードが 1 枚ブロックしていれば、もうアクションで防げない
                 let op = self.feat & FT_VISERAI != 0 && cards::viserai_f::overpower_blocks(self);
+                // v3 担当 L: Dominate（Nourishing Emptiness）で手札から 1 枚防御していれば、もう手札から防げない（CardDictionary.php:1680-1684）
+                let dom = self.feat & cards::viserai_l::FT_VISERAI_L != 0 && cards::viserai_l::dominate_blocks(self);
                 for &c in me.hand.as_slice() {
                     let info = ci(c);
+                    if dom {
+                        break;
+                    }
                     if op && matches!(info.ty, TY_ACTION | TY_ATTACK) {
                         continue;
                     }

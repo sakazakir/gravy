@@ -294,6 +294,10 @@ impl Game {
             for &x in &s.allies {
                 let uid = g.new_uid();
                 g.p[k].add_ally(Ally { card: x, status: 2, life: ci(x).ally_health, tapped: false, uid, power: 0 });
+                // v3 担当 L: runner の PlayAlly は EntersArenaAbility を呼ぶ（Hunger は自分の uid の効果。IARCards.php:1499-1501）
+                if x == BLASMOPHET_THE_INSATIABLE_HUNGER {
+                    g.add_effect(crate::cards::levia_k2::E_HUNGER, k as u8, uid);
+                }
             }
         }
         g.n_layers = 0;

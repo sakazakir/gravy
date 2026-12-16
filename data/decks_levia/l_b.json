@@ -1,0 +1,36 @@
+{
+  "name": "l_b（担当 L の照合用: Consuming Appetite・Nourishing Emptiness・Swing Big と、Hunger を作るカード・能力として出せるカードを多めにしたリスト。人間のリストではない）",
+  "hero": "levia_shadowborn_abomination",
+  "weapons": [
+    "hexagore_the_death_hydra"
+  ],
+  "equip": [
+    "boneseer_skullcap",
+    "carrion_husk",
+    "gauntlets_of_tyrannical_rex",
+    "hooves_of_the_shadowbeast"
+  ],
+  "inventory": [],
+  "deck": {
+    "consuming_appetite_yellow": 3,
+    "nourishing_emptiness_red": 3,
+    "swing_big_red": 3,
+    "rumbling_hunger_red": 3,
+    "rumbling_hunger_blue": 3,
+    "beckoning_hunger_red": 3,
+    "beckoning_hunger_yellow": 3,
+    "cleave_the_heavens_red": 3,
+    "cleave_the_heavens_blue": 3,
+    "blood_harvest": 3,
+    "fallen_herald_yellow": 3,
+    "consuming_lash_yellow": 3,
+    "consuming_strength_yellow": 3,
+    "pull_from_beyond_blue": 3,
+    "rites_of_nightfall_blue": 3,
+    "diabolic_offering_blue": 3,
+    "bloodrush_bellow_yellow": 3,
+    "battle_clearing_bellow_blue": 3,
+    "exorcism_red": 3,
+    "feasting_shadowbeast_red": 3
+  }
+}
