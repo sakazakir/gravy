@@ -38,8 +38,8 @@ def _layout_offset(name: str) -> int:
 class SearchConfig:
     k: int = 6  # 試す手の数（方策の上位）
     n: int = 8  # 世界の数（手ごとに同じ世界）
-    p_min: float = 0.03  # 候補に入れる確率の下限（上位 1 手は必ず入る）
-    c_q: float = 25.0  # log π に足す q の重み（q は −1..1）。6 → 57%、25 → 68%（対 温度 0、12-15）
+    p_min: float = 0.01  # 候補に入れる確率の下限（上位 1 手は必ず入る）。0.03 → 0.01 と c_q 25 → 100 で h2h 54.7 ± 1.2%（train）、52.7 ± 1.1%（holdout）、12-16
+    c_q: float = 100.0  # log π に足す q の重み（q は −1..1）。6 → 57%、25 → 68%（対 温度 0、12-15）、100 は上の行
     rollout_greedy: bool = False  # 試し打ちの中の手: False = 方策の分布から引く（温度 1）、True = 最大確率
     max_steps: int = 200  # 1 本の試し打ちの手の上限（超えたら葉として価値ネット）
     seed: int = 0

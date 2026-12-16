@@ -443,8 +443,8 @@ def main(argv=None):
     p.add_argument("--reps", type=int, default=4, help="Levia holdout の各リストと打つ回数（局数 = リスト数 × reps）")
     p.add_argument("--k", type=int, default=6)
     p.add_argument("--n", type=int, default=8)
-    p.add_argument("--p-min", type=float, default=0.03)
-    p.add_argument("--c-q", type=float, default=25.0)
+    p.add_argument("--p-min", type=float, default=0.01)
+    p.add_argument("--c-q", type=float, default=100.0)
     for name in ("play", "h2h"):
         p = sub.choices[name]
         if name == "h2h":
@@ -452,15 +452,15 @@ def main(argv=None):
             p.add_argument("--reps", type=int, default=4, help="Levia の各リストと打つ配牌の数（局数 = リスト数 × reps × 2）")
             p.add_argument("--k", type=int, default=6)
             p.add_argument("--n", type=int, default=8)
-            p.add_argument("--p-min", type=float, default=0.03)
-            p.add_argument("--c-q", type=float, default=25.0)
+            p.add_argument("--p-min", type=float, default=0.01)
+            p.add_argument("--c-q", type=float, default=100.0)
             p.add_argument("--diag-oracle-a", action="store_true",
                            help="診断専用: A は決定化せず本物の局面で試し打ち（相手の手札が分かったときの天井。報告の数字には使わない）")
             p.add_argument("--hand-model", default="", help="手札モデル（lookahead.handmodel train の出力）。--hand-m と使う")
             ext = (("n-extra", 0), ("z-extend", 0.0), ("z-gate", 0.0), ("greedy-me", 0), ("hand-m", 0))
             for k, v in ext:
                 p.add_argument(f"--{k}", type=type(v), default=v)
-            for k, v in (("k", 6), ("n", 8), ("p-min", 0.03), ("c-q", 25.0)) + ext:
+            for k, v in (("k", 6), ("n", 8), ("p-min", 0.01), ("c-q", 100.0)) + ext:
                 p.add_argument(f"--b-{k}", type=type(v), default=v, dest=f"{k.replace('-', '_')}_b")
         p.add_argument("--rollout-greedy", action="store_true", help="試し打ちの中の手を最大確率に（両者、両腕）")
         p.add_argument("--fast", action="store_true", help="pool の速い形（疎な転送・同期 1 回。選ぶ手は同じ）")
