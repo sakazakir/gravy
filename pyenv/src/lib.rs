@@ -12,9 +12,10 @@
 pub mod core;
 pub mod toy;
 pub mod gravy_adapter;
+pub mod pool;
 
 #[cfg(feature = "python")]
-mod py {
+pub(crate) mod py {
     use crate::core::{Bufs, EnvCore, VecCore};
     use crate::toy::ToyGame;
     use crate::core::DeckCfg;
@@ -551,6 +552,7 @@ mod py {
         m.add_class::<ToyVecEnv>()?;
         m.add_class::<ToyBigVecEnv>()?;
         m.add_class::<GravyVecEnv>()?;
+        m.add_class::<crate::pool::py::RolloutPool>()?;
         m.add_function(wrap_pyfunction!(gravy_obs_layout, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_critic_layout, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_action_name, m)?)?;
