@@ -1,0 +1,412 @@
+"""道の溜まり（RolloutPool）を使う先読み: PoolSearcher と、多数の本局を同時に進める対局ループ。
+
+意味は lookahead/turn.py の TurnSearcher と同じ（候補 = 方策の上位 K 手、N 個の決定化した世界、今のターンの終わりまで両者の
+方策で試し打ち、葉は価値ネット）。違いは
+- 試し打ちの道を溜まり（pool）が持ち、終わった道の枠に次の道を詰める（根をまとめて待たない）。
+- 試し打ちの中の抽選は Gumbel-max。雑音は道ごとの種（pool の pol_key）と行動の番号の整数ハッシュで決まり、バッチの並びに依らない。
+  抽選は推論の後に torch でまとめて行い、デバイス（cpu / cuda）の上で済む。
+- 対局ループ（play_pool）は先読みが要る局の根を submit して待ち、その間ほかの局を進める。本局の方策の行と試し打ちの方策の行は
+  1 回の推論にまとめる（価値の行は別の 1 回）。
+
+pool は gravy_py.RolloutPool（Rust）でも lookahead.pool_ref.PyRolloutPool（参照実装）でも差し替えられる（口は同じ）。
+
+    python3 -m lookahead.pool CKPT --a search --b plain0 --pairs 8 --pool ref --out /tmp/pool_work/p.json
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+
+import numpy as np
+import torch
+
+from train import decks as D
+from train.envs import _import_gravy_py, cap_env_kwargs, make_env
+from train.ladder import DEFAULT_CAP, norm_cap
+
+from .turn import SearchConfig, SearchStats, _layout_offset, split_records
+
+# ---- 抽選（Gumbel-max、雑音は (種, 行動) の整数ハッシュ） ----
+_M32 = 0xFFFFFFFF
+
+
+def _mul32(x: torch.Tensor, c: int) -> torch.Tensor:
+    """(x * c) mod 2^32（x は 0..2^32 の int64）。int64 で桁あふれしないように c を 16 ビットずつに分ける。"""
+    lo, hi = c & 0xFFFF, c >> 16
+    return (x * lo + (((x * hi) & 0xFFFF) << 16)) & _M32
+
+
+def _fmix32(h: torch.Tensor) -> torch.Tensor:
+    """murmur3 の 32 ビットの仕上げ（値は 0..2^32 の int64 に入れて持つ）。"""
+    h = h ^ (h >> 16)
+    h = _mul32(h, 0x85EBCA6B)
+    h = h ^ (h >> 13)
+    h = _mul32(h, 0xC2B2AE35)
+    return h ^ (h >> 16)
+
+
+def _gumbel(keys: torch.Tensor, actions: torch.Tensor) -> torch.Tensor:
+    """keys（int64、u64 を同じビットで持つ）と行動の番号（同じ形に広げられるもの）→ Gumbel の雑音（float32）。
+    u = (24 ビットのハッシュ + 0.5) / 2^24 ∈ (0, 1)、g = −log(−log u)。CPU でも CUDA でも同じ値になる（整数演算だけで u を作る）。"""
+    lo = keys & _M32
+    hi = (keys >> 32) & _M32
+    h = _fmix32(lo ^ 0x9E3779B9)
+    h = _fmix32(h ^ hi)
+    h = _fmix32(h ^ _mul32(actions.to(torch.int64) & _M32, 0x27D4EB2F))
+    u = ((h >> 8).to(torch.float32) + 0.5) * (1.0 / (1 << 24))
+    return -torch.log(-torch.log(u))
+
+
+def gumbel_from_keys(keys: torch.Tensor, n_actions: int) -> torch.Tensor:
+    """keys: LongTensor[P]（pol_key を int64 に読み替えたもの）→ Gumbel の雑音 Tensor[P, n_actions]（keys と同じデバイス）。"""
+    a = torch.arange(n_actions, device=keys.device, dtype=torch.int64)
+    return _gumbel(keys[:, None], a[None, :])
+
+
+def keys_to_tensor(keys: np.ndarray, device) -> torch.Tensor:
+    """u64 の numpy → 同じビットの int64 の Tensor。"""
+    return torch.from_numpy(np.ascontiguousarray(keys, dtype=np.uint64).view(np.int64)).to(device)
+
+
+def sample_gumbel(logits: torch.Tensor, keys: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
+    """argmax(logits + g)（g = gumbel_from_keys）。mask（0 = 非合法）を渡すと合法手の所だけハッシュする（行動が多く合法手が少ないとき速い。
+    結果は密な形と同じ: 非合法手は logits がマスク値なので選ばれない）。"""
+    if logits.shape[0] == 0:
+        return torch.zeros(0, dtype=torch.int64, device=logits.device)
+    if mask is None:
+        return (logits + gumbel_from_keys(keys, logits.shape[-1])).argmax(-1)
+    ri, ai = torch.nonzero(mask, as_tuple=True)
+    sc = torch.full_like(logits, float("-inf"))
+    sc[ri, ai] = logits[ri, ai] + _gumbel(keys[ri], ai)
+    return sc.argmax(-1)
+
+
+# ---- 溜まりを作る ----
+def make_pool(kind: str, capacity: int, threads: int, seed: int, cap_kw: dict, deck_pool: list[str]):
+    """kind: "ref"（PyRolloutPool）か "rust"（gravy_py.RolloutPool）。"""
+    kw = {k: v for k, v in cap_env_kwargs(cap_kw).items() if v is not None}
+    if kind == "ref":
+        from .pool_ref import PyRolloutPool
+
+        p = PyRolloutPool(capacity, threads, seed, **kw)
+    elif kind == "rust":
+        p = _import_gravy_py().RolloutPool(capacity, threads, seed, **kw)
+    else:
+        raise ValueError(kind)
+    p.set_deck_pool(-1, deck_pool)  # 試し打ちの中で終局したときの次の局のため（その後の手は数えない）
+    return p
+
+
+class PoolSearcher:
+    """TurnSearcher と同じ choose(roots) の口。step() で溜まりを 1 回進め、外の方策の行も同じ推論にまとめられる。"""
+
+    def __init__(self, agent, cfg: SearchConfig, cap_kw: dict, deck_pool: list[str], threads: int = 1, pool=None,
+                 pool_kind: str = "ref", capacity: int = 256, device=None):
+        self.agent = agent
+        self.cfg = cfg
+        self.device = torch.device(device) if device is not None else getattr(agent, "device", torch.device("cpu"))
+        self.pool = pool if pool is not None else make_pool(pool_kind, capacity, threads, cfg.seed, cap_kw, deck_pool)
+        self.stats = SearchStats()
+        self.prof = dict(infer_calls=0, infer_rows=0, pol_rows=0, val_calls=0, val_rows=0, t_pool=0.0, t_net=0.0, t_sample=0.0)
+        self._n_submit = 0
+        self._ans_pol = np.zeros(0, np.int64)
+        self._ans_val = np.zeros(0, np.float32)
+        self._roots: dict[int, dict] = {}
+
+    # ---- 推論 ----
+    @torch.inference_mode()
+    def logits(self, obs: np.ndarray, mask: np.ndarray) -> torch.Tensor:
+        dev = self.device
+        return self.agent.logits(torch.from_numpy(obs).to(dev), torch.from_numpy(mask).to(dev)).float()
+
+    @torch.inference_mode()
+    def value(self, obs: np.ndarray, cobs: np.ndarray) -> np.ndarray:
+        dev = self.device
+        return self.agent.value(torch.from_numpy(obs).to(dev), torch.from_numpy(cobs).to(dev)).float().cpu().numpy()
+
+    # ---- 根 ----
+    def candidates(self, logits_row: torch.Tensor) -> np.ndarray:
+        p = torch.softmax(logits_row.detach().float().cpu(), -1).numpy()
+        order = np.argsort(-p)[: self.cfg.k]
+        keep = [order[0]] + [a for a in order[1:] if p[a] >= self.cfg.p_min and p[a] > 0.0]
+        return np.asarray(keep, dtype=np.int64)
+
+    def submit(self, r: dict) -> int | None:
+        """根 r（rec, base_seed, me, my_turn, logits）を入れる。迷っていなければ入れずに None（r["action"] に最大確率の手）。"""
+        cands = self.candidates(r["logits"])
+        r["cands"] = cands
+        if len(cands) < 2:
+            r["action"] = int(cands[0])
+            self.stats.skipped += 1
+            return None
+        self.stats.searches += 1
+        me = int(r["me"])
+        owner = me if r["my_turn"] else 1 - me
+        seed = self.root_seed(self._n_submit)
+        self._n_submit += 1
+        rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, self.cfg.n, seed, self.cfg.max_steps)
+        self._roots[rid] = r
+        return rid
+
+    def root_seed(self, i: int) -> int:
+        """i 番目に入れた根の種（決定化の世界は world_seed(root_mix(プールの種, この種), w)、rust と ref で同じ）。"""
+        return (self.cfg.seed * 0x9E3779B1 + i * 1_000_003 + 12345) & ((1 << 63) - 1)
+
+    def _resolve(self, rid: int, q: np.ndarray) -> dict:
+        r = self._roots.pop(rid)
+        logp = torch.log_softmax(r["logits"].detach().float().cpu(), -1).numpy()[r["cands"]]
+        best = int(np.argmax(logp + self.cfg.c_q * q))
+        r["q"] = np.asarray(q, np.float64)
+        r["action"] = int(r["cands"][best])
+        if best != 0:
+            self.stats.changed += 1
+        return r
+
+    def busy(self) -> bool:
+        return bool(self._roots)
+
+    # ---- 溜まりを 1 回進める ----
+    @torch.inference_mode()
+    def step(self, extra_obs: np.ndarray | None = None, extra_mask: np.ndarray | None = None):
+        """pump 1 回 + その行の推論と抽選（答えは次の step で渡す）。pump は道が残っていても 0 行を返すことがある
+        （終わるかどうかは busy() / pool.pending() で見る）。extra_obs/mask（本局の方策の行）を渡すと同じ推論にまとめ、
+        その logits（cpu）を返す。戻り値: (終わった根の dict のリスト, extra の logits か None)。"""
+        t0 = time.time()
+        out = self.pool.pump(self._ans_pol, self._ans_val)
+        t1 = time.time()
+        self.prof["t_pool"] += t1 - t0
+        self.stats.rollout_steps += 1
+        done = [self._resolve(rid, q) for rid, q, _v in out["done"]]
+        po, pm = out["pol_obs"], out["pol_mask"]
+        P = len(po)
+        E = 0 if extra_obs is None else len(extra_obs)
+        self.stats.lane_steps += P + len(out["val_obs"])
+        extra_lg = None
+        acts = np.zeros(0, np.int64)
+        if P + E:
+            obs = po if E == 0 else (extra_obs if P == 0 else np.concatenate([extra_obs, po]))
+            mask = pm if E == 0 else (extra_mask if P == 0 else np.concatenate([extra_mask, pm]))
+            lg = self.logits(obs, mask)
+            t2 = time.time()
+            self.prof["t_net"] += t2 - t1
+            self.prof["infer_calls"] += 1
+            self.prof["infer_rows"] += P + E
+            self.prof["pol_rows"] += P
+            if E:
+                extra_lg = lg[:E].cpu()
+            if P:
+                if self.cfg.rollout_greedy:
+                    a = lg[E:].argmax(-1)
+                else:
+                    a = sample_gumbel(lg[E:], keys_to_tensor(out["pol_key"], self.device),
+                                      torch.from_numpy(pm).to(self.device))
+                acts = a.cpu().numpy().astype(np.int64)
+            t1 = time.time()
+            self.prof["t_sample"] += t1 - t2
+        vals = np.zeros(0, np.float32)
+        if len(out["val_obs"]):
+            vals = self.value(out["val_obs"], out["val_cobs"]).astype(np.float32)
+            self.prof["val_calls"] += 1
+            self.prof["val_rows"] += len(vals)
+            self.stats.leaves_value += len(vals)
+            t2 = time.time()
+            self.prof["t_net"] += t2 - t1
+        self._ans_pol, self._ans_val = acts, vals
+        return done, extra_lg
+
+    def choose(self, roots: list[dict]) -> list[int]:
+        """roots: [{rec, base_seed, me, my_turn, logits (A,)}]。各根の選んだ手。探索した根には q と cands が入る。"""
+        t0 = time.time()
+        for r in roots:
+            self.submit(r)
+        while self.busy():
+            self.step()
+        self.stats.sec += time.time() - t0
+        return [int(r["action"]) for r in roots]
+
+    def prof_dict(self) -> dict:
+        d = dict(self.prof)
+        d["rows_per_infer"] = d["infer_rows"] / max(d["infer_calls"], 1)
+        d["rows_per_value"] = d["val_rows"] / max(d["val_calls"], 1)
+        st = getattr(self.pool, "stats", None)
+        if callable(st):  # rust の RolloutPool はメソッド、ref は dict
+            st = st()
+        if isinstance(st, dict):
+            n_lanes = st.get("lanes", st.get("lanes_done", 0))
+            if n_lanes:
+                d["depth_mean"] = st["depth_sum"] / n_lanes
+                d.update({k: st[k] for k in ("leaves_terminal", "leaves_cap") if k in st})
+        return d
+
+
+# ---- 対局ループ ----
+@torch.inference_mode()
+def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg: SearchConfig, threads: int = 1, cap=None,
+              log=None, pool_kind: str = "ref", capacity: int = 256, device=None, pool=None, a_seat0_only: bool = False) -> dict:
+    """lookahead.compare.play と同じ対局・同じ結果の形。先読み（search / search1）は 1 つの PoolSearcher を両腕で共有し（両腕とも探索のとき out["search"] は 2 腕の合計）、
+    根を submit して待つ間ほかの局を進める（待っている局は行動 −1 で進めない）。
+    a_seat0_only: 席を入れ替えた側（A が席 1）を打たない（A が席 0 = c のリストの局だけ。局の数は半分）。"""
+    K = len(c_idx)
+    n, G = (K if a_seat0_only else 2 * K), 1
+    cap = norm_cap(cap or DEFAULT_CAP)
+    env = make_env("gravy", n, threads, seed, **cap_env_kwargs(cap))
+    dpool = [D.dumps(x) for x in decks]
+    env.set_deck_pool(0, dpool)
+    env.set_deck_pool(1, dpool)
+    ci, oi = np.concatenate([c_idx, c_idx])[:n], np.concatenate([o_idx, o_idx])[:n]
+    env.set_deck_assign(0, ci.astype(np.int32))
+    env.set_deck_assign(1, oi.astype(np.int32))
+    env.set_first_mode("alternate")
+    env.set_seed_slots(np.concatenate([np.arange(K), np.arange(K)])[:n].astype(np.uint64))
+    env.reset()
+    for arm in (arm_a, arm_b):
+        if arm not in ("plain0", "plain1", "search", "search1"):
+            raise ValueError(arm)
+    torch.manual_seed(seed)
+    gen = torch.Generator().manual_seed(seed)
+    S = None
+    if arm_a.startswith("search") or arm_b.startswith("search"):
+        S = PoolSearcher(agent, cfg, cap, dpool, threads, pool=pool, pool_kind=pool_kind, capacity=capacity, device=device)
+    off_mt = _layout_offset("my_turn")
+    a_seat = np.concatenate([np.zeros(K), np.ones(K)])[:n].astype(np.uint8)
+    pair = np.concatenate([np.arange(K), np.arange(K)])[:n]
+    counted = np.zeros(n, np.int64)
+    rows = {k: [] for k in ("env", "ep", "pair", "a_seat", "first", "result", "len", "turns", "trunc")}
+    pend = np.full(n, -1, np.int64)  # 決まった次の手（−1 = まだ）
+    waiting = np.zeros(n, bool)  # 根を submit して待っている
+    rid_game: dict[int, int] = {}
+    tr_prev = env.truncated_counts().copy()
+    step = 0
+    loops = 0
+    t0 = time.time()
+    t_main_net = 0.0
+    max_steps = 1_000_000
+    while counted.min() < G and step < max_steps:
+        loops += 1
+        active = counted < G
+        need = np.flatnonzero(active & ~waiting & (pend < 0))
+        t1 = time.time()
+        if S is not None:
+            done_roots, lg_all = S.step(env.obs[need] if len(need) else None, env.mask[need] if len(need) else None)
+            for r in done_roots:
+                gi = rid_game.pop(r["_rid"])
+                pend[gi] = r["action"]
+                waiting[gi] = False
+        else:
+            lg_all = agent.logits(torch.from_numpy(env.obs[need]).to(agent.device),
+                                  torch.from_numpy(env.mask[need]).to(agent.device)).float().cpu() if len(need) else None
+            t_main_net += time.time() - t1
+        if len(need):
+            a_turn = env.seat[need] == a_seat[need]
+            blob = None
+            for arm, m in ((arm_a, a_turn), (arm_b, ~a_turn)):
+                ks = np.flatnonzero(m)
+                if not len(ks):
+                    continue
+                idx = need[ks]
+                lg = lg_all[torch.from_numpy(ks)]
+                if arm == "plain0":
+                    pend[idx] = lg.argmax(-1).numpy()
+                elif arm == "plain1":
+                    pend[idx] = torch.multinomial(torch.softmax(lg, -1), 1, generator=gen).squeeze(-1).numpy()
+                else:
+                    if blob is None:
+                        base_seed, recs = split_records(env.get_state())
+                        blob = True
+                    obs_mt = env.obs[idx, off_mt]
+                    samp = torch.multinomial(torch.softmax(lg, -1), 1, generator=gen).squeeze(-1).numpy() \
+                        if arm == "search1" else None
+                    for k, j in enumerate(idx):
+                        r = dict(rec=recs[int(j)], base_seed=base_seed, me=int(env.seat[j]), my_turn=int(obs_mt[k]), logits=lg[k])
+                        rid = S.submit(r)
+                        if rid is None:
+                            pend[j] = int(samp[k]) if samp is not None else r["action"]
+                        else:
+                            r["_rid"] = rid
+                            rid_game[rid] = int(j)
+                            waiting[j] = True
+        go = pend >= 0
+        if not go.any():
+            continue
+        env.step(np.where(go, pend, -1), skip_neg=True)  # 待っている局（−1）は今回は進めない。ほかの非合法はエラー
+        pend[go] = -1
+        step += 1
+        d = env.done.astype(bool) & go
+        if d.any():
+            tr = env.truncated_counts()
+            idx = np.flatnonzero(d & active)
+            if len(idx):
+                did = env.deck_id[idx]
+                assert (did[:, 0] == ci[idx]).all() and (did[:, 1] == oi[idx]).all(), "deck_id が固定と違う"
+                rows["env"].append(idx)
+                rows["ep"].append(counted[idx].copy())
+                rows["pair"].append(pair[idx])
+                rows["a_seat"].append(a_seat[idx].astype(np.int64))
+                rows["first"].append(env.first[idx].astype(np.int64))
+                rows["result"].append(env.result[idx].astype(np.int64))
+                rows["len"].append(env.ep_len[idx].astype(np.int64))
+                rows["turns"].append(env.last_turns()[idx].astype(np.int64))
+                rows["trunc"].append((tr[idx] > tr_prev[idx]).astype(np.int64))
+            counted += d & active
+            tr_prev = tr.copy()
+        if log and step % 200 == 0:
+            log(f"step {step} loops {loops} done {int((counted >= G).sum())}/{n} "
+                f"searches {S.stats.searches if S else 0} {time.time() - t0:.0f}s")
+    if counted.min() < G:
+        raise RuntimeError(f"{max_steps} 手で終わらない局がある")
+    out = {k: np.concatenate(x) if x else np.zeros(0, np.int64) for k, x in rows.items()}
+    out["steps"] = step
+    out["loops"] = loops
+    out["sec"] = time.time() - t0
+    out["search"] = {}
+    if S is not None:
+        st = S.stats.as_dict()
+        st.update(S.prof_dict())
+        out["search"] = {a: st for a in {arm_a, arm_b} if a.startswith("search")}
+    return out
+
+
+def main(argv=None):
+    from train.evaluate import load_agent
+    from train.ladder import deck_pairs, summarize
+
+    from .compare import META
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("ckpt")
+    ap.add_argument("--a", default="search")
+    ap.add_argument("--b", default="plain0")
+    ap.add_argument("--pairs", type=int, default=32)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--split", default="holdout")
+    ap.add_argument("--meta", default=META)
+    ap.add_argument("--k", type=int, default=6)
+    ap.add_argument("--n", type=int, default=8)
+    ap.add_argument("--p-min", type=float, default=0.03)
+    ap.add_argument("--c-q", type=float, default=25.0)
+    ap.add_argument("--max-steps", type=int, default=200)
+    ap.add_argument("--pool", default="ref", choices=["ref", "rust"])
+    ap.add_argument("--capacity", type=int, default=256)
+    ap.add_argument("--device", default="cpu", help="cpu / cuda")
+    ap.add_argument("--threads", type=int, default=1)
+    ap.add_argument("--torch-threads", type=int, default=2)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    torch.set_num_threads(a.torch_threads)
+    agent = load_agent(a.ckpt, device=a.device)
+    cfg = SearchConfig(k=a.k, n=a.n, p_min=a.p_min, c_q=a.c_q, max_steps=a.max_steps, seed=a.seed * 7919 + 17)
+    decks, c_idx, o_idx, _, _ = deck_pairs(a.meta, a.pairs, 900_000 + a.seed, a.split)
+    rows = play_pool(agent, a.a, a.b, decks, c_idx, o_idx, 900_000 + a.seed, cfg, a.threads, log=print, pool_kind=a.pool,
+                     capacity=a.capacity, device=a.device)
+    sm = summarize(rows, a.pairs)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    rec = dict(a=a.a, b=a.b, score=sm["score"], se=sm["se"], games=sm["games"], sec=rows["sec"], search=rows["search"])
+    with open(a.out, "w") as f:
+        json.dump(rec, f, default=float)
+    print(json.dumps(rec, ensure_ascii=False, default=float))
+
+
+if __name__ == "__main__":
+    main()

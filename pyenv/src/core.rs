@@ -293,10 +293,11 @@ impl<G: EnvCore> VecCore<G> {
     }
 
     /// 全局を 1 手進める。`actions[i]` が今のマスクで非合法なら、その局は進めずに数を返す（呼び出し側でエラーにする）。
+    /// `skip_neg` のときは `actions[i] == -1` の局を「今回は進めない」として数えない（先読みの根を待つ局など）。
     ///
     /// # Safety
     /// `reset_all` と同じ。加えて `b.mask` は直前に書いた今のマスクのままであること。
-    pub unsafe fn step(&mut self, actions: &[i64], b: Bufs) -> usize {
+    pub unsafe fn step(&mut self, actions: &[i64], b: Bufs, skip_neg: bool) -> usize {
         assert_eq!(actions.len(), self.n());
         let base = self.base_seed;
         let chunk = self.chunk;
@@ -319,8 +320,9 @@ impl<G: EnvCore> VecCore<G> {
                     for k in 0..es.len() {
                         let i = c * chunk + k;
                         let a = actions[i];
-                        if a < 0 || a as usize >= G::N_ACTIONS || *b.mask.add(i * G::N_ACTIONS + a as usize) == 0 {
-                            bad += 1;
+                        let skip = skip_neg && a == -1;
+                        if skip || a < 0 || a as usize >= G::N_ACTIONS || *b.mask.add(i * G::N_ACTIONS + a as usize) == 0 {
+                            bad += !skip as usize;
                             write_tag(&es[k], &b, i);
                             *b.done.add(i) = 0;
                             *b.result.add(i) = 0;

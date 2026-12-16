@@ -6,15 +6,17 @@
 //! - `GravyVecEnv`   : 本物のエンジン（engine/。観測は engine/src/obs.rs、行動は Action::index()）。
 //!   追加の引数 `decks`（デッキ JSON のパス 1 つか 2 つ）、`max_decisions`（判断の数の上限。超えたら引き分けで打ち切り）、
 //!   `max_rounds`（ラウンドの上限。0 = なし）、`life_win`（打ち切りの局をライフの多い席の勝ちにする）
+//! - `RolloutPool`   : 先読みの試し打ちの道の溜まり（pool.rs。lookahead の PoolSearcher が使う）
 //!
 //! 使い方は `pyenv/README.md`。
 
 pub mod core;
 pub mod toy;
 pub mod gravy_adapter;
+pub mod pool;
 
 #[cfg(feature = "python")]
-mod py {
+pub(crate) mod py {
     use crate::core::{Bufs, EnvCore, VecCore};
     use crate::toy::ToyGame;
     use crate::core::DeckCfg;
@@ -269,14 +271,16 @@ mod py {
 
                 /// 全局を 1 手進める。actions は int64 の (n,)。終局した局は次の局を始めた後の観測が入る。
                 /// done/result/ep_len は今回の手で終わった局のもの（result は席 0 から見た +1/-1/0）。
-                fn step(&mut self, py: Python<'_>, actions: PyReadonlyArray1<'_, i64>) -> PyResult<()> {
+                /// skip_neg=True のときは行動 −1 の局を今回は進めない（観測・マスクはそのまま、done=0）。それ以外の非合法な行動はエラー。
+                #[pyo3(signature = (actions, skip_neg = false))]
+                fn step(&mut self, py: Python<'_>, actions: PyReadonlyArray1<'_, i64>, skip_neg: bool) -> PyResult<()> {
                     let a = actions.as_slice().map_err(|_| PyValueError::new_err("actions は連続した int64 の配列"))?;
                     if a.len() != self.core.n() {
                         return Err(PyValueError::new_err(format!("actions の長さ {} != n_envs {}", a.len(), self.core.n())));
                     }
                     let b = self.bufs(py);
                     let core = &mut self.core;
-                    let bad = py.detach(|| unsafe { core.step(a, b) });
+                    let bad = py.detach(|| unsafe { core.step(a, b, skip_neg) });
                     if bad > 0 {
                         return Err(PyValueError::new_err(format!("非合法な行動が {bad} 局（その局は進めていない）")));
                     }
@@ -551,6 +555,7 @@ mod py {
         m.add_class::<ToyVecEnv>()?;
         m.add_class::<ToyBigVecEnv>()?;
         m.add_class::<GravyVecEnv>()?;
+        m.add_class::<crate::pool::py::RolloutPool>()?;
         m.add_function(wrap_pyfunction!(gravy_obs_layout, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_critic_layout, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_action_name, m)?)?;
