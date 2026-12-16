@@ -284,3 +284,22 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - 記録で見つけた、この担当のカードに依らないずれ（直していない）: /tmp/vk/rec_i/g9029 #116 は追放の mod "-"（Plundersong Gloomblade の
   ヒットで追放）と "NA"（Levia のチェインの終わり）の違いで Talishar の InterchangeableChoices が同じカードを入れ替え可能と見ない
   （エンジンは BM_NONE で区別しない）。/tmp/vk/rec_i2/g9102 #98 は誘発 5 つ（Malefic 3・Runechant 2）の ORDERTRIGGERS でエンジンの並びが 24 個の上限を超える。
+
+## v3 3 回目の担当 K（cards/viserai_k.rs、2026-12-16）
+- 実装: Haunting Rendition・Shelter from the Storm（手札から能力: SETABILITYTYPE… → DISCARDCARD → CONVERTLAYERTOABILITY、
+  NetworkingLibraries.php:3687-3722。Fearless と同じ形）、Sinspeaker Gloomblade の追放からの攻撃時の MaySearchDeck（Runechant は
+  デッキに無いので Search なら MULTISHOWCARDSDECK（新しいフェイズ PH_VK_SHOWDECK 38、入力は OK だけ）→ SHUFFLEDECK。GameLogic.php:3663-3684）。
+  記録 k_a・k_b × 席の入れ替え 192 局で照合（下の既知のずれ以外は全部一致）。
+- 防ぐ効果の名前は量・回数つき（"haunting_rendition_red-2"、"shelter_from_the_storm_red-3"）で照合する（v11_k4::effect_key）。
+  A_EFFECT の正規化もこの名前（legal.php は $currentTurnEffects の名前をそのまま使う）。名前が状態ごとに違うので A_ALT の "i" は付けない。
+- Shelter の uid は「名前の数 | NumUses << 8」。FinalizeDamage（CoreLogic.php:885-898）で名前の数を NumUses に合わせる
+  （OP_FINALIZEDAMAGE から `viserai_k::finalize_damage`）。ConsumeDamagePrevention で FINALIZEDAMAGE を積まない道（このプールに無い）は見ていない。
+- Shelter の "Defense_Reaction" のボタンは BTN_ATTACK の位置（CS_AbilityIndex 1）を使う。アーセナルからは SETABILITYTYPEDEFENSEREACTION（ボタンなし）。
+  記録に出たのは 2 回（ボタン 2、アーセナルから 1）。Haunting Rendition のブロックは 1 回。
+- 推測: Shelter の能力を自分のターンに使うとき（層は能力のまま）の IsLayerStep は CS_AbilityIndex が 1 か否かで読む（is_layer_step）。記録では差は出ていない。
+- 未実装（implemented = false）: Painful Passage（SUPCards.php:2775-2806。手札の攻撃を MAYCHOOSEMULTIZONE で追放（MZADDZONE "MYBANISH,HAND,"）→
+  BUTTONINPUT buff/go_again → その追放のカードの uid に限った ADDLIMITEDCURRENTEFFECT（IsCombatEffectLimited CardLogic.php:268-289）。
+  効果を追放のカードの uid に結び付け、Gate・Rune Gate で追放からプレイしたときに攻撃へ移す仕組みが要る）。時間切れ。
+- 記録で見つけた、この担当のカードに依らないずれ（直していない）: 誘発の順番の並びが 24 個を超える（Malefic と Runechant 5〜6 個:
+  /tmp/vk/rec_k3/g9426 #111、/tmp/vk/rec_k4/g9494 #147、/tmp/vk/rec_k/g9238 #152 は 9 個でエンジンは聞かずに進む）。Gate の対象の同名カードの
+  自動選択（既知、/tmp/vk/rec_k2/g9268 #52・g9270 #98）。
