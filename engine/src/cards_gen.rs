@@ -1,15 +1,17 @@
 // 自動生成（tools/gen_cards.py）。手で書き換えない。
-// カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt → data/pool_levia.txt）に 1 から。0 は「なし」。
+// カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt → data/pool_levia.txt → data/pool_viserai.txt）に 1 から。0 は「なし」。
 // 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 0xFFB（types::MAX_CARD_ID）。
 #![allow(dead_code)]
 
 use crate::types::*;
 
-pub const N_CARDS: usize = 111;
+pub const N_CARDS: usize = 198;
 /// v1（data/pool.txt）のカードの数（ID 1..=N_V1）
 pub const N_V1: usize = 30;
 /// v1.1 までのカードの数（ID 1..=N_V11。v2 = Levia のカードはその後ろ）
 pub const N_V11: usize = 59;
+/// v2 までのカードの数（ID 1..=N_V2。v3 = Viserai のカード data/pool_viserai.txt はその後ろ）
+pub const N_V2: usize = 110;
 pub const GRAVY_BONES_SHIPWRECKED_LOOTER: CardId = 1;
 pub const CARRION_CROWN: CardId = 2;
 pub const COMPASS_OF_SUNKEN_DEPTHS: CardId = 3;
@@ -120,6 +122,93 @@ pub const VIOLENT_GUSTO_RED: CardId = 107;
 pub const BLASMOPHET_THE_INSATIABLE_HUNGER: CardId = 108;
 pub const GATE_TO_IARATHAEL: CardId = 109;
 pub const VIGOR: CardId = 110;
+pub const VISERAI_THE_FORSAKEN: CardId = 111;
+pub const GRASP_OF_THE_ARKNIGHT: CardId = 112;
+pub const REAPING_BLADE: CardId = 113;
+pub const BECOME_THE_SHADOW_LORD_BLUE: CardId = 114;
+pub const BECOME_THE_ARKNIGHT_BLUE: CardId = 115;
+pub const WIDESPREAD_DESTRUCTION_YELLOW: CardId = 116;
+pub const FYENDALS_SPRING_TUNIC: CardId = 117;
+pub const WIDESPREAD_ANNIHILATION_BLUE: CardId = 118;
+pub const FACE_PURGATORY: CardId = 119;
+pub const ARKNIGHT_SHARD_BLUE: CardId = 120;
+pub const CULL_RED: CardId = 121;
+pub const CULLINGSONG_GLOOMBLADE_RED: CardId = 122;
+pub const DEADWOOD_DIRGE_RED: CardId = 123;
+pub const WIDESPREAD_RUIN_RED: CardId = 124;
+pub const MURMURING_GLOOMBLADE_RED: CardId = 125;
+pub const MURMURING_GLOOMBLADE_BLUE: CardId = 126;
+pub const VANTOM_WRAITH_RED: CardId = 127;
+pub const SPELLBOUND_CREEPERS: CardId = 128;
+pub const DEMONBOUND_GLOOMBLADE_BLUE: CardId = 129;
+pub const CORRUPT_AND_CONQUER_RED: CardId = 130;
+pub const USURP_THE_SHADOW_THRONE_BLUE: CardId = 131;
+pub const DIMENXXIONAL_FERRYMAN_BLUE: CardId = 132;
+pub const ARKNIGHT_DESCENDANCY_BLUE: CardId = 133;
+pub const INVERT_EXISTENCE_BLUE: CardId = 134;
+pub const OPEN_THE_GATE_TO_IARATHAEL_RED: CardId = 135;
+pub const MALEFIC_INCANTATION_RED: CardId = 136;
+pub const PLUNDERSONG_GLOOMBLADE_RED: CardId = 137;
+pub const SPELLBLADE_ASSAULT_BLUE: CardId = 138;
+pub const SONATA_FANTASMIA_BLUE: CardId = 139;
+pub const SUCCUMB_TO_TEMPTATION_YELLOW: CardId = 140;
+pub const FATE_FORESEEN_RED: CardId = 141;
+pub const VANTOM_WRAITH_BLUE: CardId = 142;
+pub const OTHERWORLDLY_SINS_RED: CardId = 143;
+pub const BLOODFRENZY_GLOOMBLADE_BLUE: CardId = 144;
+pub const SHADOW_OF_URSUR_BLUE: CardId = 145;
+pub const RUNECHANT_OF_LUST_YELLOW: CardId = 146;
+pub const LOOKING_FOR_A_SCRAP_RED: CardId = 147;
+pub const DEMONBOUND_GLOOMBLADE_RED: CardId = 148;
+pub const EMBRACE_URSUR_RED: CardId = 149;
+pub const CALL_FOR_BACKUP_RED: CardId = 150;
+pub const READ_THE_RUNES_RED: CardId = 151;
+pub const LOOKING_FOR_A_SCRAP_BLUE: CardId = 152;
+pub const REVEL_IN_RUNEBLOOD_RED: CardId = 153;
+pub const MALEFIC_INCANTATION_YELLOW: CardId = 154;
+pub const PULL_FROM_BEYOND_RED: CardId = 155;
+pub const MACHINATIONS_OF_DOMINION_BLUE: CardId = 156;
+pub const LOOKING_FOR_A_SCRAP_YELLOW: CardId = 157;
+pub const DYADIC_CARAPACE: CardId = 158;
+pub const BLOODSONG_GLOOMBLADE_RED: CardId = 159;
+pub const MORDRED_TIDE_RED: CardId = 160;
+pub const ENSHRINE_SIN_RED: CardId = 161;
+pub const EMBRACE_URSUR_BLUE: CardId = 162;
+pub const SHADOWREALM_RIPPER_RED: CardId = 163;
+pub const DAM_THE_SHADOWAKE_RED: CardId = 164;
+pub const SWARMING_GLOOMVEIL_RED: CardId = 165;
+pub const SHELTER_FROM_THE_STORM_RED: CardId = 166;
+pub const SIGIL_OF_SUFFERING_RED: CardId = 167;
+pub const VANTOM_WRAITH_YELLOW: CardId = 168;
+pub const PAINFUL_PASSAGE_RED: CardId = 169;
+pub const SNAPDRAGON_SCALERS: CardId = 170;
+pub const SEVEN_SIN_NEBULA: CardId = 171;
+pub const HAUNTING_RENDITION_RED: CardId = 172;
+pub const SOUL_OF_EXISTENCE_PURPLE: CardId = 173;
+pub const REACH_OF_THE_ABYSS: CardId = 174;
+pub const PLUNDER_RUN_RED: CardId = 175;
+pub const BLOODFRENZY_GLOOMBLADE_RED: CardId = 176;
+pub const RUNIC_RECKONING_RED: CardId = 177;
+pub const SHADOWAKE_GLOOMBLADE_BLUE: CardId = 178;
+pub const OATH_OF_THE_ARKNIGHT_BLUE: CardId = 179;
+pub const DEATHLY_WAIL_BLUE: CardId = 180;
+pub const SPOILED_SKULL: CardId = 181;
+pub const NULLRUNE_GLOVES: CardId = 182;
+pub const DAM_THE_SHADOWAKE_YELLOW: CardId = 183;
+pub const CONSUMING_STRENGTH_YELLOW: CardId = 184;
+pub const PUMMEL_RED: CardId = 185;
+pub const CONSUMING_APPETITE_YELLOW: CardId = 186;
+pub const DEPTHS_OF_DESPAIR_BLUE: CardId = 187;
+pub const SWING_BIG_RED: CardId = 188;
+pub const SOUL_CLEAVER_RED: CardId = 189;
+pub const BECKONING_HUNGER_YELLOW: CardId = 190;
+pub const POUND_OF_FLESH_BLUE: CardId = 191;
+pub const WILD_RIDE_RED: CardId = 192;
+pub const RECKLESS_SWING_BLUE: CardId = 193;
+pub const NOURISHING_EMPTINESS_RED: CardId = 194;
+pub const RUNECHANT: CardId = 195;
+pub const VISERAI_USURPER: CardId = 196;
+pub const QUICKEN: CardId = 197;
 
 /// カードの処理のモジュール（FAMILY。data/card_family.txt の節の順。base = engine/src/cards/mod.rs が直接書くカード）
 pub const FAM_BASE: u8 = 0;
@@ -131,8 +220,13 @@ pub const FAM_LEVIA: u8 = 5;
 pub const FAM_LEVIA_K1: u8 = 6;
 pub const FAM_LEVIA_K2: u8 = 7;
 pub const FAM_LEVIA_K3: u8 = 8;
-pub const N_FAM: usize = 9;
-pub const FAM_NAMES: [&str; N_FAM] = ["base", "v11_k1", "v11_k2", "v11_k3", "v11_k4", "levia", "levia_k1", "levia_k2", "levia_k3"];
+pub const FAM_VISERAI: u8 = 9;
+pub const FAM_VISERAI_K1: u8 = 10;
+pub const FAM_VISERAI_K2: u8 = 11;
+pub const FAM_VISERAI_K3: u8 = 12;
+pub const FAM_VISERAI_K4: u8 = 13;
+pub const N_FAM: usize = 14;
+pub const FAM_NAMES: [&str; N_FAM] = ["base", "v11_k1", "v11_k2", "v11_k3", "v11_k4", "levia", "levia_k1", "levia_k2", "levia_k3", "viserai", "viserai_k1", "viserai_k2", "viserai_k3", "viserai_k4"];
 
 pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
@@ -246,6 +340,93 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "blasmophet_the_insatiable_hunger", name: "Blasmophet, the Insatiable Hunger", ty: TY_TOKEN, sub: SUB_ALLY, pirate: false, necro: false, cost: -1, pitch: 0, power: 6, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 6, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "gate_to_iarathael", name: "Gate to i'Arathael", ty: TY_TOKEN, sub: SUB_AURA, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "vigor", name: "Vigor", ty: TY_TOKEN, sub: SUB_AURA, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
+    CardInfo { id: "viserai_the_forsaken", name: "Viserai, the Forsaken", ty: TY_HERO, sub: SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 40, color: 0, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
+    CardInfo { id: "grasp_of_the_arknight", name: "Grasp of the Arknight", ty: TY_EQUIP, sub: SUB_ARMS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: true, ally_health: 0, color: 0, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
+    CardInfo { id: "reaping_blade", name: "Reaping Blade", ty: TY_WEAPON, sub: SUB_SWORD, pirate: false, necro: false, cost: -1, pitch: 0, power: 3, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
+    CardInfo { id: "become_the_shadow_lord_blue", name: "Become the Shadow Lord", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "become_the_arknight_blue", name: "Become the Arknight", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "widespread_destruction_yellow", name: "Widespread Destruction", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "fyendals_spring_tunic", name: "Fyendal's Spring Tunic", ty: TY_EQUIP, sub: SUB_CHEST, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 1, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "widespread_annihilation_blue", name: "Widespread Annihilation", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 4, pitch: 3, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "face_purgatory", name: "Face Purgatory", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "arknight_shard_blue", name: "Arknight Shard", ty: TY_RESOURCE, sub: SUB_GEM, pirate: false, necro: false, cost: -1, pitch: 3, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: true, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "cull_red", name: "Cull", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "cullingsong_gloomblade_red", name: "Cullingsong Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "deadwood_dirge_red", name: "Deadwood Dirge", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "widespread_ruin_red", name: "Widespread Ruin", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "murmuring_gloomblade_red", name: "Murmuring Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "murmuring_gloomblade_blue", name: "Murmuring Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "vantom_wraith_red", name: "Vantom Wraith", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "spellbound_creepers", name: "Spellbound Creepers", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 1, go_again: false, watery_grave: false, high_tide: false, blade_break: true, battleworn: false, ally_health: 0, color: 0, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "demonbound_gloomblade_blue", name: "Demonbound Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 1, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "corrupt_and_conquer_red", name: "Corrupt and Conquer", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: 0, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "usurp_the_shadow_throne_blue", name: "Usurp the Shadow Throne", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 13, pitch: 3, power: 13, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "dimenxxional_ferryman_blue", name: "Dimenxxional Ferryman", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "arknight_descendancy_blue", name: "Arknight Descendancy", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 5, pitch: 3, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "invert_existence_blue", name: "Invert Existence", ty: TY_INSTANT, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 3, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "open_the_gate_to_iarathael_red", name: "Open the Gate to i'Arathael", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: 0, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "malefic_incantation_red", name: "Malefic Incantation", ty: TY_ACTION, sub: SUB_AURA, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "plundersong_gloomblade_red", name: "Plundersong Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "spellblade_assault_blue", name: "Spellblade Assault", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "sonata_fantasmia_blue", name: "Sonata Fantasmia", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "succumb_to_temptation_yellow", name: "Succumb to Temptation", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 2, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "fate_foreseen_red", name: "Fate Foreseen", ty: TY_DR, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "vantom_wraith_blue", name: "Vantom Wraith", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "otherworldly_sins_red", name: "Otherworldly Sins", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "bloodfrenzy_gloomblade_blue", name: "Bloodfrenzy Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 3, power: 1, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "shadow_of_ursur_blue", name: "Shadow of Ursur", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "runechant_of_lust_yellow", name: "Runechant of Lust", ty: TY_INSTANT, sub: SUB_AURA, pirate: false, necro: false, cost: 0, pitch: 2, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "looking_for_a_scrap_red", name: "Looking for a Scrap", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 4, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "demonbound_gloomblade_red", name: "Demonbound Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "embrace_ursur_red", name: "Embrace Ursur", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "call_for_backup_red", name: "Call for Backup", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 1, power: 7, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "read_the_runes_red", name: "Read the Runes", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "looking_for_a_scrap_blue", name: "Looking for a Scrap", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 3, power: 2, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "revel_in_runeblood_red", name: "Revel in Runeblood", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "malefic_incantation_yellow", name: "Malefic Incantation", ty: TY_ACTION, sub: SUB_AURA, pirate: false, necro: false, cost: 0, pitch: 2, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "pull_from_beyond_red", name: "Pull from Beyond", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "machinations_of_dominion_blue", name: "Machinations of Dominion", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "looking_for_a_scrap_yellow", name: "Looking for a Scrap", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 2, power: 3, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "dyadic_carapace", name: "Dyadic Carapace", ty: TY_EQUIP, sub: SUB_CHEST, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_RUNEBLADE, legendary: false, temper: true, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "bloodsong_gloomblade_red", name: "Bloodsong Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "mordred_tide_red", name: "Mordred Tide", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "enshrine_sin_red", name: "Enshrine Sin", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "embrace_ursur_blue", name: "Embrace Ursur", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 3, power: 1, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "shadowrealm_ripper_red", name: "Shadowrealm Ripper", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 5, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: 0, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "dam_the_shadowake_red", name: "Dam the Shadowake", ty: TY_BLOCK, sub: SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "swarming_gloomveil_red", name: "Swarming Gloomveil", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "shelter_from_the_storm_red", name: "Shelter from the Storm", ty: TY_DR, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "sigil_of_suffering_red", name: "Sigil of Suffering", ty: TY_DR, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "vantom_wraith_yellow", name: "Vantom Wraith", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 2, power: 5, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "painful_passage_red", name: "Painful Passage", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "snapdragon_scalers", name: "Snapdragon Scalers", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "seven_sin_nebula", name: "Seven Sin Nebula", ty: TY_WEAPON, sub: SUB_SWORD, pirate: false, necro: false, cost: -1, pitch: 0, power: 3, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "haunting_rendition_red", name: "Haunting Rendition", ty: TY_BLOCK, sub: SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "soul_of_existence_purple", name: "Soul of Existence", ty: TY_RESOURCE, sub: SUB_GEM, pirate: false, necro: false, cost: -1, pitch: 4, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: true, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "reach_of_the_abyss", name: "Reach of the Abyss", ty: TY_EQUIP, sub: SUB_ARMS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "plunder_run_red", name: "Plunder Run", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "bloodfrenzy_gloomblade_red", name: "Bloodfrenzy Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "runic_reckoning_red", name: "Runic Reckoning", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "shadowake_gloomblade_blue", name: "Shadowake Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "oath_of_the_arknight_blue", name: "Oath of the Arknight", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "deathly_wail_blue", name: "Deathly Wail", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 3, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "spoiled_skull", name: "Spoiled Skull", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "nullrune_gloves", name: "Nullrune Gloves", ty: TY_EQUIP, sub: SUB_ARMS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "dam_the_shadowake_yellow", name: "Dam the Shadowake", ty: TY_BLOCK, sub: SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 2, power: 0, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "consuming_strength_yellow", name: "Consuming Strength", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "pummel_red", name: "Pummel", ty: TY_AR, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "consuming_appetite_yellow", name: "Consuming Appetite", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "depths_of_despair_blue", name: "Depths of Despair", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 3, power: 5, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: 0, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "swing_big_red", name: "Swing Big", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 8, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "soul_cleaver_red", name: "Soul Cleaver", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: 0, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "beckoning_hunger_yellow", name: "Beckoning Hunger", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "pound_of_flesh_blue", name: "Pound of Flesh", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "wild_ride_red", name: "Wild Ride", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "reckless_swing_blue", name: "Reckless Swing", ty: TY_DR, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_BRUTE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "nourishing_emptiness_red", name: "Nourishing Emptiness", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "runechant", name: "Runechant", ty: TY_TOKEN, sub: SUB_AURA, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
+    CardInfo { id: "viserai_usurper", name: "Viserai, Usurper", ty: TY_HERO, sub: SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 20, color: 0, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
+    CardInfo { id: "quicken", name: "Quicken", ty: TY_TOKEN, sub: SUB_AURA, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
 ];
 
 /// カード ID → 処理のモジュール（FAM_*）。大きさ ID_TBL = N_CARDS + 1 の表で、添字は `types::tix`（カード ID そのもの、
@@ -264,13 +445,24 @@ pub static FAMILY: [u8; ID_TBL] = [
     FAM_LEVIA_K2, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA_K2, FAM_LEVIA,
     FAM_LEVIA_K2, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA_K3, FAM_LEVIA_K3, FAM_LEVIA_K1, FAM_LEVIA_K1, FAM_LEVIA_K1,
     FAM_LEVIA_K3, FAM_LEVIA_K1, FAM_LEVIA_K3, FAM_LEVIA_K1, FAM_LEVIA_K3, FAM_LEVIA_K1, FAM_LEVIA_K2, FAM_LEVIA_K3,
-    FAM_LEVIA_K3, FAM_LEVIA_K3, FAM_LEVIA_K3, FAM_LEVIA_K3, FAM_LEVIA_K2, FAM_LEVIA_K2, FAM_LEVIA_K3, FAM_BASE,
+    FAM_LEVIA_K3, FAM_LEVIA_K3, FAM_LEVIA_K3, FAM_LEVIA_K3, FAM_LEVIA_K2, FAM_LEVIA_K2, FAM_LEVIA_K3, FAM_VISERAI,
+    FAM_VISERAI, FAM_VISERAI, FAM_BASE, FAM_BASE, FAM_VISERAI, FAM_VISERAI, FAM_VISERAI, FAM_VISERAI,
+    FAM_BASE, FAM_VISERAI, FAM_BASE, FAM_VISERAI, FAM_VISERAI, FAM_VISERAI, FAM_VISERAI, FAM_VISERAI,
+    FAM_VISERAI, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_VISERAI, FAM_VISERAI, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_VISERAI, FAM_VISERAI, FAM_BASE, FAM_BASE,
 ];
 
 /// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。
 pub const ALLY_CARDS: [CardId; 13] = [ANKA_DRAG_UNDER_YELLOW, CHUM_FRIENDLY_FIRST_MATE_YELLOW, RIGGERMORTIS_YELLOW, SAWBONES_DOCK_HAND_YELLOW, SCOOBA_SALTY_SEA_DOG_YELLOW, OYSTEN_HEART_OF_GOLD_YELLOW, WAILER_HUMPERDINCK_YELLOW, SWABBIE_YELLOW, CHOWDER_HEARTY_COOK_YELLOW, MORAY_LE_FAY_YELLOW, LIMPIT_HOP_A_LONG_YELLOW, BLASMOPHET_THE_SOUL_HARVESTER, BLASMOPHET_THE_INSATIABLE_HUNGER];
 /// 表にあるヒーロー・武器・装備のカード（ID 順）。観測の装備スロットの one-hot の並び。
-pub const EQUIP_CARDS: [CardId; 22] = [GRAVY_BONES_SHIPWRECKED_LOOTER, CARRION_CROWN, COMPASS_OF_SUNKEN_DEPTHS, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, CROWN_OF_PROVIDENCE, BALANCE_OF_JUSTICE, TRICORN_OF_SALTWATER_DEATH, CROWN_OF_DOMINION, LEVIA_SHADOWBORN_ABOMINATION, HEXAGORE_THE_DEATH_HYDRA, GAUNTLETS_OF_TYRANNICAL_REX, SCABSKIN_LEATHERS, CARRION_HUSK, SAVAGE_SASH, HOOVES_OF_THE_SHADOWBEAST, BONESEER_SKULLCAP, SCOWLING_FLESH_BAG, CIRCLET_OF_ETERNAL_END, QUICKDODGE_FLEXORS, BASE_OF_THE_MOUNTAIN];
+pub const EQUIP_CARDS: [CardId; 35] = [GRAVY_BONES_SHIPWRECKED_LOOTER, CARRION_CROWN, COMPASS_OF_SUNKEN_DEPTHS, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, CROWN_OF_PROVIDENCE, BALANCE_OF_JUSTICE, TRICORN_OF_SALTWATER_DEATH, CROWN_OF_DOMINION, LEVIA_SHADOWBORN_ABOMINATION, HEXAGORE_THE_DEATH_HYDRA, GAUNTLETS_OF_TYRANNICAL_REX, SCABSKIN_LEATHERS, CARRION_HUSK, SAVAGE_SASH, HOOVES_OF_THE_SHADOWBEAST, BONESEER_SKULLCAP, SCOWLING_FLESH_BAG, CIRCLET_OF_ETERNAL_END, QUICKDODGE_FLEXORS, BASE_OF_THE_MOUNTAIN, VISERAI_THE_FORSAKEN, GRASP_OF_THE_ARKNIGHT, REAPING_BLADE, FYENDALS_SPRING_TUNIC, FACE_PURGATORY, SPELLBOUND_CREEPERS, DYADIC_CARAPACE, SNAPDRAGON_SCALERS, SEVEN_SIN_NEBULA, REACH_OF_THE_ABYSS, SPOILED_SKULL, NULLRUNE_GLOVES, VISERAI_USURPER];
 
 /// Talishar の文字列 ID からカード ID を引く（設定・照合用。対局の経路では使わない）。
 pub fn card_by_id(s: &str) -> Option<CardId> {
@@ -385,6 +577,93 @@ pub fn card_by_id(s: &str) -> Option<CardId> {
         "blasmophet_the_insatiable_hunger" => Some(108),
         "gate_to_iarathael" => Some(109),
         "vigor" => Some(110),
+        "viserai_the_forsaken" => Some(111),
+        "grasp_of_the_arknight" => Some(112),
+        "reaping_blade" => Some(113),
+        "become_the_shadow_lord_blue" => Some(114),
+        "become_the_arknight_blue" => Some(115),
+        "widespread_destruction_yellow" => Some(116),
+        "fyendals_spring_tunic" => Some(117),
+        "widespread_annihilation_blue" => Some(118),
+        "face_purgatory" => Some(119),
+        "arknight_shard_blue" => Some(120),
+        "cull_red" => Some(121),
+        "cullingsong_gloomblade_red" => Some(122),
+        "deadwood_dirge_red" => Some(123),
+        "widespread_ruin_red" => Some(124),
+        "murmuring_gloomblade_red" => Some(125),
+        "murmuring_gloomblade_blue" => Some(126),
+        "vantom_wraith_red" => Some(127),
+        "spellbound_creepers" => Some(128),
+        "demonbound_gloomblade_blue" => Some(129),
+        "corrupt_and_conquer_red" => Some(130),
+        "usurp_the_shadow_throne_blue" => Some(131),
+        "dimenxxional_ferryman_blue" => Some(132),
+        "arknight_descendancy_blue" => Some(133),
+        "invert_existence_blue" => Some(134),
+        "open_the_gate_to_iarathael_red" => Some(135),
+        "malefic_incantation_red" => Some(136),
+        "plundersong_gloomblade_red" => Some(137),
+        "spellblade_assault_blue" => Some(138),
+        "sonata_fantasmia_blue" => Some(139),
+        "succumb_to_temptation_yellow" => Some(140),
+        "fate_foreseen_red" => Some(141),
+        "vantom_wraith_blue" => Some(142),
+        "otherworldly_sins_red" => Some(143),
+        "bloodfrenzy_gloomblade_blue" => Some(144),
+        "shadow_of_ursur_blue" => Some(145),
+        "runechant_of_lust_yellow" => Some(146),
+        "looking_for_a_scrap_red" => Some(147),
+        "demonbound_gloomblade_red" => Some(148),
+        "embrace_ursur_red" => Some(149),
+        "call_for_backup_red" => Some(150),
+        "read_the_runes_red" => Some(151),
+        "looking_for_a_scrap_blue" => Some(152),
+        "revel_in_runeblood_red" => Some(153),
+        "malefic_incantation_yellow" => Some(154),
+        "pull_from_beyond_red" => Some(155),
+        "machinations_of_dominion_blue" => Some(156),
+        "looking_for_a_scrap_yellow" => Some(157),
+        "dyadic_carapace" => Some(158),
+        "bloodsong_gloomblade_red" => Some(159),
+        "mordred_tide_red" => Some(160),
+        "enshrine_sin_red" => Some(161),
+        "embrace_ursur_blue" => Some(162),
+        "shadowrealm_ripper_red" => Some(163),
+        "dam_the_shadowake_red" => Some(164),
+        "swarming_gloomveil_red" => Some(165),
+        "shelter_from_the_storm_red" => Some(166),
+        "sigil_of_suffering_red" => Some(167),
+        "vantom_wraith_yellow" => Some(168),
+        "painful_passage_red" => Some(169),
+        "snapdragon_scalers" => Some(170),
+        "seven_sin_nebula" => Some(171),
+        "haunting_rendition_red" => Some(172),
+        "soul_of_existence_purple" => Some(173),
+        "reach_of_the_abyss" => Some(174),
+        "plunder_run_red" => Some(175),
+        "bloodfrenzy_gloomblade_red" => Some(176),
+        "runic_reckoning_red" => Some(177),
+        "shadowake_gloomblade_blue" => Some(178),
+        "oath_of_the_arknight_blue" => Some(179),
+        "deathly_wail_blue" => Some(180),
+        "spoiled_skull" => Some(181),
+        "nullrune_gloves" => Some(182),
+        "dam_the_shadowake_yellow" => Some(183),
+        "consuming_strength_yellow" => Some(184),
+        "pummel_red" => Some(185),
+        "consuming_appetite_yellow" => Some(186),
+        "depths_of_despair_blue" => Some(187),
+        "swing_big_red" => Some(188),
+        "soul_cleaver_red" => Some(189),
+        "beckoning_hunger_yellow" => Some(190),
+        "pound_of_flesh_blue" => Some(191),
+        "wild_ride_red" => Some(192),
+        "reckless_swing_blue" => Some(193),
+        "nourishing_emptiness_red" => Some(194),
+        "runechant" => Some(195),
+        "viserai_usurper" => Some(196),
+        "quicken" => Some(197),
         _ => None,
     }
 }

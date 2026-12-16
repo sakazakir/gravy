@@ -11,6 +11,7 @@ pub const TY_BLOCK: u8 = 7; // "B"
 pub const TY_RESOURCE: u8 = 8; // "R"
 pub const TY_WEAPON: u8 = 9; // "W"（v2: Hexagore。キャラクターの配列の 2 番目 = chr[1]）
 pub const TY_INSTANT: u8 = 10; // "I"（v2: Doomsday）
+pub const TY_AR: u8 = 11; // "AR"（v3: 攻撃の反応。Pummel）
 
 pub const SUB_NONE: u8 = 0;
 pub const SUB_HEAD: u8 = 1;
@@ -23,12 +24,14 @@ pub const SUB_ALLY: u8 = 7;
 pub const SUB_AURA: u8 = 8;
 pub const SUB_GEM: u8 = 9; // Eye of Ophidia など（資源カードの Gem）
 pub const SUB_FLAIL: u8 = 10; // v2: 武器の Flail（Hexagore）
+pub const SUB_SWORD: u8 = 11; // v3: 武器の Sword（Reaping Blade・Seven Sin Nebula）
 
 /// クラス（CardInfo.class のビット）。
 pub const CL_PIRATE: u8 = 1;
 pub const CL_NECRO: u8 = 2;
 pub const CL_GENERIC: u8 = 4;
 pub const CL_BRUTE: u8 = 8; // v2（Levia）
+pub const CL_RUNEBLADE: u8 = 16; // v3（Viserai）
 
 /// タレント（CardInfo.talent のビット、Talishar の CardTalent）。
 pub const TL_SHADOW: u8 = 1;

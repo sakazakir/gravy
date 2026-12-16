@@ -98,3 +98,33 @@ exorcism_red
 base_of_the_mountain
 violent_gusto_red
 vigor
+
+# v3（Viserai）: 土台（cards/viserai.rs: ヒーロー・変身・Runechant・魔法ダメージ・Arcane Barrier・Reaping Blade・Grasp）と基本のカード
+[viserai]
+viserai_the_forsaken
+viserai_usurper
+runechant
+reaping_blade
+grasp_of_the_arknight
+fyendals_spring_tunic
+face_purgatory
+spellbound_creepers
+nullrune_gloves
+spoiled_skull
+widespread_destruction_yellow
+widespread_annihilation_blue
+widespread_ruin_red
+cull_red
+deadwood_dirge_red
+murmuring_gloomblade_red
+murmuring_gloomblade_blue
+vantom_wraith_red
+
+# v3 の残りのカード群（後の担当 K1〜K4 が各自の節にカードを書く。今は空）
+[viserai_k1]
+
+[viserai_k2]
+
+[viserai_k3]
+
+[viserai_k4]

@@ -542,7 +542,7 @@ pub fn process_blood_debt(g: &mut Game, l: Layer) {
     }
     let n = l.idx as i16;
     if n > 0 {
-        g.p[m as usize].life -= n;
+        g.lose_life(m, n);
     }
 }
 

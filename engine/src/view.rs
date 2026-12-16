@@ -11,7 +11,7 @@
 //!   のままで、番号への変換（`index`・`from_index`）は呼ぶ側（pyenv）がする。
 //! - トークン（TY_TOKEN）は、どのカードがどれを作るかの表が無いので、`from_ids` が常に全部入れる（数枚なので安い）。
 
-use crate::cards_gen::{ALLY_CARDS, CARDS, EQUIP_CARDS, N_CARDS};
+use crate::cards_gen::{ALLY_CARDS, CARDS, EQUIP_CARDS, N_CARDS, VISERAI_THE_FORSAKEN, VISERAI_USURPER};
 use crate::types::*;
 
 /// 表に無い ID（観測では数えない）。
@@ -164,6 +164,10 @@ impl CardView {
             if CARDS[c].ty == TY_TOKEN {
                 m[c] = true;
             }
+        }
+        // 対局中に変わる先のヒーロー（Viserai → Usurper。IARCards.php:378-381）はデッキのリストに無いので足す
+        if m[VISERAI_THE_FORSAKEN as usize] {
+            m[VISERAI_USURPER as usize] = true;
         }
         let n_eq = EQUIP_CARDS.iter().filter(|&&c| m[c as usize]).count();
         let n_al = ALLY_CARDS.iter().filter(|&&c| m[c as usize]).count();

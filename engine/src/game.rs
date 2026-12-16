@@ -19,6 +19,9 @@ pub const MAX_OPTS: usize = 2 * MAX_GRAVE; // 両方の墓地（各 MAX_GRAVE）
 /// 自分のデッキ全部（MAX_DECK）＋装備（Carrion Husk など）＋余裕。並びの添字が bitset（u128）に収まること
 pub const MAX_BANISH: usize = 96;
 const _: () = assert!(MAX_BANISH <= 128);
+/// v3（Viserai）: オーラの上限。Runechant は 1 ターンに何枚も作られて場に残る（v2 までは 6）。
+/// 推測: 24 枚を超える Runechant はこのプールの無作為対局では出ない（超えたら `Zone::over` が立ち、Game::overflowed で分かる）
+pub const MAX_AURAS: usize = 24;
 
 
 /// どこからプレイ・ブロックしたか（Talishar の $from）。
@@ -242,6 +245,8 @@ pub fn phase_name(p: u8) -> &'static str {
         crate::cards::v11_k1::PH_CHOOSETRIG => "CHOOSETRIGGERS", // v1.1 K1
         PH_OPT => "OPT",
         crate::cards::levia_k2::PH_K2_MULTI => "MULTICHOOSEDISCARD", // v2 K2
+        crate::cards::viserai::PH_CHOOSEARCANE => "CHOOSEARCANE", // v3
+        crate::cards::viserai::PH_CHOOSEHANDCANCEL => "CHOOSEHANDCANCEL", // v3
         _ => "?",
     }
 }
@@ -269,7 +274,7 @@ pub struct Player {
     pub chr: [Equip; 6],
     pub n_chr: u8,
     pub items: Zone<40>,
-    pub auras: Zone<6>,
+    pub auras: Zone<MAX_AURAS>,
     pub allies: [Ally; MAX_ALLY],
     pub n_allies: u8,
     pub res: i8,  // resources[0]（浮いている資源）
@@ -290,6 +295,13 @@ pub struct Player {
     pub bd_banished: u8, // CS_NumBloodDebtBanished（Blood Debt のカードを追放した数。banisher 側）
     pub die_roll: u8,   // CS_DieRoll（最後のダイスの目）
     pub high_roll: u8,  // CS_HighestRoll
+    // v3（Viserai）: class state（cards/viserai.rs）
+    pub rc_created: u8, // CS_NumRunechantsCreated（このターンに作った Runechant の数。AuraAbilities.php:168-169）
+    pub gates: u8,      // CS_IARGatesMadeorUsed（Gate to i'Arathael を作った・使った数。AuraAbilities.php:174、NetworkingLibraries.php:3103）
+    pub health_lost: u8, // CS_HealthLost（このターンに失ったライフ。PlayerLoseHealth、CoreLogic.php:1224-1232）
+    pub bd_attacks: u8, // CS_NumBloodDebtAttacksPlayed（NetworkingLibraries.php:3102）
+    /// CS_OriginalHero（変身する前のヒーロー。0 = "-"。ターンをまたいで残る: ResetMainClassState が戻さない）
+    pub orig_hero: CardId,
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
     /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
     pub card_adj: i8,
@@ -402,6 +414,9 @@ pub const FT_LEVIA_K2: u32 = 1 << 4;
 /// levia_k3.rs の処理: Battle Clearing Bellow・Exorcism の効果、防御したときの誘発、Base of the Mountain・Flexors の防御、
 /// Violent Gusto のヒット、威圧を戻す誘発、Flexors の破壊、Vigor
 pub const FT_LEVIA_K3: u32 = 1 << 5;
+/// viserai.rs の処理（v3: Viserai の土台）: Runechant の誘発と秘術ダメージ（Arcane Barrier の支払い）、ヒーローの誘発と変身、
+/// Usurper の終了フェイズ・go again、Reaping Blade のライフ回復の禁止、Grasp of the Arknight
+pub const FT_VISERAI: u32 = 1 << 6;
 
 /// 無作為の処理の結果を外から決める入口（replay.rs が記録の次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方）。
 /// 入れた値は先頭から使い、使わなかった値は次の `step` の終わりに捨てる（`Game::step`）。値が使えない（そのカードが手札に無い、
@@ -736,7 +751,27 @@ impl Game {
     /// 上限なし（40 を超えてよい）。回復を止める効果（dread_scythe など）はプールに無い。class state の HealthGained は
     /// 規則で読まない（照合もしない）ので持たない（K2 が確認。K3 はこの関数を呼ぶだけにする）。
     pub fn gain_life(&mut self, player: u8, n: i16) {
+        // v3: Reaping Blade（CoreLogic.php:1168）: どちらかが持っていて、得る側のライフが相手より多ければ得ない
+        if self.feat & FT_VISERAI != 0 && crate::cards::viserai::life_gain_prevented(self, player) {
+            return;
+        }
         self.p[player as usize].life += n;
+    }
+
+    /// Gate to i'Arathael を作る（PlayAura、AuraAbilities.php:174-175: CS_IARGatesMadeorUsed も数える。Viserai, Usurper が読む）。
+    #[inline]
+    pub fn create_gate(&mut self, player: u8) {
+        let p = &mut self.p[player as usize];
+        p.auras.push(GATE_TO_IARATHAEL);
+        p.gates = p.gates.saturating_add(1);
+    }
+
+    /// ライフを失う（PlayerLoseHealth、CoreLogic.php:1224-1232）: CS_HealthLost も数える。ダメージ（FINALIZEDAMAGE）もこれを通る。
+    #[inline]
+    pub fn lose_life(&mut self, player: u8, n: i16) {
+        let p = &mut self.p[player as usize];
+        p.life -= n;
+        p.health_lost = p.health_lost.saturating_add(n.clamp(0, 255) as u8);
     }
 
     /// デッキの上から 1 枚引く（Talishar の Draw）。引けなければ何もしない。

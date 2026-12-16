@@ -29,7 +29,7 @@ use std::io::{BufRead, Write};
 const KEYS: [&str; 11] = ["phase", "current", "main", "winner", "ap", "layers", "chain", "chain_owner", "links", "turn", "past_links"];
 const PKEYS: [&str; 13] =
     ["life", "hand", "deck", "grave", "banish", "pitch", "arsenal", "auras", "items", "allies", "resources", "ally_state", "char"];
-const PROMPTS: [&str; 6] = ["CHOOSEHAND", "MAYCHOOSEHAND", "CHOOSEMULTIZONE", "MAYCHOOSEMULTIZONE", "MAYCHOOSEDECK", "BUTTONINPUT"];
+const PROMPTS: [&str; 8] = ["CHOOSEHAND", "MAYCHOOSEHAND", "CHOOSEMULTIZONE", "MAYCHOOSEMULTIZONE", "MAYCHOOSEDECK", "BUTTONINPUT", "CHOOSEARCANE", "CHOOSEHANDCANCEL"];
 
 fn diff_state(e: &Value, t: &Value) -> Vec<Value> {
     let mut d = Vec::new();

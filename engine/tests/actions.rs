@@ -6,9 +6,10 @@ use gravy_engine::{Config, Game};
 
 #[test]
 fn index_roundtrip_and_fixed_layout() {
-    // 全カードのビュー: カードの区間はカード ID 0..N_CARDS-1（N_CARDS = 111）。案 2 の前は 128 枚ぶんの固定で 3260
-    assert_eq!(N_CARDS, 111);
-    assert_eq!(N_ACTIONS, 2852);
+    // 全カードのビュー: カードの区間はカード ID 0..N_CARDS-1（N_CARDS = 198。v3 で Viserai のプール 87 枚を足した。v2 は 111 で 2852）。
+    // 案 2 の前は 128 枚ぶんの固定で 3260
+    assert_eq!(N_CARDS, 198);
+    assert_eq!(N_ACTIONS, 4940);
     for i in 0..N_ACTIONS {
         let a = Action::from_index(i);
         assert_eq!(a.index(), i, "番号 {i}");
@@ -17,28 +18,28 @@ fn index_roundtrip_and_fixed_layout() {
     assert_eq!(Action::PASS.index(), 0);
     assert_eq!(Action::with_card(A_HAND, 1).index(), 2);
     assert_eq!(Action::with_card(A_HAND, 110).index(), 111);
-    assert_eq!(Action::new(A_EQUIP, 0).index(), 112);
-    assert_eq!(Action::with_card(A_ITEM, 0).index(), 120);
-    assert_eq!(Action::new(A_ALLY, 0).index(), 231);
-    assert_eq!(Action::with_card(A_GRAVE, 0).index(), 263);
-    assert_eq!(Action::new(A_ARS_PLAY, 0).index(), 374);
-    assert_eq!(Action::with_card(A_TO_ARS, 0).index(), 375);
-    assert_eq!(Action::with_card(A_PDECK, 0).index(), 486);
-    assert_eq!(Action::new(A_YES, 0).index(), 597);
-    assert_eq!(Action::new(A_NO, 0).index(), 598);
-    assert_eq!(Action::choose(0, 0).index(), 599);
-    assert_eq!(Action::choose(Z_THEIRALLY, 5).index(), 599 + 7 * 111 + 5);
-    assert_eq!(Action::choose(15, 110).index(), 2374);
-    assert_eq!(Action::new(A_TARGET, 0).index(), 2375);
-    assert_eq!(Action::new(A_BUTTON, 0).index(), 2407);
-    assert_eq!(Action::new(A_ORDER, 0).index(), 2415);
-    assert_eq!(Action::new(A_EFFECT, 0).index(), 2447);
-    assert_eq!(Action::new(A_EFFECT, 63).index(), 2510);
-    assert_eq!(Action::new(A_OPT, 0).index(), 2511);
-    assert_eq!(Action::new(A_OPT, 7).index(), 2518);
-    assert_eq!(Action::alt(1, 0).index(), 2519);
-    assert_eq!(Action::alt(1, 110).index(), 2629);
-    assert_eq!(Action::alt(3, 110).index(), 2851);
+    assert_eq!(Action::new(A_EQUIP, 0).index(), 199);
+    assert_eq!(Action::with_card(A_ITEM, 0).index(), 207);
+    assert_eq!(Action::new(A_ALLY, 0).index(), 405);
+    assert_eq!(Action::with_card(A_GRAVE, 0).index(), 437);
+    assert_eq!(Action::new(A_ARS_PLAY, 0).index(), 635);
+    assert_eq!(Action::with_card(A_TO_ARS, 0).index(), 636);
+    assert_eq!(Action::with_card(A_PDECK, 0).index(), 834);
+    assert_eq!(Action::new(A_YES, 0).index(), 1032);
+    assert_eq!(Action::new(A_NO, 0).index(), 1033);
+    assert_eq!(Action::choose(0, 0).index(), 1034);
+    assert_eq!(Action::choose(Z_THEIRALLY, 5).index(), 1034 + 7 * 198 + 5);
+    assert_eq!(Action::choose(15, 110).index(), 4114);
+    assert_eq!(Action::new(A_TARGET, 0).index(), 4202);
+    assert_eq!(Action::new(A_BUTTON, 0).index(), 4234);
+    assert_eq!(Action::new(A_ORDER, 0).index(), 4242);
+    assert_eq!(Action::new(A_EFFECT, 0).index(), 4274);
+    assert_eq!(Action::new(A_EFFECT, 63).index(), 4337);
+    assert_eq!(Action::new(A_OPT, 0).index(), 4338);
+    assert_eq!(Action::new(A_OPT, 7).index(), 4345);
+    assert_eq!(Action::alt(1, 0).index(), 4346);
+    assert_eq!(Action::alt(1, 110).index(), 4456);
+    assert_eq!(Action::alt(3, 110).index(), 4852);
     let a = Action::alt(2, FALLEN_HERALD_YELLOW);
     assert_eq!((a.kind(), a.alt_v(), a.card()), (A_ALT, 2, FALLEN_HERALD_YELLOW));
     // A_CHOOSE の分解
@@ -222,6 +223,8 @@ fn card_family_matches_old_is_mine() {
         (FAM_LEVIA_K1, &[CLEAVE_THE_HEAVENS_RED, CLEAVE_THE_HEAVENS_BLUE, FEEDING_FRENZY_RED, FEEDING_FRENZY_BLUE, RUMBLING_HUNGER_RED, RUMBLING_HUNGER_BLUE, FEASTING_SHADOWBEAST_RED, BECKONING_HUNGER_RED, CONSUMING_LASH_YELLOW, FALLEN_HERALD_YELLOW, BLOOD_HARVEST, MARK_OF_THE_BEAST_YELLOW]),
         (FAM_LEVIA_K2, &[DEADWOOD_RUMBLER_BLUE, BEAST_WITHIN_YELLOW, DOOMSDAY_BLUE, BLASMOPHET_THE_SOUL_HARVESTER, SOUL_HARVEST_BLUE, SHADOWREALM_HORROR_RED, PULL_FROM_BEYOND_BLUE, RITES_OF_NIGHTFALL_BLUE, GOREMASS_SUMMONING_BLUE, BLASMOPHET_THE_INSATIABLE_HUNGER, GATE_TO_IARATHAEL]),
         (FAM_LEVIA_K3, &[HOOVES_OF_THE_SHADOWBEAST, BONESEER_SKULLCAP, SCOWLING_FLESH_BAG, VIGOROUS_SMASHUP_YELLOW, BATTLE_CLEARING_BELLOW_BLUE, CIRCLET_OF_ETERNAL_END, QUICKDODGE_FLEXORS, EXORCISM_RED, BASE_OF_THE_MOUNTAIN, VIOLENT_GUSTO_RED, VIGOR]),
+        // v3（Viserai）の土台と基本のカード（data/card_family.txt の [viserai]）
+        (FAM_VISERAI, &[VISERAI_THE_FORSAKEN, VISERAI_USURPER, RUNECHANT, REAPING_BLADE, GRASP_OF_THE_ARKNIGHT, FYENDALS_SPRING_TUNIC, FACE_PURGATORY, SPELLBOUND_CREEPERS, NULLRUNE_GLOVES, SPOILED_SKULL, WIDESPREAD_DESTRUCTION_YELLOW, WIDESPREAD_ANNIHILATION_BLUE, WIDESPREAD_RUIN_RED, CULL_RED, DEADWOOD_DIRGE_RED, MURMURING_GLOOMBLADE_RED, MURMURING_GLOOMBLADE_BLUE, VANTOM_WRAITH_RED]),
     ];
     let mut want = [FAM_BASE; N_CARDS];
     for &(f, cs) in old {
@@ -243,6 +246,7 @@ fn card_family_matches_old_is_mine() {
         assert_eq!(gravy_engine::cards::levia_k1::is_mine(c), f == FAM_LEVIA_K1);
         assert_eq!(gravy_engine::cards::levia_k2::is_mine(c), f == FAM_LEVIA_K2);
         assert_eq!(gravy_engine::cards::levia_k3::is_mine(c), f == FAM_LEVIA_K3);
+        assert_eq!(gravy_engine::cards::viserai::is_mine(c), f == FAM_VISERAI);
         // v11_k2 の 2 つは振り分けの中の小分け（どちらもモジュールの中）
         if gravy_engine::cards::v11_k2::is_mine_play(c) || gravy_engine::cards::v11_k2::is_mine_trigger(c) {
             assert_eq!(f, FAM_V11_K2);
@@ -257,8 +261,16 @@ fn card_family_matches_old_is_mine() {
 fn feat_from_card_families() {
     use gravy_engine::cards::feat_of_card;
     use gravy_engine::game::*;
-    for c in 1..N_CARDS as CardId {
+    for c in 1..=N_V2 as CardId {
         assert_eq!(feat_of_card(c) != 0, c as usize > N_V11, "{}", CARDS[c as usize].id);
+    }
+    // v3（ID > N_V2）: Viserai のモジュールのカードは FT_VISERAI。まだどのモジュールにも無いカード（未実装）は Blood Debt の印だけ
+    for c in (N_V2 + 1) as CardId..N_CARDS as CardId {
+        let viserai = matches!(FAMILY[c as usize], FAM_VISERAI | FAM_VISERAI_K1 | FAM_VISERAI_K2 | FAM_VISERAI_K3 | FAM_VISERAI_K4);
+        assert_eq!(feat_of_card(c) & FT_VISERAI != 0, viserai, "{}", CARDS[c as usize].id);
+        if !viserai {
+            assert_eq!(feat_of_card(c) & !FT_BLOOD_DEBT, 0, "{}", CARDS[c as usize].id);
+        }
     }
     let rd = |p: &str| std::fs::read_to_string(format!("{}/../data/decks/{p}", env!("CARGO_MANIFEST_DIR"))).unwrap();
     let feat = |a: &str, b: &str| Game::new(&Config::from_deck_jsons(&rd(a), &rd(b), 1).unwrap(), 1).feat;

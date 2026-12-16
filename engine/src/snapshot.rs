@@ -51,7 +51,7 @@ impl Game {
     pub fn options_string(&self) -> String {
         let opts = &self.opts[..self.n_opts as usize];
         match self.phase {
-            PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_CHOOSEDECK => {
+            PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_CHOOSEDECK | crate::cards::viserai::PH_CHOOSEHANDCANCEL => {
                 opts.iter().map(|o| o.idx().to_string()).collect::<Vec<_>>().join(",")
             }
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ => opts
@@ -73,6 +73,8 @@ impl Game {
                 })
                 .collect::<Vec<_>>()
                 .join(","),
+            // v3: CHOOSEARCANE の選択肢は量（"0,1"）
+            crate::cards::viserai::PH_CHOOSEARCANE => opts.iter().map(|o| (o.idx() - crate::cards::viserai::BTN_ARC0 as u16).to_string()).collect::<Vec<_>>().join(","),
             PH_BUTTON => {
                 let ability = if self.pend_from == F_HAND { "Ability" } else { "Instant" };
                 opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if o.idx() == BTN_INSTANT as u16 { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
@@ -133,7 +135,7 @@ impl Game {
             // ORDERTRIGGERS の opts は Opt.idx が並べ替えの鍵（カード ID か v11_k3::ORDER_KEY_*）、BUTTONINPUT・CHOOSETRIGGERS の opts は
             // ゾーンの添字ではないので opt_card を通さない（v1.1: カード ID 24 以上を手札の添字として読んで範囲外になった。g42115 #73）。
             // 照合には使わない表示用
-            "option_cards": if matches!(self.phase, PH_BUTTON | crate::cards::v11_k1::PH_CHOOSETRIG) { Vec::new() } else { self.opts[..self.n_opts as usize].iter().map(|&o| if self.phase == PH_ORDERTRIG { crate::cards::v11_k3::order_key_name(o.idx() as CardId) } else { id(self.opt_card(o)) }).collect::<Vec<_>>() },
+            "option_cards": if matches!(self.phase, PH_BUTTON | crate::cards::v11_k1::PH_CHOOSETRIG | crate::cards::viserai::PH_CHOOSEARCANE) { Vec::new() } else { self.opts[..self.n_opts as usize].iter().map(|&o| if self.phase == PH_ORDERTRIG { crate::cards::v11_k3::order_key_name(o.idx() as CardId) } else { id(self.opt_card(o)) }).collect::<Vec<_>>() },
         });
         for k in 0..2 {
             let p = &self.p[k];
@@ -227,6 +229,12 @@ impl Game {
                     "NumBloodDebtBanished": p.bd_banished.to_string(),
                     "DieRoll": p.die_roll.to_string(),
                     "HighestRoll": p.high_roll.to_string(),
+                    // v3（Viserai）
+                    "NumRunechantsCreated": p.rc_created.to_string(),
+                    "IARGatesMadeorUsed": p.gates.to_string(),
+                    "HealthLost": p.health_lost.to_string(),
+                    "NumBloodDebtAttacksPlayed": p.bd_attacks.to_string(),
+                    "OriginalHero": if p.orig_hero == 0 { "-" } else { id(p.orig_hero) },
                 },
                 // v2: 追放の各位置の「このターンにプレイしてよい」（mod "TT"）
                 "banish_tt": (0..p.banish.len()).map(|i| i < 128 && p.ban_tt >> i & 1 != 0).collect::<Vec<_>>(),
@@ -284,6 +292,12 @@ pub fn talishar_x(t: &Value) -> Value {
                 "NumBloodDebtBanished": csv("NumBloodDebtBanished"),
                 "DieRoll": csv("DieRoll"),
                 "HighestRoll": csv("HighestRoll"),
+                "NumRunechantsCreated": csv("NumRunechantsCreated"),
+                "IARGatesMadeorUsed": csv("IARGatesMadeorUsed"),
+                "HealthLost": csv("HealthLost"),
+                "NumBloodDebtAttacksPlayed": csv("NumBloodDebtAttacksPlayed"),
+                // 古い記録に無ければ "-"（既定値）
+                "OriginalHero": if cs["OriginalHero"].is_null() || cs["OriginalHero"] == "0" { "-".to_string() } else { s(&cs["OriginalHero"]) },
             },
             "banish_tt": arr("banish").iter().map(|b| b[1].as_str() == Some("TT")).collect::<Vec<_>>(),
         });
@@ -414,6 +428,7 @@ pub fn normalize(&self, a: Action) -> Value {
                 None => json!({"t": "alt", "v": v, "card": id(c)}),
             }
         }
+        A_BUTTON if arg >= crate::cards::viserai::BTN_ARC0 => json!({"t": "button", "label": (arg - crate::cards::viserai::BTN_ARC0).to_string()}), // v3: CHOOSEARCANE
         A_BUTTON => {
             let label = if arg == BTN_ATTACK {
                 "Attack"

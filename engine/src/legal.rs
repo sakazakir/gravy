@@ -77,6 +77,13 @@ impl Game {
                 }
             }
             PH_BUTTON if cards::levia_k2::legal_modes(self, out) => {} // v2 K2: 追放からプレイする許可
+            // v3: CHOOSEARCANE（Arcane Barrier の量。払える量だけが選択肢に入っている）
+            cards::viserai::PH_CHOOSEARCANE => {
+                for i in 0..self.n_opts as usize {
+                    out.push(Action::new(A_BUTTON, self.opts[i].idx() as u8));
+                }
+            }
+            cards::viserai::PH_CHOOSEHANDCANCEL => self.gen_option_moves(out), // v3: 支払いのピッチ
             PH_BUTTON => {
                 for i in 0..self.n_opts as usize {
                     if self.opts[i].idx() == BTN_ATTACK as u16 && !cards::button_attack_affordable(self) {
@@ -640,6 +647,15 @@ impl Game {
                         changed = true;
                         let o = self.opts[0];
                         self.continue_dq(Lr::Mz(o.zone(), o.idx()));
+                    }
+                }
+                cards::viserai::PH_CHOOSEARCANE | cards::viserai::PH_CHOOSEHANDCANCEL => {
+                    // AutopassPhaseWithOneOption（AI/PlayerMacros.php:489-505）: CHOOSEARCANE・CHOOSEHAND* は選択肢 1 つなら自動
+                    if self.n_opts == 1 {
+                        changed = true;
+                        let o = self.opts[0];
+                        let r = if self.phase == cards::viserai::PH_CHOOSEARCANE { Lr::Num(o.idx() as i16) } else { Lr::Mz(o.zone(), o.idx()) };
+                        self.continue_dq(r);
                     }
                 }
                 PH_BUTTON => {

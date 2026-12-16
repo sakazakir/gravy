@@ -34,7 +34,10 @@ use crate::view::{CardView, ALL, DROP};
 /// 版 6（案 2・6）: カードの区間（枚数・one-hot）と Ally・装備の one-hot をビュー（view.rs `CardView`、その学習のカードの集合）だけで作る。
 /// 全カードのビューの観測は版 5 と 1 バイトも同じ（名前・並び・OBS_DIM 5808）。行動番号もビューの関数になり、全カードのビューでも
 /// カードの区間が 128 → 111（カード ID 0..=110）に縮んだ（N_ACTIONS 3260 → 2852）。版 5 のチェックポイントは train/remap.py が写す。
-pub const OBS_VERSION: u32 = 6;
+/// 版 7（v3: Viserai）: カードの表が 197 種（Viserai のプール・Runechant・Usurper・Quicken）、末尾に v3 の区間（席ごとに Runechant の数・
+/// 今ターンに作った数・Gate を作った/使った数・失ったライフ・Blood Debt の攻撃の数・Usurper か・Runechant の誘発の層、全体に
+/// 解決中の arcane ダメージ。15）。ミラーのビューでもこの区間が足されるので次元が 15 増える。版 6 の並びは data/obs_layouts/v6.json。
+pub const OBS_VERSION: u32 = 7;
 
 /// カードの種類の数（ID 1..N_CARDS-1。0 は「なし」なので入れない）。
 pub const NC: usize = N_CARDS - 1;
@@ -120,10 +123,14 @@ const K2_DIM: usize = 2 * 8 + 4;
 /// 全体に Exorcism の数（このリンク）
 const V2K3_DIM: usize = 2 * (crate::effects::OBS_K3_IDS.len() + 3) + 1;
 
+/// v3 の区間（V2K3 の後ろ。cards/viserai.rs）: 席ごとに Runechant の数・作った数・Gate の数・失ったライフ・Blood Debt の攻撃の数・
+/// Usurper か・Runechant の誘発の数（7）、全体に解決中の秘術ダメージ（1）
+const V3_DIM: usize = 2 * 7 + 1;
+
 /// ビュー v での方策の観測の長さ。
 pub const fn obs_dim(v: &CardView) -> usize {
     let nc = v.width();
-    global_dim(nc) + 2 * player_dim(v) + chain_dim(nc) + layer_dim(nc) + cardvec_dim(nc) + know_dim(nc) + V2_DIM + K1_DIM + K2_DIM + V2K3_DIM
+    global_dim(nc) + 2 * player_dim(v) + chain_dim(nc) + layer_dim(nc) + cardvec_dim(nc) + know_dim(nc) + V2_DIM + K1_DIM + K2_DIM + V2K3_DIM + V3_DIM
 }
 /// ビュー v での critic 用の追加の長さ。
 pub const fn cobs_dim(v: &CardView) -> usize {
@@ -686,6 +693,21 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
         s.s(pre, "vigor", pl.auras.count(crate::cards_gen::VIGOR) as i32, 3);
     }
     s.s("v2k3.", "exorcism_link", (g.cc_k3 & crate::cards::levia_k3::CC_EXOR_MASK) as i32, 3);
+    // ---------------- v3（Viserai の土台。どれも公開情報）----------------
+    for (who, pre) in [(v, "v3.me."), (o, "v3.op.")] {
+        let pl = &g.p[who as usize];
+        s.s(pre, "runechants", pl.auras.count(RUNECHANT) as i32, 8);
+        s.s(pre, "rc_created", pl.rc_created as i32, 3);
+        s.s(pre, "gates_made_used", pl.gates as i32, 2);
+        s.s(pre, "health_lost", pl.health_lost as i32, 10);
+        s.s(pre, "bd_attacks", pl.bd_attacks as i32, 2);
+        s.s(pre, "usurper", (pl.chr[0].card == VISERAI_USURPER) as i32, 1);
+        let trig = g.layers().iter().filter(|l| l.player == who && l.card == RUNECHANT && matches!(l.kind, LK_TRIGGER | LK_PRETRIGGER)).count();
+        s.s(pre, "runechant_triggers", trig as i32, 6);
+    }
+    // 秘術ダメージの解決中なら、そのダメージ（TAKEARCANE の量。CHOOSEARCANE・支払いのピッチで読む）
+    let arc = g.dq[..g.n_dq as usize].iter().find(|f| f.op == crate::cards::viserai::OP_V_TAKEARCANE).map_or(0, |f| f.p as i32);
+    s.s("v3.", "arcane_damage", arc, 3);
 }
 
 /// 観測の表に入らない値が局面にあれば、その説明を返す（フェイズ・効果 ID・Ally の数。one-hot は範囲外を黙って落とすので、

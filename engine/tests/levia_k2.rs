@@ -239,14 +239,28 @@ fn horror_needs_three_and_buffs() {
 }
 
 // ======================= Soul Harvest =======================
-/// MONCards.php:3641-3684: 表向きの墓地 6 枚を追放（ちょうど 6 枚なら選ばない）、Blood Debt の枚数 n で +n。
+/// MONCards.php:3641-3684: 表向きの墓地 6 枚を追放、Blood Debt の枚数 n で +n。
+/// ちょうど 6 枚でも選ぶ: Talishar の FINDINDICES（GameLogic.php:319-327）は墓地の配列の要素数（Discard.php:40-42、
+/// 1 枚が複数の要素）で数えるので、MULTICHOOSEDISCARD の自動選択（PlayerMacros.php:430-437）にかからない
+/// （記録 core0 g6000 #61 で確認）。
 #[test]
 fn soul_harvest_exact_six() {
     let grave = [FILL, FILL, FILL, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE];
     let g = setup(levia(&[SOUL_HARVEST_BLUE, DIABOLIC_OFFERING_BLUE, DIABOLIC_OFFERING_BLUE], &[], &grave[..5], &[]));
     assert!(!legal(&g).contains(&Action::with_card(A_HAND, SOUL_HARVEST_BLUE)));
     let mut g = setup(levia(&[SOUL_HARVEST_BLUE, DIABOLIC_OFFERING_BLUE, DIABOLIC_OFFERING_BLUE], &[], &grave, &[]));
-    play(&mut g, SOUL_HARVEST_BLUE);
+    act(&mut g, Action::with_card(A_HAND, SOUL_HARVEST_BLUE));
+    let mut n = 0;
+    while g.phase == PH_K2_MULTI || g.phase == PH_P {
+        if g.phase == PH_P {
+            pay(&mut g);
+            continue;
+        }
+        let a = legal(&g)[0];
+        g.step(a);
+        n += 1;
+    }
+    assert_eq!(n, 6, "ちょうど 6 枚でも 6 回選ぶ");
     assert_eq!(g.p[0].grave.len(), 0);
     assert_eq!(g.p[0].banish.len(), 6);
     assert!(g.has_effect(E_SOUL1 + 2, 0), "Blood Debt 3 枚で +3");

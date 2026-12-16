@@ -27,6 +27,7 @@ pub mod levia_k1; // v2 K1: IAR の Shadow Brute の攻撃 12 枚＋トークン
 pub mod levia_k2; // v2 K2: 大きい効果（Horror・Soul Harvest・Doomsday＋Blasmophet・Deadwood・Beast Within・Pull・Rites・Goremass）
 pub mod levia; // v2: Levia の土台（武器・追放・Blood Debt・無作為）と基本のカード
 pub mod levia_k3; // v2 K3: 装備・汎用・Gravy 側の対 Levia のカード（Hooves、Skullcap、Flesh Bag、Smashup、Bellow、Circlet、Flexors、Exorcism、Base of the Mountain、Gusto）
+pub mod viserai; // v3: Viserai の土台（Runechant・秘術ダメージ・Arcane Barrier・ヒーローの変身・Reaping Blade・Grasp）
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
 // ---- カード固有の決定キュー操作（100 以上）----
@@ -81,6 +82,12 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     t[FAM_LEVIA_K1 as usize] = FT_LEVIA_K1 | FT_LEVIA_K2 | FT_GRAVE_BANISH | FT_BLOOD_DEBT;
     t[FAM_LEVIA_K2 as usize] = FT_LEVIA_K2 | FT_BLOOD_DEBT;
     t[FAM_LEVIA_K3 as usize] = FT_LEVIA_K3;
+    // v3（Viserai）: 担当 K1..K4 のカードも Runechant を作る・秘術ダメージを与えるので土台のビットを立てる
+    t[FAM_VISERAI as usize] = FT_VISERAI;
+    t[FAM_VISERAI_K1 as usize] = FT_VISERAI;
+    t[FAM_VISERAI_K2 as usize] = FT_VISERAI;
+    t[FAM_VISERAI_K3 as usize] = FT_VISERAI;
+    t[FAM_VISERAI_K4 as usize] = FT_VISERAI;
     t
 };
 
@@ -342,6 +349,7 @@ fn equip_playable_v2(g: &Game, p: u8, i: usize, phase: u8, main_ok: bool, strict
     match family(g.p[p as usize].chr[i].card) {
         FAM_LEVIA => levia::equip_playable(g, p, i, phase, main_ok, strict), // v2
         FAM_LEVIA_K3 => levia_k3::equip_playable(g, p, i, phase, main_ok, strict), // v2 K3
+        FAM_VISERAI => viserai::equip_playable(g, p, i, phase, main_ok, strict), // v3
         _ => false,
     }
 }
@@ -448,6 +456,7 @@ pub fn resolved_ability_type(g: &Game, card: CardId, from: u8, _idx: u8) -> u8 {
             GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS => AT_I,
             c if v11_k4::equip_is_instant(c) || levia_k3::equip_is_instant(c) => AT_I, // v2 K3: Flexors（種類 DR）
             c if levia::is_mine(c) => levia::equip_ability_type(c), // v2: 武器は AA
+            c if levia::is_weapon(c) => AT_AA, // v3: Reaping Blade
             _ => AT_A,
         },
         F_PLAY => match card {
@@ -546,7 +555,7 @@ pub fn play_cost(_g: &Game, card: CardId, from: u8, ability: u8) -> i8 {
             } else if let Some(c) = levia_k3::equip_cost(card) {
                 c // v2 K3
             } else {
-                levia::equip_cost(card) // v2
+                if viserai::is_mine(card) { viserai::equip_cost(_g, _g.current, card) } else { levia::equip_cost(card) } // v2・v3
             }
         }
         F_PLAY => match card {
@@ -643,6 +652,7 @@ pub fn pay_zone_costs(g: &mut Game, card: CardId, from: u8, idx: u8) {
                 c => match family(c) {
                     FAM_V11_K4 => v11_k4::pay_zone_costs_equip(g, c, p, i),
                     FAM_LEVIA => levia::pay_zone_costs_equip(g, c, p, i), // v2
+                    FAM_VISERAI => viserai::pay_zone_costs_equip(g, c, p, i), // v3
                     FAM_LEVIA_K3 => levia_k3::pay_zone_costs_equip(g, c, p, i), // v2 K3
                     _ => {}
                 },
@@ -689,7 +699,19 @@ pub fn pay_additional_costs(_g: &mut Game, _card: CardId, _from: u8, _idx: u8) {
     }
 }
 
-pub fn card_play_triggers(_g: &mut Game, _card: CardId, _from: u8) {}
+/// PlayCard の支払いの後（ブロック以外）の誘発（MainCharacterPlayCardAbilities・AuraPlayAbilities・CardPlayTrigger…、
+/// NetworkingLibraries.php:3155-3165）。
+pub fn card_play_triggers(g: &mut Game, card: CardId, from: u8) {
+    // CS_IARGatesMadeorUsed（NetworkingLibraries.php:3103。Gate の起動）。数は snapshot_x で照合するので局の種類によらず数える
+    if card == GATE_TO_IARATHAEL {
+        let pl = g.current as usize;
+        g.p[pl].gates = g.p[pl].gates.saturating_add(1);
+    }
+    if g.feat & FT_VISERAI != 0 {
+        viserai::on_play_counted(g, card, from); // v3: CS_NumBloodDebtAttacksPlayed（NetworkingLibraries.php:3102）
+        viserai::card_play_triggers(g, card, from); // v3: Runechant（AuraPlayAbilities）
+    }
+}
 
 // ======================= 解決 =======================
 /// 攻撃が始まったとき（チェインの最初のカード）に「次の攻撃」系の効果を当てる。
@@ -813,6 +835,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_V11_K4 => v11_k4::play_ability(g, l),
                 FAM_LEVIA => levia::play_ability(g, l), // v2
                 FAM_LEVIA_K3 => levia_k3::play_ability(g, l), // v2 K3
+                FAM_VISERAI => viserai::play_ability(g, l), // v3
                 _ => {}
             },
         },
@@ -944,6 +967,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_LEVIA_K1 => levia_k1::play_ability(g, l), // v2 K1
                 FAM_LEVIA_K2 => levia_k2::play_ability(g, l), // v2 K2
                 FAM_LEVIA_K3 => levia_k3::play_ability(g, l), // v2 K3
+                FAM_VISERAI => viserai::play_ability(g, l), // v3
                 _ => {}
             },
         },
@@ -986,7 +1010,7 @@ pub fn resolve_go_again(g: &mut Game, l: Layer) {
     if l.from == F_EQUIP || l.from == F_PLAY {
         let at = resolved_ability_type_layer(l);
         if at == AT_A {
-            ga = matches!(l.card, GOLD | GOLD_BAITED_HOOK | MAGE_MASTER_BOOTS | CARRION_CROWN) || (l.from == F_EQUIP && levia::equip_go_again(l.card));
+            ga = matches!(l.card, GOLD | GOLD_BAITED_HOOK | MAGE_MASTER_BOOTS | CARRION_CROWN) || (l.from == F_EQUIP && (levia::equip_go_again(l.card) || viserai::equip_go_again(l.card)));
             ga = take_goldkiss(g, p) || ga;
             ga = (g.feat & FT_LEVIA != 0 && levia::take_naa_go_again(g, p)) || ga; // v2: Bloodrush Bellow の -GOAGAIN
         }
@@ -1180,6 +1204,7 @@ pub fn attack_has_go_again(g: &Game) -> bool {
     if v11_k3::attack_go_again(a) {
         return true;
     }
+    if g.feat & FT_VISERAI != 0 && viserai::attack_go_again(g, a) { return true; } // v3: Viserai, Usurper
     a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED && high_tide(g, a.player) || v11_k4::attack_go_again(g, a)
 }
 
@@ -1243,6 +1268,9 @@ pub fn combat_chain_closed(g: &mut Game) {
 pub fn begin_end_phase_triggers(g: &mut Game) {
     let m = g.main;
     let ml = m as usize;
+    if g.feat & FT_VISERAI != 0 {
+        viserai::end_step(g); // v3: Usurper（MainCharacterBeginEndPhaseTriggers。オーラより先）
+    }
     if g.p[ml].gold_created == 0 {
         let n = g.p[ml].auras.count(LOAN_SHARK_YELLOW);
         for _ in 0..n {
@@ -1349,6 +1377,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             FAM_LEVIA_K1 => levia_k1::process_trigger(g, l), // v2 K1
             FAM_LEVIA_K2 => levia_k2::process_trigger(g, l), // v2 K2
             FAM_LEVIA_K3 => levia_k3::process_trigger(g, l), // v2 K3（トークンの Vigor は誘発にならない）
+            FAM_VISERAI => viserai::process_trigger(g, l), // v3: Runechant・ヒーロー
             _ => {}
         },
     }
@@ -1668,7 +1697,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             }
         }
         OP_C_LOSE2 => {
-            g.p[pl].life -= 2;
+            g.lose_life(p, 2);
             Ret::Static(last)
         }
         OP_C_HOOK_OPTS => {
@@ -1748,6 +1777,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if v11_k4::is_my_op(op) => v11_k4::exec_op(g, f, last),
         op if levia_k2::is_my_op(op) => levia_k2::exec_op(g, f, last), // v2 K2
         op if levia_k3::is_my_op(op) => levia_k3::exec_op(g, f, last), // v2 K3
+        150..=169 => viserai::exec_op(g, f, last), // v3: Viserai の土台
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

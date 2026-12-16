@@ -101,6 +101,8 @@ CARD_WEIGHT = {"compass_of_sunken_depths": 0.3, "gravy_bones_shipwrecked_looter"
 V11 = set(decklib.read_pool("pool_v11.txt")) - set(decklib.read_pool("pool.txt"))
 # v2（Levia）のカードも同じ重みにする（Gravy 対 Levia の記録で、相手のカード・武器・装備の起動が多く出るように）
 V11 |= set(decklib.read_pool("pool_levia.txt")) - set(decklib.read_pool("pool.txt"))
+# v3（Viserai）のカードも同じ
+V11 |= set(decklib.read_pool("pool_viserai.txt")) - set(decklib.read_pool("pool.txt"))
 V11_WEIGHT = 2.0
 V11_EQUIP_BLOCK_WEIGHT = 6.0
 

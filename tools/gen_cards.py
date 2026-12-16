@@ -25,19 +25,22 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (名前, ファイル)。後ろに足すだけ（並べ替えると ID が変わる）
-POOLS = [("v1", "data/pool.txt"), ("v11", "data/pool_v11.txt"), ("v2", "data/pool_levia.txt")]
+POOLS = [("v1", "data/pool.txt"), ("v11", "data/pool_v11.txt"), ("v2", "data/pool_levia.txt"), ("v3", "data/pool_viserai.txt")]
 # カード ID の上限（types::MAX_CARD_ID = 0xFFB。行動の引数・選択肢の添字の 12 ビット。0xFFC..=0xFFE は誘発の順番の鍵）
 MAX_CARD_ID = 0xFFB
 
 TY = {"C": "TY_HERO", "E": "TY_EQUIP", "T": "TY_TOKEN", "A": "TY_ACTION", "AA": "TY_ATTACK", "DR": "TY_DR", "B": "TY_BLOCK", "R": "TY_RESOURCE",
-      "W": "TY_WEAPON", "I": "TY_INSTANT"}
+      "W": "TY_WEAPON", "I": "TY_INSTANT", "AR": "TY_AR"}
 # サブタイプ。"Block"（Block カードの印）は型 B で分かるので SUB_NONE のまま（v1 の挙動を変えない）
 SUB = {"": "SUB_NONE", "Head": "SUB_HEAD", "Off-Hand": "SUB_OFFHAND", "Chest": "SUB_CHEST", "Arms": "SUB_ARMS", "Legs": "SUB_LEGS",
        "Item": "SUB_ITEM", "Ally": "SUB_ALLY", "Aura": "SUB_AURA", "Block": "SUB_NONE", "Gem": "SUB_GEM",
        # v2（Levia）: Hexagore（武器 Flail）、Blasmophet（トークンの Demon Ally。Ally として扱う）
-       "Flail": "SUB_FLAIL", "Demon,Ally": "SUB_ALLY"}
+       "Flail": "SUB_FLAIL", "Demon,Ally": "SUB_ALLY",
+       # v3（Viserai）: 武器の Sword（Reaping Blade・Seven Sin Nebula）。変身後のヒーロー Viserai, Usurper のサブタイプ "Demon" は
+       # ヒーローなので SUB_NONE（Ally ではない）
+       "Sword": "SUB_SWORD", "Demon": "SUB_NONE"}
 # "NONE" はクラスなし（Soul Harvest などの Shadow だけのカード）
-CLASS_BITS = {"PIRATE": "CL_PIRATE", "NECROMANCER": "CL_NECRO", "GENERIC": "CL_GENERIC", "BRUTE": "CL_BRUTE", "NONE": None}
+CLASS_BITS = {"PIRATE": "CL_PIRATE", "NECROMANCER": "CL_NECRO", "GENERIC": "CL_GENERIC", "BRUTE": "CL_BRUTE", "RUNEBLADE": "CL_RUNEBLADE", "NONE": None}
 # タレント（CardTalent）。"NONE" はなし
 TALENT_BITS = {"SHADOW": "TL_SHADOW", "NONE": None}
 
@@ -127,7 +130,7 @@ def gen(order, pad=0):
     out = []
     w = out.append
     w("// 自動生成（tools/gen_cards.py）。手で書き換えない。")
-    w("// カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt → data/pool_levia.txt）に 1 から。0 は「なし」。")
+    w("// カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt → data/pool_levia.txt → data/pool_viserai.txt）に 1 から。0 は「なし」。")
     w("// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 0xFFB（types::MAX_CARD_ID）。")
     if pad:
         w(f"// 確かめる用（--pad {pad}）: ID 1..={pad} は空の行。コミットしない。")
@@ -140,6 +143,8 @@ def gen(order, pad=0):
     w(f"pub const N_V1: usize = {sum(1 for _, p in order if p == 'v1') + pad};")
     w(f"/// v1.1 までのカードの数（ID 1..=N_V11。v2 = Levia のカードはその後ろ）")
     w(f"pub const N_V11: usize = {sum(1 for _, p in order if p in ('v1', 'v11')) + pad};")
+    w(f"/// v2 までのカードの数（ID 1..=N_V2。v3 = Viserai のカード data/pool_viserai.txt はその後ろ）")
+    w(f"pub const N_V2: usize = {sum(1 for _, p in order if p in ('v1', 'v11', 'v2')) + pad};")
     for i, (cid, _) in enumerate(order):
         w(f"pub const {cid.upper()}: CardId = {i + 1 + pad};")
     w("")

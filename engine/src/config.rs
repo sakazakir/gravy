@@ -24,6 +24,8 @@ pub struct SideConfig {
     pub allies: Vec<CardId>,
     /// v2: 追放（置く順。`(カード, 裏向き)`。runner.php は BanishCardForPlayer(…, "DECK", "DOWN" か "-") で置く）
     pub banish: Vec<(CardId, bool)>,
+    /// v3: オーラ（置く順。runner.php は PlayAura で置き、その誘発（Viserai の Runechant）と今ターンの数を捨てる）
+    pub auras: Vec<CardId>,
 }
 
 impl SideConfig {
@@ -31,7 +33,7 @@ impl SideConfig {
     pub fn feat(&self) -> u32 {
         let f = crate::cards::feat_of_card;
         let mut x = f(self.hero);
-        for z in [&self.weapons, &self.equip, &self.deck, &self.hand, &self.grave, &self.arsenal, &self.allies] {
+        for z in [&self.weapons, &self.equip, &self.deck, &self.hand, &self.grave, &self.arsenal, &self.allies, &self.auras] {
             x |= z.iter().fold(0, |a, &c| a | f(c));
         }
         self.banish.iter().fold(x, |a, &(c, _)| a | f(c))
@@ -126,7 +128,8 @@ impl Config {
                 return Err("scenario 'inventory' is not supported by the engine yet".to_string());
             }
             // runner.php は読むがエンジンがまだ置けないゾーン。黙って無視すると両者が違う局面から始まるのでエラーにする
-            for key in ["auras", "items"] {
+            c.p[k].auras = ids(&d["auras"])?; // v3
+            for key in ["items"] {
                 if d[key].as_array().map(|a| !a.is_empty()).unwrap_or(false) {
                     return Err(format!("scenario zone '{key}' is not supported by the engine yet"));
                 }
@@ -273,10 +276,15 @@ impl Game {
                 g.banish_card(x, k as u8, F_DECK, if down { BM_DOWN } else { BM_NONE }, k as u8, crate::cards::levia::modified_power(&g, x, k as u8));
             }
             crate::cards::levia::reset_turn(&mut g.p[k]);
+            crate::cards::viserai::reset_turn(&mut g.p[k]);
             for &x in &s.grave {
                 g.add_graveyard(x, k as u8, false);
             }
             g.p[k].allies_to_grave = 0;
+            // v3: オーラ（runner は置いた後に層と今ターンの数を戻すので、ここでも誘発・数は起こさない）
+            for &x in &s.auras {
+                g.p[k].auras.push(x);
+            }
             for &x in &s.arsenal {
                 g.p[k].arsenal = x;
                 g.p[k].arsenal_up = true;

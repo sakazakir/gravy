@@ -117,6 +117,14 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 
 ## 推測（runner での確認が足りないもの）
 
+- **v3（Viserai）の土台**（`cards/viserai.rs`、担当 V0）:
+  - Runechant の誘発は Talishar では自分の UniqueID のオーラを壊す（CardLogic.php:2211-2214 の DestroyAuraUniqueID）。エンジンは uid を
+    持たず「Runechant を 1 つ」壊す（どれを壊しても残る並びは同じになるという推測。他のオーラが Runechant の間に挟まる局面では未確認）。
+  - Arcane Barrier の選択肢は 3 つまで（`MAX_ARC_CHOICE`。今のプールの barrier の合計は 4 なので 0〜4 の 5 通りまで出うる。溢れは debug で止まる）。
+  - `MAX_LAYERS` = 16: Runechant の誘発は 1 つずつ層になるので、Runechant を 14 以上積んで攻撃すると溢れうる（溢れは debug で止まる。
+    記録では未発生）。`MAX_AURAS` = 24 で、Runechant を 24 を超えて作るとオーラが溢れる。
+  - Usurper の終了フェイズの Forsake（IARCards.php:402-454）は YESNO の答えを「はい」のときだけ戻す読み。記録で YESNO が出た回数は報告を参照。
+
 - Fearless の「一番下の層が自分なら Ability にしない」の判定を、D で層が自分だけのときは通す（`cards/mod.rs` fearless_ability_ok）。
   lockstep と runner の 1 例ずつで確認しただけ。
 - Fearless の名前が両方とも出せない（"-"）ときに Ability になるのは traces（g1008 #198）と runner で確認。同じ癖で

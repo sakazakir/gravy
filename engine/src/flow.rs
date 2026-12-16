@@ -360,7 +360,7 @@ impl Game {
             OP_FINALIZEDAMAGE => {
                 let dmg = self.dqvar_damage();
                 if dmg > 0 {
-                    self.p[f.player as usize].life -= dmg;
+                    self.lose_life(f.player, dmg);
                 }
                 Ret::Static(Lr::Num(dmg))
             }
@@ -1518,6 +1518,7 @@ impl Game {
             p.cards_played = 0;
             p.drawn = 0; // v1.1 K4: CS_NumCardsDrawn
             cards::levia::reset_turn(p); // v2: 追放・無作為の class state
+            cards::viserai::reset_turn(p); // v3: Runechant・Gate・失ったライフの数
             for i in 0..p.n_allies as usize {
                 p.allies[i].status = 2;
             }

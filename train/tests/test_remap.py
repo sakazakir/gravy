@@ -91,14 +91,16 @@ def test_every_old_element_and_action_has_a_place():
 
 
 def test_ally_other_moves_to_new_other():
-    """Ally の one-hot の「その他」（古い 11 番）は新しい「その他」（13 番）へ。新しい 11 番（Blasmophet）へは写さない。
+    """Ally の one-hot の「その他」（古い 11 番）は新しい「その他」（今は 13 番）へ。新しい 11 番（Blasmophet）へは写さない。
     装備の「その他」も同じ。カードの枚数の区間は名前（= ID 順の位置）で写り、後ろの区間はずれる。"""
     a, b, _ = remap.input_map(V3, CUR)
     m = dict(zip(a.tolist(), b.tolist()))
     ko, kn = remap.element_keys(V3), remap.element_keys(CUR)
-    for name, other_old, other_new in (("me.ally.card", 11, 13), ("op.ally.card", 11, 13), ("me.equip.card", 11, 23)):
+    for name, other_old in (("me.ally.card", 11), ("op.ally.card", 11), ("me.equip.card", 11)):
         so = ko.index((name, 0) + ko[ko.index((name, 0, "other")) - other_old][2:])  # 区間の先頭
         sn = kn.index(ko[so])
+        other_new = kn.index((name, 0, "other")) - sn
+        assert other_new > other_old  # 新しい種類は「その他」の前に入る
         assert ko[so + other_old] == (name, 0, "other") and kn[sn + other_new] == (name, 0, "other")
         assert m[so + other_old] == sn + other_new  # 古い「その他」→ 新しい「その他」
     sn = kn.index(("me.ally.card", 0, "card", "anka_drag_under_yellow"))
@@ -306,19 +308,25 @@ def ckpt_for(info: dict, head="linear", seed=1, version=None) -> dict:
 
 
 def test_v5_layout_is_e65161c_full_view():
-    """版 5（案 2 の前、e65161c）の並び: 観測は今の全カードのビューと同じ（名前・長さ・並び・最大値）、行動は 128 枚ぶんの固定。"""
+    """版 5（案 2 の前、e65161c）の並び: 観測は版 6（main 22a1dd5 の全カードのビュー）と同じ（名前・長さ・並び・最大値）、
+    行動は 128 枚ぶんの固定。版 7（v3: Viserai）でカード表と末尾の区間が増えたので、比べる相手は保存した版 6 の並び。"""
     V5 = remap.saved_layout(5)
+    V6 = remap.saved_layout(6)
     assert V5["commit"] == "e65161c" and (V5["obs_dim"], V5["cobs_dim"], V5["n_actions"]) == (5808, 1218, 3260)
-    assert V5["obs_layout"] == CUR["obs_layout"] and V5["critic_layout"] == CUR["critic_layout"]
-    assert V5["cards"] == CUR["cards"] and CUR["card_view"][-1] == "<no-other>"
-    a, b, lost = remap.input_map(V5, CUR)
+    assert V6["commit"] == "22a1dd5" and (V6["obs_dim"], V6["cobs_dim"], V6["n_actions"]) == (5808, 1218, 2852)
+    assert V5["obs_layout"] == V6["obs_layout"] and V5["critic_layout"] == V6["critic_layout"]
+    assert V5["cards"] == V6["cards"] and V6["card_view"][-1] == "<no-other>"
+    a, b, lost = remap.input_map(V5, V6)
     assert lost == [] and (a == b).all()  # 観測は 1 要素も動かない
-    ao, an, lost_a = remap.action_map(V5, CUR)
-    # 今の全行動に古い行動が 1 つずつ写る（番号そのもののゾーンの使われない番号を除く）
-    t = np.asarray(CUR["action_table"])
+    ao, an, lost_a = remap.action_map(V5, V6)
+    # 版 6 の全行動に古い行動が 1 つずつ写る（番号そのもののゾーンの使われない番号を除く）
+    t = np.asarray(V6["action_table"])
     mz, n_mode = remap._mode_zones()
     unused = int(((t[:, 0] == _choose_kind()) & np.isin(t[:, 1], list(mz)) & (t[:, 3] >= n_mode)).sum())
-    assert lost_a == 0 and len(an) == CUR["n_actions"] - unused and unused > 0
+    assert lost_a == 0 and len(an) == V6["n_actions"] - unused and unused > 0
+    # 版 7 へは観測の位置がずれるが、版 6 の要素は全部写る（新しい要素はカード・v3 の区間だけ）
+    a, b, lost = remap.input_map(V6, CUR)
+    assert lost == [] and len(a) == V6["obs_dim"] + V6["cobs_dim"]
 
 
 @pytest.mark.parametrize("head", ["linear", "shared"])

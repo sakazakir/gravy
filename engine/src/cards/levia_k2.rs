@@ -536,7 +536,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             g.add_dq(OP_K2_PULL, p, 0, true);
         }
         // IARCards.php:6873-6876
-        (_, RITES_OF_NIGHTFALL_BLUE) => g.p[p as usize].auras.push(GATE_TO_IARATHAEL),
+        (_, RITES_OF_NIGHTFALL_BLUE) => g.create_gate(p),
         // IARCards.php:7274-7280: このターンに 6 以上のパワーのカードを追放していれば Blasmophet, the Insatiable Hunger
         (_, GOREMASS_SUMMONING_BLUE) => {
             if g.p[p as usize].num6_ban > 0 {
@@ -775,11 +775,11 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             // 勝敗を見ない（PlayerLoseHealth はライフを減らすだけ: CoreLogic.php:1224-1232）ので、1 つの操作で最後まで回す。
             loop {
                 if g.p[pl].deck.is_empty() {
-                    g.p[pl].life -= 1;
+                    g.lose_life(p, 1);
                     break;
                 }
                 let c = banish_top(g, p);
-                g.p[pl].life -= 1;
+                g.lose_life(p, 1);
                 if levia::modified_power(g, c, p) >= 6 {
                     let n = g.p[pl].banish.len();
                     g.banish_remove(p, n - 1);
@@ -840,13 +840,9 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             match g.n_opts {
                 // 6 枚に足りない: Talishar は VALIDATECOUNT で巻き戻す。合法手で外してあるので来ない
                 0..=5 => Ret::Static(Lr::Pass),
-                // ちょうど 6 枚: 選ぶ余地が無く、自動で全部（AI/PlayerMacros.php の複数選択の近道。記録に判断点が出ない）
-                6 => {
-                    for o in g.opts[..6].iter_mut() {
-                        *o = Opt::new(ZM_PICKED, o.idx());
-                    }
-                    Ret::Static(Lr::Num(6))
-                }
+                // ちょうど 6 枚でも聞く（v3 で記録 core0 g6000 #61 に判断点が出た）。FINDINDICES GY は Discard::TotalCards（配列の要素数 =
+                // 枚数 × DiscardPieces）まで回すので、選択肢の数が枚数の 3 倍になり（GameLogic.php:319-327、Classes/Discard.php:40-42）、
+                // 複数選択の近道（選択肢の数 == 最小の数、AI/PlayerMacros.php:430-437）が働かない
                 _ => prompt(g, PH_K2_MULTI, SOUL_HARVEST_BLUE),
             }
         }
@@ -887,7 +883,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         OP_K2_PULL => {
             let c = banish_top(g, p);
             if c != 0 && ci(c).pitch == 3 {
-                g.p[pl].auras.push(GATE_TO_IARATHAEL);
+                g.create_gate(p);
             }
             Ret::Static(Lr::Card(c))
         }

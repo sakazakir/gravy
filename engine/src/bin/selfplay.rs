@@ -56,6 +56,8 @@ fn main() {
     let (mut o1, mut o2) = (vec![0u8; gravy_engine::obs::OBS_DIM], vec![0u8; gravy_engine::obs::OBS_DIM]);
     // 全局の手順と最終局面の観測（両席）のハッシュ（FNV-1a）。リファクタの前後で同じ局が同じに進むかを比べる
     let mut fnv: u64 = 0xcbf29ce484222325;
+    // 手順だけのハッシュ（観測の版・カード表が変わっても、同じ局が同じ手順で進むかを比べられる）
+    let mut fnv_a: u64 = 0xcbf29ce484222325;
     let mix = |h: &mut u64, b: u8| {
         *h ^= b as u64;
         *h = h.wrapping_mul(0x100000001b3);
@@ -167,6 +169,7 @@ fn main() {
         for a in &hist {
             for b in legacy_index(*a).to_le_bytes() {
                 mix(&mut fnv, b);
+                mix(&mut fnv_a, b);
             }
         }
         for v in 0..2u8 {
@@ -182,6 +185,7 @@ fn main() {
     }
     let dt = t0.elapsed().as_secs_f64();
     println!("手順と最終観測のハッシュ: {fnv:016x}");
+    println!("手順だけのハッシュ: {fnv_a:016x}");
     println!(
         "既知情報が立った手（プレイヤー×手）: 上の公開 {} 上を持ち主が知る {} 下の公開 {} 手札に既知 {} 位置の分からない既知 {}、determinize の確認 {det_checks} 回",
         kn_stats[0], kn_stats[1], kn_stats[2], kn_stats[3], kn_stats[4]

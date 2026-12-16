@@ -241,7 +241,7 @@ pub fn process_ability(g: &mut Game, l: Layer) {
     let p = l.player;
     match l.card {
         // IARCards.php:6169-6171: Gate to i'Arathael を作る（PlayAura）
-        CLEAVE_THE_HEAVENS_RED | CLEAVE_THE_HEAVENS_BLUE => g.p[p as usize].auras.push(GATE_TO_IARATHAEL),
+        CLEAVE_THE_HEAVENS_RED | CLEAVE_THE_HEAVENS_BLUE => g.create_gate(p),
         // IARCards.php:1064-1066: 資源 3
         BLOOD_HARVEST => g.p[p as usize].res += 3,
         // IARCards.php:6642-6644: 4 まで防ぐ効果
