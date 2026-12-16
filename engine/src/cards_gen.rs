@@ -229,8 +229,9 @@ pub const FAM_VISERAI_K5: u8 = 14;
 pub const FAM_VISERAI_F: u8 = 15;
 pub const FAM_VISERAI_G: u8 = 16;
 pub const FAM_VISERAI_H: u8 = 17;
-pub const N_FAM: usize = 18;
-pub const FAM_NAMES: [&str; N_FAM] = ["base", "v11_k1", "v11_k2", "v11_k3", "v11_k4", "levia", "levia_k1", "levia_k2", "levia_k3", "viserai", "viserai_k1", "viserai_k2", "viserai_k3", "viserai_k4", "viserai_k5", "viserai_f", "viserai_g", "viserai_h"];
+pub const FAM_VISERAI_I: u8 = 18;
+pub const N_FAM: usize = 19;
+pub const FAM_NAMES: [&str; N_FAM] = ["base", "v11_k1", "v11_k2", "v11_k3", "v11_k4", "levia", "levia_k1", "levia_k2", "levia_k3", "viserai", "viserai_k1", "viserai_k2", "viserai_k3", "viserai_k4", "viserai_k5", "viserai_f", "viserai_g", "viserai_h", "viserai_i"];
 
 pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
@@ -414,7 +415,7 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "permanent_interment_blue", name: "Permanent Interment", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: 0, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "spellblade_assault_yellow", name: "Spellblade Assault", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 2, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "sinspeaker_gloomblade_red", name: "Sinspeaker Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
-    CardInfo { id: "spoiled_skull", name: "Spoiled Skull", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "spoiled_skull", name: "Spoiled Skull", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "nullrune_gloves", name: "Nullrune Gloves", ty: TY_EQUIP, sub: SUB_ARMS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "dam_the_shadowake_yellow", name: "Dam the Shadowake", ty: TY_BLOCK, sub: SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 2, power: 0, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "consuming_strength_yellow", name: "Consuming Strength", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 2, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
@@ -458,7 +459,7 @@ pub static FAMILY: [u8; ID_TBL] = [
     FAM_VISERAI_K3, FAM_VISERAI_K1, FAM_VISERAI_K1, FAM_VISERAI_K3, FAM_VISERAI_F, FAM_VISERAI_K3, FAM_VISERAI_K5, FAM_VISERAI_K1,
     FAM_VISERAI_K1, FAM_VISERAI_K2, FAM_VISERAI_K2, FAM_VISERAI_F, FAM_VISERAI_K3, FAM_VISERAI_K1, FAM_VISERAI_H, FAM_VISERAI_K3,
     FAM_VISERAI_H, FAM_VISERAI_H, FAM_VISERAI_K5, FAM_VISERAI_F, FAM_VISERAI_G, FAM_VISERAI_K2, FAM_VISERAI_K5, FAM_VISERAI_K3,
-    FAM_VISERAI_K1, FAM_VISERAI_K3, FAM_VISERAI_H, FAM_VISERAI_K1, FAM_VISERAI_K1, FAM_VISERAI, FAM_VISERAI, FAM_VISERAI_K3,
+    FAM_VISERAI_K1, FAM_VISERAI_K3, FAM_VISERAI_H, FAM_VISERAI_K1, FAM_VISERAI_K1, FAM_VISERAI_I, FAM_VISERAI, FAM_VISERAI_K3,
     FAM_VISERAI_K5, FAM_VISERAI_K3, FAM_VISERAI_K5, FAM_VISERAI_K5, FAM_VISERAI_K5, FAM_VISERAI_K5, FAM_VISERAI_K5, FAM_VISERAI_K5,
     FAM_VISERAI_K5, FAM_VISERAI_K5, FAM_VISERAI_K5, FAM_VISERAI, FAM_VISERAI, FAM_BASE, FAM_BASE,
 ];

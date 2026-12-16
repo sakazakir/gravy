@@ -73,6 +73,7 @@ impl Game {
             cards::viserai_g::PH_VG_MULTI => cards::viserai_g::legal_multi(self, out), // v3 担当 G
             cards::viserai_g::PH_VG_BOTTOM => self.gen_option_moves(out), // v3 担当 G: CHOOSEBOTTOM
             cards::viserai_h::PH_VH_MULTIDISC | cards::viserai_h::PH_VH_MULTIBAN => cards::viserai_h::legal_multi(self, out), // v3 担当 H
+            cards::viserai_i::PH_I_MULTIBAN => cards::viserai_i::legal_multi(self, out), // v3 I: Spoiled Skull
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ | PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_CHOOSEDECK | PH_MAYCHOOSEDECK => {
                 self.gen_option_moves(out);
                 if self.phase == PH_MAYCHOOSEMZ || self.phase == PH_MAYCHOOSEHAND || self.phase == PH_MAYCHOOSEDECK {

@@ -109,7 +109,6 @@ grasp_of_the_arknight
 fyendals_spring_tunic
 face_purgatory
 nullrune_gloves
-spoiled_skull
 widespread_destruction_yellow
 widespread_annihilation_blue
 widespread_ruin_red
@@ -204,3 +203,6 @@ deep_recesses_of_existence_blue
 shelter_from_the_storm_red
 permanent_interment_blue
 painful_passage_red
+
+[viserai_i]
+spoiled_skull

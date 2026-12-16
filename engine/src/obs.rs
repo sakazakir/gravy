@@ -675,7 +675,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
             s.s(pre, "banish_playable", n as i32, 3);
             s.s(pre, "aura.gate", g.p[who as usize].auras.count(crate::cards_gen::GATE_TO_IARATHAEL) as i32, 3);
         }
-        let mph = |x: u8| x == k2::PH_K2_MULTI || x == crate::cards::viserai_h::PH_VH_MULTIDISC || x == crate::cards::viserai_h::PH_VH_MULTIBAN; // v3 担当 H も
+        let mph = |x: u8| x == k2::PH_K2_MULTI || x == crate::cards::viserai_h::PH_VH_MULTIDISC || x == crate::cards::viserai_h::PH_VH_MULTIBAN || crate::cards::viserai_i::is_my_phase(x); // v3 担当 H も
         let multi = mph(g.phase) || mph(g.turn2);
         s.s("k2.", "phase_multi", multi as i32, 1);
         let picked = if multi { g.opts[..g.n_opts as usize].iter().filter(|x| x.zone() >= 16).count() } else { 0 };
@@ -715,7 +715,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
 /// 新しいフェイズ・効果を足したときに観測へ足し忘れたことを selfplay の不変量とテストで見つける）。対局の経路の外。
 pub fn uncovered(g: &Game) -> Option<String> {
     // v2 K2: 末尾の k2. の区間にある（v3 担当 H の複数選択も同じ印 k2.phase_multi）
-    let k2ph = |p: u8| p == crate::cards::levia_k2::PH_K2_MULTI || p == crate::cards::viserai_h::PH_VH_MULTIDISC || p == crate::cards::viserai_h::PH_VH_MULTIBAN;
+    let k2ph = |p: u8| p == crate::cards::levia_k2::PH_K2_MULTI || p == crate::cards::viserai_h::PH_VH_MULTIDISC || p == crate::cards::viserai_h::PH_VH_MULTIBAN || crate::cards::viserai_i::is_my_phase(p); // v3 I も
     if (g.phase as usize >= N_PHASES && !k2ph(g.phase)) || (g.turn2 as usize >= N_PHASES && !k2ph(g.turn2)) {
         return Some(format!("phase {} / turn2 {} が N_PHASES {} の外", g.phase, g.turn2, N_PHASES));
     }

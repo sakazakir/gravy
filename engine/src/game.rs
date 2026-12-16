@@ -253,6 +253,7 @@ pub fn phase_name(p: u8) -> &'static str {
         crate::cards::viserai::PH_CHOOSEHANDCANCEL => "CHOOSEHANDCANCEL", // v3
         crate::cards::viserai_g::PH_VG_BOTTOM => "CHOOSEBOTTOM", // v3 担当 G
         crate::cards::viserai_g::PH_VG_MULTI => "MULTICHOOSETHEIRDISCARD", // v3 担当 G
+        crate::cards::viserai_i::PH_I_MULTIBAN => "MULTICHOOSEBANISH", // v3 I: Spoiled Skull
         _ => "?",
     }
 }
@@ -448,12 +449,14 @@ pub struct Rig {
     pub n_grave: u8,
     pub die: [u8; 2],
     pub n_die: u8,
+    /// v3 I: Spoiled Skull の無作為の 1 枚（その名前のカードのどれか。0 なら無し。rig::rig_from がログから読む）
+    pub pick: CardId,
 }
 
 impl Rig {
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.n_hand == 0 && self.n_grave == 0 && self.n_die == 0
+        self.n_hand == 0 && self.n_grave == 0 && self.n_die == 0 && self.pick == 0
     }
 }
 
