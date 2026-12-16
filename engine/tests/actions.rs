@@ -64,6 +64,8 @@ fn action_table_matches_index() {
             A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => {
                 assert_eq!((z, c as u16, x), (-1, a.arg(), -1));
             }
+            // 番号そのもののゾーン（Levia の許可の選択）: カードの欄は -1、番号は引数（PR #30 レビュー 重大1）
+            A_CHOOSE if gravy_engine::view::is_mode_zone(a.zone()) => assert_eq!((z, c, x), (a.zone() as i16, -1, a.card() as i16)),
             A_CHOOSE => assert_eq!((z, c, x), (a.zone() as i16, a.card() as i16, -1)),
             A_ALT => assert_eq!((z, c, x), (-1, a.card() as i16, a.alt_v() as i16)),
             A_PASS | A_ARS_PLAY | A_YES | A_NO => assert_eq!((z, c, x), (-1, -1, -1)),
@@ -264,4 +266,52 @@ fn feat_from_card_families() {
     assert_eq!(feat("gravy_vs_levia_1207/g01.json", "mirror_1207/m01.json"), FT_LEVIA_K3);
     let all = FT_LEVIA | FT_GRAVE_BANISH | FT_BLOOD_DEBT | FT_LEVIA_K1 | FT_LEVIA_K2;
     assert_eq!(feat("gravy_best_1207.json", "levia_1207/l01.json") & all, all);
+}
+
+/// PR #30 レビュー 重大1: Levia の許可の選択（Z_K2_MISC、引数はモードの番号 0..4）は、どのビューでもモードごとに別の番号になる
+/// （以前は番号をカード ID として引き、ID 1..3 のカードが無いビューで全部「その他」に重なっていた）。
+#[test]
+fn mode_zone_distinct_in_small_view() {
+    use gravy_engine::cards::levia_k2::Z_K2_MISC;
+    use gravy_engine::view::{CardView, N_MODE_ARGS};
+    // ID 1..3（Gravy Bones・Carrion Crown・Compass）を含まない v2 のカードだけのビュー
+    let ids: Vec<u8> = ((gravy_engine::cards_gen::N_V11 + 1)..gravy_engine::cards_gen::N_CARDS).map(|c| c as u8).collect();
+    for v in [CardView::from_ids(&ids).unwrap(), CardView::all()] {
+        let idx: Vec<usize> = (0..N_MODE_ARGS as u8).map(|m| v.index(Action::choose(Z_K2_MISC, m))).collect();
+        for i in 0..idx.len() {
+            for j in 0..i {
+                assert_ne!(idx[i], idx[j], "モード {i} と {j} が同じ番号");
+            }
+            assert_eq!(v.from_index(idx[i]), Action::choose(Z_K2_MISC, i as u8));
+            let (k, z, c, x) = v.action_table_row(idx[i]);
+            assert_eq!((k, z, c, x), (A_CHOOSE, Z_K2_MISC as i16, -1, i as i16));
+        }
+    }
+    // 全カードのビューでは以前と同じ番号（カード ID m の位置）
+    let all = CardView::all();
+    for m in 0..N_MODE_ARGS as u8 {
+        assert_eq!(all.index(Action::choose(Z_K2_MISC, m)), all.index(Action::choose(Z_K2_MISC, 0)) + m as usize);
+    }
+}
+
+/// DZone の裏向きの印が insert・remove・set_down で位置に付いて動くこと（PR #30 レビュー 軽微4）。
+#[test]
+fn dzone_down_bits_follow_positions() {
+    let mut z: DZone<8> = DZone::default();
+    z.push(10, false);
+    z.push(11, true);
+    z.push(12, false);
+    z.insert(0, 9, true); // [9d, 10, 11d, 12]
+    assert_eq!(z.as_slice(), &[9, 10, 11, 12]);
+    assert_eq!(z.down_bits(), 0b0101);
+    assert_eq!(z.find_up(11), None);
+    assert_eq!(z.count_up(10), 1);
+    assert_eq!(z.remove(1), 10); // [9d, 11d, 12]
+    assert_eq!(z.down_bits(), 0b011);
+    z.set_down(2, true);
+    z.set_down(0, false);
+    assert_eq!(z.down_bits(), 0b110);
+    assert_eq!(z.n_down(), 2);
+    z.clear();
+    assert_eq!((z.len(), z.down_bits()), (0, 0));
 }

@@ -166,10 +166,25 @@ def input_map(old: dict, new: dict):
     return np.array(oi, dtype=np.int64), np.array(ni, dtype=np.int64), lost
 
 
+@functools.lru_cache(maxsize=1)
+def _mode_zones() -> frozenset:
+    """(A_CHOOSE で引数が選択肢の番号そのもののゾーン, その番号の数)（エンジンから。PR #30 レビュー 重大1）。"""
+    from .envs import _import_gravy_py
+    gp = _import_gravy_py()
+    return frozenset(int(z) for z in getattr(gp, "GRAVY_CHOOSE_MODE_ZONES", [])), int(getattr(gp, "GRAVY_CHOOSE_MODE_ARGS", 0))
+
+
 def _action_keys(info: dict) -> list:
     cards = info["cards"]
     out = []
+    mz, n_mode = _mode_zones()
     for kind, zone, card, arg in (list(r[:3]) + [r[3] if len(r) > 3 else -1] for r in info["action_table"]):
+        if zone in mz and card >= 0 and arg < 0:
+            # 古い表（PR #30 より前・ビューの前）はこのゾーンの番号をカードの欄に入れていた → 今の形（カード -1、番号は引数）にそろえる
+            card, arg = -1, card
+        if zone in mz and arg >= n_mode:
+            out.append(None)  # 使われない番号（モードは n_mode 個だけ。合法にならない。写さない）
+            continue
         if card < 0:
             out.append((kind, zone, "-", arg))
         elif card == 0:  # カード ID 0（例: A_CHOOSE のデッキの上の見えないカード）
@@ -223,12 +238,18 @@ def _shared_head_maps(old: dict, new: dict, am, card_dim: int) -> dict:
     cn = {c: i for i, c in enumerate(new["cards"]) if c}
     emb = [(0, 0)] + [(i, cn[c]) for i, c in enumerate(old["cards"]) if c and c in cn]  # ID 0 は「なし」
     ao, an = am
-    cb = [(cpos_o[a], cpos_n[b]) for a, b in zip(ao, an) if cpos_o[a] >= 0]
+    cb = [(cpos_o[a], cpos_n[b]) for a, b in zip(ao, an) if cpos_o[a] >= 0 and cpos_n[b] >= 0]
     ot = [(opos_o[a], opos_n[b]) for a, b in zip(ao, an) if opos_o[a] >= 0]
-    if any(cpos_n[b] < 0 for a, b in zip(ao, an) if cpos_o[a] >= 0) or any(opos_n[b] < 0 for a, b in zip(ao, an) if opos_o[a] >= 0):
-        raise ValueError("カードに結び付く行動とそうでない行動の間で写った（行動の表の名前が合わない）")
+    if any(opos_n[b] < 0 for a, b in zip(ao, an) if opos_o[a] >= 0):
+        raise ValueError("カードに結び付かない行動がカードの行動に写った（行動の表の名前が合わない）")
+    # カードの行動 → カードに結び付かない行動（PR #30: Levia の許可の選択の行は以前カード ID の欄にモードの番号を入れていた）。
+    # 古い logit = q_t(h)·emb[c] + card_bias = h·(W_t^T emb[c]) + (b_t·emb[c] + card_bias) なので other の行に畳み込めば同じ関数
+    tix = {t: i for i, t in enumerate(ty_o)}
+    fold = [(tix[(int(to[a, 0]), int(to[a, 1]))], int(to[a, 2]), int(cpos_o[a]), int(opos_n[b]))
+            for a, b in zip(ao, an) if cpos_o[a] >= 0 and cpos_n[b] < 0]
     arr = lambda xs, k: np.array([x[k] for x in xs], dtype=np.int64)  # noqa: E731
-    return dict(q=(q_o, q_n), emb=(arr(emb, 0), arr(emb, 1)), card_bias=(arr(cb, 0), arr(cb, 1)), other=(arr(ot, 0), arr(ot, 1)))
+    return dict(q=(q_o, q_n), emb=(arr(emb, 0), arr(emb, 1)), card_bias=(arr(cb, 0), arr(cb, 1)), other=(arr(ot, 0), arr(ot, 1)),
+                fold=fold)
 
 
 def param_specs(cfg: dict, old: dict, new: dict) -> tuple[dict, dict]:
@@ -262,6 +283,8 @@ def param_specs(cfg: dict, old: dict, new: dict) -> tuple[dict, dict]:
         add(f"{last}.card_bias", 0, hm["card_bias"])
         for nm in ("other.weight", "other.bias"):
             add(f"{last}.{nm}", 0, hm["other"])
+        if hm["fold"]:
+            specs["__fold__"] = (last, int(cfg.get("card_dim") or 32), hm["fold"])
     else:
         raise ValueError(f"頭の種類 {head}")
     rec = dict(inputs_moved=int(len(ii_o)), inputs_old=int(old["obs_dim"] + old["cobs_dim"]),
@@ -362,6 +385,8 @@ def remap_net(cfg: dict, state: dict, old: dict | None = None, new: dict | None 
         if k not in shapes:
             raise ValueError(f"写した型に無い重み: {k}")
         out[k] = _move(v, shapes[k], specs.get(k), 0.0, _col_ratio(specs.get(k), s_old, s_new))
+    if "__fold__" in specs:
+        _fold_card_rows(state, out, *specs["__fold__"])
     missing = set(shapes) - set(out)
     if missing:
         raise ValueError(f"元の型に無い重み: {sorted(missing)}")
@@ -373,6 +398,18 @@ def remap_net(cfg: dict, state: dict, old: dict | None = None, new: dict | None 
             raise RuntimeError(f"写す前後で出力が違う（無作為の入力）: logit の差 {dl:.2e}、価値の差 {dv:.2e}")
         rec.update(logit_diff=dl, value_diff=dv)
     return ncfg, out, rec
+
+
+def _fold_card_rows(state: dict, out: dict, last: str, card_dim: int, fold: list) -> None:
+    """shared の頭で、古いカードの行動の行を新しい other の行へ畳み込む（同じ関数になる）。"""
+    W, b = state[f"{last}.q.weight"].float(), state[f"{last}.q.bias"].float()
+    E, cb = state[f"{last}.emb"].float(), state[f"{last}.card_bias"].float()
+    ow, ob = out[f"{last}.other.weight"], out[f"{last}.other.bias"]
+    for t, c, cpos, j in fold:
+        e = E[c]
+        Wt, bt = W[t * card_dim:(t + 1) * card_dim], b[t * card_dim:(t + 1) * card_dim]
+        ow[j] = (Wt.t() @ e).to(ow.dtype)
+        ob[j] = (bt @ e + cb[cpos]).to(ob.dtype)
 
 
 def remap_opt(opt: dict, cfg: dict, ncfg: dict, specs: dict, s_old, s_new) -> dict:

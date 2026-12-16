@@ -600,3 +600,18 @@ const _: () = assert!(crate::cards::v11_k3::ORDER_KEY_WG as usize > MAX_STATE_CA
 const _: () = assert!(crate::cards::levia::ORDER_KEY_BD as usize > MAX_STATE_CARD_ID);
 const _: () = assert!(crate::cards::levia_k3::ORDER_KEY_INT as usize > MAX_STATE_CARD_ID);
 const _: () = assert!(crate::cards_gen::N_CARDS <= MAX_STATE_CARD_ID + 1);
+
+/// カード ID（u8 全部）の集合。256 ビットの bitset（確保なし）。カード ID をシフト量にした u128 は ID 128 以上で重なるので使わない。
+#[derive(Clone, Copy, Default)]
+pub struct CardSet([u64; 4]);
+
+impl CardSet {
+    #[inline]
+    pub fn has(&self, c: u8) -> bool {
+        self.0[(c >> 6) as usize] >> (c & 63) & 1 != 0
+    }
+    #[inline]
+    pub fn insert(&mut self, c: u8) {
+        self.0[(c >> 6) as usize] |= 1u64 << (c & 63);
+    }
+}

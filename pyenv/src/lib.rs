@@ -709,6 +709,9 @@ pub(crate) mod py {
         m.add_function(wrap_pyfunction!(gravy_phase_names, m)?)?;
         m.add("GRAVY_OBS_VERSION", gravy_engine::obs::OBS_VERSION)?;
         m.add("GRAVY_MAX_CARD_ID", gravy_engine::types::MAX_CARD_ID)?;
+        // A_CHOOSE で引数がカードでなく選択肢の番号そのもののゾーン（action_table ではカードの欄 -1、その他の引数に番号）
+        m.add("GRAVY_CHOOSE_MODE_ARGS", gravy_engine::view::N_MODE_ARGS)?;
+        m.add("GRAVY_CHOOSE_MODE_ZONES", (0u8..16).filter(|&z| gravy_engine::view::is_mode_zone(z)).collect::<Vec<u8>>())?;
         m.add("ENV_CLASSES", vec!["toy", "toy_big", "gravy"])?;
         Ok(())
     }

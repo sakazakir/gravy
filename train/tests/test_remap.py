@@ -73,7 +73,10 @@ def test_every_old_element_and_action_has_a_place():
     assert lost_a == 0 and [ko[i] for i in ao] == [kn[j] for j in an]
     # 表にあるカードに結び付く行動（と ID 0・カードなし）だけ写す（表に無いカードの番号は合法にならない）
     t = np.asarray(V3["action_table"])
-    named = (t[:, 2] < len(V3["cards"]))
+    mz, n_mode = remap._mode_zones()
+    # 番号そのもののゾーン（Levia の許可の選択）は番号 n_mode 個だけが使われる（PR #30 レビュー 重大1）
+    unused_mode = (t[:, 0] == 11) & np.isin(t[:, 1], list(mz)) & (t[:, 2] >= n_mode)
+    named = (t[:, 2] < len(V3["cards"])) & ~unused_mode
     assert set(ao.tolist()) == set(np.flatnonzero(named).tolist())
 
 
@@ -301,7 +304,11 @@ def test_v5_layout_is_e65161c_full_view():
     a, b, lost = remap.input_map(V5, CUR)
     assert lost == [] and (a == b).all()  # 観測は 1 要素も動かない
     ao, an, lost_a = remap.action_map(V5, CUR)
-    assert lost_a == 0 and len(an) == CUR["n_actions"]  # 今の全行動に古い行動が 1 つずつ写る
+    # 今の全行動に古い行動が 1 つずつ写る（番号そのもののゾーンの使われない番号を除く）
+    t = np.asarray(CUR["action_table"])
+    mz, n_mode = remap._mode_zones()
+    unused = int(((t[:, 0] == 11) & np.isin(t[:, 1], list(mz)) & (t[:, 3] >= n_mode)).sum())
+    assert lost_a == 0 and len(an) == CUR["n_actions"] - unused and unused > 0
 
 
 @pytest.mark.parametrize("head", ["linear", "shared"])

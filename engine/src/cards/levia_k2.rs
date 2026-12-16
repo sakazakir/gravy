@@ -61,7 +61,7 @@ pub const MODE_GATE: u8 = 0;
 pub const MODE_HORROR: u8 = 1;
 pub const MODE_HUNGER: u8 = 2;
 pub const MODE_PAY: u8 = 3;
-const MODE_NAMES: [&str; 4] = ["Gate_to_iArathael", "Shadowrealm_Horror", "Blasmophet_the_Insatiable_Hunger", "Pay_resources"];
+pub const MODE_NAMES: [&str; 4] = ["Gate_to_iArathael", "Shadowrealm_Horror", "Blasmophet_the_Insatiable_Hunger", "Pay_resources"];
 
 // ---- フェイズ（28〜33）----
 /// MULTICHOOSEDISCARD（Soul Harvest）。Talishar は 6 枚の組を 1 回の入力（mode 19）で選ぶ。エンジンは行動の表を
@@ -188,16 +188,16 @@ pub fn legal_multi(g: &Game, out: &mut ActionList) {
         }
     }
     let need = 6usize.saturating_sub(picked);
-    let mut seen = 0u128;
+    let mut seen = CardSet::default();
     for o in opts {
         if o.zone != Z_MYGRAVE {
             continue;
         }
         let c = g.opt_card(*o);
-        if c < last || seen >> c & 1 != 0 {
+        if c < last || seen.has(c) {
             continue;
         }
-        seen |= 1u128 << c;
+        seen.insert(c);
         let avail = opts.iter().filter(|x| x.zone == Z_MYGRAVE && g.opt_card(**x) >= c).count();
         if avail >= need {
             out.push(Action::choose(Z_MYGRAVE, c));
@@ -339,21 +339,21 @@ pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, sho
     if g.n_eff == 0 && me.ban_tt == 0 {
         return;
     }
-    let mut checked = 0u128; // カードごとにプレイできるかを 1 回だけ調べる
-    let mut ok = 0u128;
+    let mut checked = CardSet::default(); // カードごとにプレイできるかを 1 回だけ調べる
+    let mut ok = CardSet::default();
     let mut vs = VariantSet::default();
     for pos in 0..me.banish.len() {
         let c = me.banish.c[pos];
         if me.banish.is_down(pos) || banish_modes(g, p, pos) == 0 {
             continue;
         }
-        if checked >> c & 1 == 0 {
-            checked |= 1u128 << c;
+        if !checked.has(c) {
+            checked.insert(c);
             if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict) && !(shortcut && super::is_shortcut_action(c, F_BANISH)) {
-                ok |= 1u128 << c;
+                ok.insert(c);
             }
         }
-        if ok >> c & 1 == 0 {
+        if !ok.has(c) {
             continue;
         }
         let (v, new) = vs.add(c, banish_class(g, p, pos));

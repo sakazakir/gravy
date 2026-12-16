@@ -306,10 +306,16 @@ impl CardView {
         let s = self.start[k] as usize;
         let mul = CARD_BLOCK_MUL[k];
         if mul != 0 {
+            let hi = arg >> 8;
+            // 選択肢の番号そのものを引数に持つゾーン（Levia の許可の選択 Z_K2_MISC: モード 0..4）はカードとして引かない
+            // （PR #30 レビュー 重大1: 小さいビューで別のモードが「その他」に重なっていた）
+            if k == A_CHOOSE as usize && is_mode_zone(hi as u8) {
+                debug_assert!(arg & 255 < N_MODE_ARGS);
+                return s + hi * self.card_block() + (arg & 255).min(self.card_block() - 1);
+            }
             let l = self.loc[arg & 255];
             debug_assert!(l != DROP && l <= self.n, "ビューに無いカードの行動: kind {k} card {}", arg & 255);
             let l = if l == DROP { 0 } else { l as usize };
-            let hi = arg >> 8;
             debug_assert!(hi < mul, "action arg out of block: kind {k} arg {arg}");
             s + (hi % mul) * self.card_block() + l
         } else {
@@ -332,6 +338,9 @@ impl CardView {
         if CARD_BLOCK_MUL[k] != 0 {
             let cb = self.card_block();
             let (hi, lo) = (r / cb, r % cb);
+            if k == A_CHOOSE as usize && is_mode_zone(hi as u8) {
+                return Action(((k as u32) << 16) | ((hi as u32) << 8) | lo as u32);
+            }
             Action(((k as u32) << 16) | ((hi as u32) << 8) | self.glob[lo] as u32)
         } else {
             Action(((k as u32) << 16) | r as u32)
@@ -359,6 +368,8 @@ impl CardView {
         let kk = k as u8;
         match kk {
             A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => (kk, -1, r, -1),
+            // 番号そのものを引数に持つゾーン: カードの欄は -1、その他の引数に番号（ビューに依らない）
+            A_CHOOSE if is_mode_zone((r / cb) as u8) => (kk, r / cb, -1, r % cb),
             A_CHOOSE => (kk, r / cb, r % cb, -1),
             A_ALT => (kk, -1, r % cb, r / cb + 1),
             A_EQUIP | A_ALLY | A_TARGET | A_BUTTON | A_ORDER | A_EFFECT | A_OPT => (kk, -1, -1, r),
@@ -366,6 +377,14 @@ impl CardView {
         }
     }
 }
+
+/// A_CHOOSE で引数がカードでなく選択肢の番号そのもののゾーン（Levia の追放からプレイする許可の選択 Z_K2_MISC）。
+#[inline]
+pub const fn is_mode_zone(z: u8) -> bool {
+    z == crate::cards::levia_k2::Z_K2_MISC
+}
+/// そのゾーンの番号の数（levia_k2::MODE_NAMES）。どのビューでも区間の幅（カード数＋1）より小さい。
+pub const N_MODE_ARGS: usize = crate::cards::levia_k2::MODE_NAMES.len();
 
 impl Default for CardView {
     fn default() -> Self {
