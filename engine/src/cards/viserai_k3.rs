@@ -6,7 +6,7 @@
 //! Permanent Interment（engine/TODO.md）。
 //!
 //! 根拠（Talishar、コミット b34ad12b）は各関数のコメントに ファイル:行 で書く。
-//! 番号の割り当て: DQ の操作 OP_ 214〜229、効果 E_ 181〜200（src/effects.rs の viserai_k3）、誘発の引数 TR_ 214〜219。
+//! 番号の割り当て: DQ の操作 OP_ 214〜219（割り当ての 214〜229 のうち 220 以上は v11_k4・levia_k3 と重なる）、効果 E_ 181〜200（src/effects.rs の viserai_k3）、誘発の引数 TR_ 214〜219。
 #![allow(unused_imports)]
 
 use super::*;
@@ -27,7 +27,8 @@ pub const OP_VK3_SCRAP_DO: u8 = 218;
 
 #[inline]
 pub fn is_my_op(op: u8) -> bool {
-    (214..=229).contains(&op)
+    // 割り当ては 214..=229 だったが、220..=224 は v11_k4、225..=229 は levia_k3 が使っている。使えるのは 214..=219 だけ
+    (214..=219).contains(&op)
 }
 
 #[inline]
