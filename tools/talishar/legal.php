@@ -359,7 +359,11 @@ function LegalPrompt($p)
           $items[] = $it;
           $keys[] = strval($j);
         }
-        $out[] = ["n" => ["t" => "multi_pool", "items" => $items, "min" => $min, "max" => min($max, count($items))],
+        // gravy（v3 担当 H）: 次が VALIDATEALLDIFFERENTNAME（Call for Backup）なら名前の同じ組は巻き戻し（GameLogic.php:2350-2366）なので、
+        // record.py が名前の違う組だけを選ぶよう印を付ける
+        global $decisionQueue;
+        $nx = ($decisionQueue[0] ?? "") == "VALIDATEALLDIFFERENTNAME" ? ["distinct" => true] : [];
+        $out[] = ["n" => ["t" => "multi_pool", "items" => $items, "min" => $min, "max" => min($max, count($items))] + $nx,
           "r" => ["p" => $p, "mode" => 19, "pool" => $keys, "min" => $min, "max" => min($max, count($items))]];
         break;
       }

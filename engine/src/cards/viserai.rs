@@ -48,7 +48,7 @@ pub const OP_V_ARCHIT: u8 = 159;
 pub const OP_V_FORSAKE: u8 = 158;
 
 /// OP_V_PAYRES の p: 量は last（"<-"）
-const P_LAST: u16 = 0xFFFF;
+pub const P_LAST: u16 = 0xFFFF; // v3 担当 H: Permanent Interment の支払いが使う
 
 /// CHOOSEARCANE（Arcane Barrier の量を選ぶ）。PH 22・23 は観測の one-hot（N_PHASES = 25）の空き
 pub const PH_CHOOSEARCANE: u8 = 22;

@@ -77,7 +77,7 @@ impl Game {
             crate::cards::viserai::PH_CHOOSEARCANE => opts.iter().map(|o| (o.idx() - crate::cards::viserai::BTN_ARC0 as u16).to_string()).collect::<Vec<_>>().join(","),
             PH_BUTTON => {
                 let ability = if self.pend_from == F_HAND { "Ability" } else { "Instant" };
-                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if crate::cards::viserai_k2::is_desc_prompt(self) { ["0", "1", "2", "3"][(o.idx() - crate::cards::viserai::BTN_ARC0 as u16) as usize & 3] } else if o.idx() == BTN_INSTANT as u16 { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
+                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if crate::cards::viserai_k2::is_desc_prompt(self) || crate::cards::viserai_h::is_pi_prompt(self) { ["0", "1", "2", "3"][(o.idx() - crate::cards::viserai::BTN_ARC0 as u16) as usize & 3] } else if o.idx() == BTN_INSTANT as u16 { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
             }
             _ => "-".to_string(),
         }

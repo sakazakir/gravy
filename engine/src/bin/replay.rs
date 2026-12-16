@@ -65,20 +65,21 @@ fn sync_decks(g: &mut Game, t: &Value, shuffled: [bool; 2]) {
 
 /// 1 局を再生。戻り値: (一致した手数, 止まった理由)
 /// 複数選択の組（エンジンの 1 枚ずつの選び方を最後までたどる）を、記録の正規化入力と同じ文字列にして集める。
-fn multi_sets(g: &Game, path: &mut Vec<gravy_engine::types::CardId>, out: &mut BTreeSet<String>) {
+/// v3 担当 H: 枚数は `viserai_h::multi_total`（Soul Harvest は 6、Call for Backup は 1〜2、Permanent Interment は払った量）。
+fn multi_sets(g: &Game, total: usize, zone: &str, path: &mut Vec<gravy_engine::types::CardId>, out: &mut BTreeSet<String>) {
     let mut l = ActionList::default();
     g.legal(&mut l);
     for &a in l.as_slice() {
         path.push(a.card());
-        if path.len() == 6 {
+        if path.len() == total {
             let mut names: Vec<&str> = path.iter().map(|&c| gravy_engine::cards_gen::CARDS[c as usize].id).collect();
             names.sort();
-            let items: Vec<Value> = names.iter().map(|n| serde_json::json!({"zone": "mygrave", "card": n})).collect();
+            let items: Vec<Value> = names.iter().map(|n| serde_json::json!({"zone": zone, "card": n})).collect();
             out.insert(serde_json::json!({"t": "multi", "items": items}).to_string());
         } else {
             let mut h = g.clone();
             h.step(a);
-            multi_sets(&h, path, out);
+            multi_sets(&h, total, zone, path, out);
         }
         path.pop();
     }
@@ -147,20 +148,22 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
         }
         // v2 K2: 複数選択（MULTICHOOSEDISCARD）。エンジンは 1 枚ずつ 6 手に分けるので、組の集合を比べてから順に与える
         if row["input"]["t"] == "multi" {
+            let total = gravy_engine::cards::viserai_h::multi_total(&g).unwrap_or(6);
+            let (mzone, zname) = if g.phase == gravy_engine::cards::viserai_h::PH_VH_MULTIBAN { (gravy_engine::cards::levia_k2::Z_MYBANISH, "mybanish") } else { (Z_MYGRAVE, "mygrave") };
             let pool = &row["legal"][0];
             if pool["t"] == "multi_pool" {
                 // 記録は選べるカードの一覧と枚数の範囲だけを持つ（legal.php）。エンジンの選択肢（墓地の表向きのカード）と名前の多重集合で比べる
                 let mut tn: Vec<String> = pool["items"].as_array().map(|a| a.iter().map(|x| x["card"].as_str().unwrap_or("").to_string() + if x["down"] == true { "(down)" } else { "" }).collect()).unwrap_or_default();
-                let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == Z_MYGRAVE).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize].id.to_string()).collect();
+                let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == mzone).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize].id.to_string()).collect();
                 tn.sort();
                 en.sort();
-                if tn != en || pool["min"] != 6 || pool["max"] != 6 {
+                if tn != en || pool["min"] != total || pool["max"] != total {
                     return (matched, format!("合法手 #{} (複数選択の一覧): engine {:?} / talishar {:?} min {} max {}", row["k"], en, tn, pool["min"], pool["max"]));
                 }
             } else {
                 let tk: BTreeSet<String> = row["legal"].as_array().map(|a| a.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
                 let mut ek = BTreeSet::new();
-                multi_sets(&g, &mut Vec::new(), &mut ek);
+                multi_sets(&g, total, zname, &mut Vec::new(), &mut ek);
                 if ek != tk {
                     return (matched, format!("合法手 #{} (複数選択): engine {} 組 / talishar {} 組", row["k"], ek.len(), tk.len()));
                 }

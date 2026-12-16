@@ -70,6 +70,7 @@ impl Game {
             PH_OK => out.push(Action::PASS),
             PH_OPT => cards::v11_k2::legal_opt(self, out), // v1.1 K2
             cards::levia_k2::PH_K2_MULTI => cards::levia_k2::legal_multi(self, out), // v2 K2
+            cards::viserai_h::PH_VH_MULTIDISC | cards::viserai_h::PH_VH_MULTIBAN => cards::viserai_h::legal_multi(self, out), // v3 担当 H
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ | PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_CHOOSEDECK | PH_MAYCHOOSEDECK => {
                 self.gen_option_moves(out);
                 if self.phase == PH_MAYCHOOSEMZ || self.phase == PH_MAYCHOOSEHAND || self.phase == PH_MAYCHOOSEDECK {
@@ -86,6 +87,9 @@ impl Game {
             cards::viserai::PH_CHOOSEHANDCANCEL => self.gen_option_moves(out), // v3: 支払いのピッチ
             PH_BUTTON => {
                 for i in 0..self.n_opts as usize {
+                    if cards::viserai_h::pi_unaffordable(self, self.opts[i].idx()) {
+                        continue; // v3 担当 H: Permanent Interment の払えない量
+                    }
                     if self.opts[i].idx() == BTN_ATTACK as u16 && !cards::button_attack_affordable(self) {
                         continue;
                     }

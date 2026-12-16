@@ -253,6 +253,11 @@ effects! {
         /// Pummel「この攻撃 +4、ヒーローに命中したら相手は 1 枚捨てる」（WTRShared.php:93,143,363-365、CardLogic.php:1431-1438）
         E_PUMMEL = 184, "pummel_red", PUMMEL_RED, G("eff.pummel");
     }
+    /// v3 担当 H（cards/viserai_h.rs、範囲 221〜225。観測は K3 の区間の末尾）
+    mod viserai_h {
+        /// "permanent_interment_blue": 裏向きにした 1 枚ごとに今の攻撃 +1（IARCards.php:8220、CombatEffectActive :8240、EffectPowerModifier :8244）
+        E_PERM_INTERMENT = 221, "permanent_interment_blue", PERMANENT_INTERMENT_BLUE, K3("eff.permanent_interment");
+    }
     /// v3 K5（cards/viserai_k5.rs、範囲 201〜220。観測は v2 K1 の区間 k1.* の末尾）
     mod viserai_k5 {
         /// "consuming_strength_yellow": 次の攻撃 +2（IARCards.php:2357-2367。AddCurrentTurnEffectNextAttack）
