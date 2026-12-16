@@ -119,6 +119,10 @@ def _seg_keys(name: str, n: int, occ: int, info: dict, kind: str | None = None) 
     return [b + ("i", i) for i in range(n)]
 
 
+# 添字の意味を変えずに末尾へ伸びてよい添字の区間（obs.rs の名前）。phase・turn2: PH_* の one-hot で、PH_* は追記だけ（v3 Viserai で 25 → 37）
+GROWABLE_INDEX_SEGS = frozenset({"phase", "turn2"})
+
+
 def element_keys(info: dict) -> list:
     """観測＋critic の追加（価値の入力の並び）の要素ごとの鍵。"""
     out, occ = [], {}
@@ -151,7 +155,10 @@ def input_map(old: dict, new: dict):
         if a != b:
             raise ValueError(f"区間 {seg} の種類が新旧で違う（{a} / {b}）")
         if a == "index" and len(so[seg]) != len(sn[seg]):
-            raise ValueError(f"カードの区間でない {seg} の長さが変わった（{len(so[seg])} → {len(sn[seg])}）: 写し方が決められない")
+            # 添字の意味が新旧で同じまま末尾に伸びた区間（フェイズの one-hot: PH_* の番号は追記だけ）は、共通の先頭を写し、
+            # 伸びた分は新しい入力（重み 0）として扱う。縮んだ・名前の無い区間は今までどおり止める
+            if not (seg[0] in GROWABLE_INDEX_SEGS and len(sn[seg]) > len(so[seg])):
+                raise ValueError(f"カードの区間でない {seg} の長さが変わった（{len(so[seg])} → {len(sn[seg])}）: 写し方が決められない")
     pos = {k: j for j, k in enumerate(kn)}
     oi, ni, lost = [], [], []
     for i, k in enumerate(ko):
