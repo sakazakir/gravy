@@ -381,3 +381,10 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
     になり、CHOOSEMULTIZONE が選択肢 0 の画面で止まる（Talishar の詰み）。エンジンは選択を飛ばして解決する。
   - g7065 #145: Dirge の層の上で、main（Levia）の Gate の起動をエンジンは出すが Talishar は出さない（対象 cleave_the_heavens_blue は
     Blood Debt の AA、資源も足りる。理由は未調査。上の「Gate の対象」の既知のずれとは別）。
+
+## PR 32 の再レビューの軽微（未対応）
+
+- obs.rs `aura.malefic_counters` の尺度は 9。Malefic 4 枚 × 3 で最大 12（次に観測の並びを変えるときに 12 へ）。
+- rig.rs: 同じ手で同じ席のデッキを 2 回切り混ぜると Rig.top がずれる（今の筋では起きない）。
+- train/decks.py gear_swap: `cur` を部位で数える（今は deck_dist.py が元の装備を候補に足して避けている）。
+- 単体テストが無い: 新しいオーラの観測値、Rig.top（rig_from と shuffle_deck）。
