@@ -354,6 +354,7 @@ fn equip_playable_v2(g: &Game, p: u8, i: usize, phase: u8, main_ok: bool, strict
         FAM_LEVIA => levia::equip_playable(g, p, i, phase, main_ok, strict), // v2
         FAM_LEVIA_K3 => levia_k3::equip_playable(g, p, i, phase, main_ok, strict), // v2 K3
         FAM_VISERAI => viserai::equip_playable(g, p, i, phase, main_ok, strict), // v3
+        FAM_VISERAI_K5 => viserai_k5::equip_playable(g, p, i, phase, main_ok, strict), // v3 K5
         _ => false,
     }
 }
@@ -434,7 +435,7 @@ pub fn is_shortcut_action(card: CardId, from: u8) -> bool {
 /// CanPlayAsInstant（プレイを始める前）。
 pub fn can_play_as_instant(g: &Game, card: CardId, from: u8, _idx: u8) -> bool {
     match from {
-        F_EQUIP => matches!(card, GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS) || v11_k4::equip_is_instant(card) || levia_k3::equip_is_instant(card),
+        F_EQUIP => matches!(card, GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS) || v11_k4::equip_is_instant(card) || levia_k3::equip_is_instant(card) || viserai_k5::equip_is_instant(card),
         F_PLAY => match card {
             GOLDKISS_RUM | GATE_TO_IARATHAEL => true, // v2 K2: Gate の起動は Instant
             SAWBONES_DOCK_HAND_YELLOW => true,
@@ -458,7 +459,7 @@ pub fn resolved_ability_type(g: &Game, card: CardId, from: u8, _idx: u8) -> u8 {
     match from {
         F_EQUIP => match card {
             GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS => AT_I,
-            c if v11_k4::equip_is_instant(c) || levia_k3::equip_is_instant(c) => AT_I, // v2 K3: Flexors（種類 DR）
+            c if v11_k4::equip_is_instant(c) || levia_k3::equip_is_instant(c) || viserai_k5::equip_is_instant(c) => AT_I, // v2 K3: Flexors（種類 DR）、v3 K5: Snapdragon（AR）
             c if levia::is_mine(c) => levia::equip_ability_type(c), // v2: 武器は AA
             c if levia::is_weapon(c) => AT_AA, // v3: Reaping Blade
             _ => AT_A,
@@ -657,6 +658,7 @@ pub fn pay_zone_costs(g: &mut Game, card: CardId, from: u8, idx: u8) {
                     FAM_V11_K4 => v11_k4::pay_zone_costs_equip(g, c, p, i),
                     FAM_LEVIA => levia::pay_zone_costs_equip(g, c, p, i), // v2
                     FAM_VISERAI => viserai::pay_zone_costs_equip(g, c, p, i), // v3
+                    FAM_VISERAI_K5 => viserai_k5::pay_zone_costs_equip(g, c, p, i), // v3 K5
                     FAM_LEVIA_K3 => levia_k3::pay_zone_costs_equip(g, c, p, i), // v2 K3
                     _ => {}
                 },
@@ -846,6 +848,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_LEVIA => levia::play_ability(g, l), // v2
                 FAM_LEVIA_K3 => levia_k3::play_ability(g, l), // v2 K3
                 FAM_VISERAI => viserai::play_ability(g, l), // v3
+                FAM_VISERAI_K5 => viserai_k5::play_ability(g, l), // v3 K5
                 _ => {}
             },
         },
@@ -1054,7 +1057,7 @@ fn resolved_ability_type_layer(l: Layer) -> u8 {
     match l.from {
         F_EQUIP => match l.card {
             GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS => AT_I,
-            c if v11_k4::equip_is_instant(c) || levia_k3::equip_is_instant(c) => AT_I, // v2 K3: Flexors（種類 DR）
+            c if v11_k4::equip_is_instant(c) || levia_k3::equip_is_instant(c) || viserai_k5::equip_is_instant(c) => AT_I, // v2 K3: Flexors（種類 DR）、v3 K5: Snapdragon（AR）
             c if levia::is_weapon(c) => AT_AA, // v2
             _ => AT_A,
         },
@@ -1217,6 +1220,7 @@ pub fn attack_has_go_again(g: &Game) -> bool {
         return true;
     }
     if g.feat & FT_VISERAI != 0 && viserai::attack_go_again(g, a) { return true; } // v3: Viserai, Usurper
+    if g.feat & viserai_k5::FT_VISERAI_K5 != 0 && viserai_k5::attack_go_again(g) { return true; } // v3 K5: Snapdragon
     a.card == CONQUEROR_OF_THE_HIGH_SEAS_RED && high_tide(g, a.player) || v11_k4::attack_go_again(g, a)
 }
 

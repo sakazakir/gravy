@@ -43,6 +43,7 @@ pub fn is_my_op(op: u8) -> bool {
 pub fn combat_effect_active(_g: &Game, id: u8) -> bool {
     match id {
         E_STRENGTH => true, // IARCards.php:2361-2363
+        E_SNAP => true, // WTRShared.php:136
         _ => false,
     }
 }
@@ -85,6 +86,54 @@ pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from:
     })
 }
 
+// ======================= 装備 =======================
+/// 起動の窓（IsPlayable の種類 AR: A ステップ、または反応フェイズの Instant で手番側。CardDictionary.php:1950-1951、CoreLogic.php:2150）。
+#[inline]
+fn ar_window(g: &Game, p: u8, phase: u8) -> bool {
+    p == g.main && (phase == PH_A || (matches!(phase, PH_M | PH_A | PH_D | PH_INSTANT) && g.is_reaction_phase()))
+}
+
+/// 装備の起動（この担当の装備）。
+pub fn equip_playable(g: &Game, p: u8, i: usize, phase: u8, _main_ok: bool, _strict: bool) -> bool {
+    let e = g.p[p as usize].chr[i];
+    if e.status != 2 {
+        return false;
+    }
+    match e.card {
+        // Snapdragon Scalers（AR、コスト 0）: 今のリンクの攻撃がアクションカードの攻撃（AA）でコスト 1 以下のときだけ
+        // （IsPlayRestricted、CardDictionary.php:2488-2492）
+        SNAPDRAGON_SCALERS => {
+            ar_window(g, p, phase) && g.n_chain > 0 && {
+                let a = g.chain[0];
+                a.from != F_EQUIP && a.from != F_PLAY && ci(a.card).ty == TY_ATTACK && ci(a.card).cost <= 1
+            }
+        }
+        _ => false,
+    }
+}
+
+/// 起動が AP を使わない（AR）装備。
+#[inline]
+pub fn equip_is_instant(card: CardId) -> bool {
+    card == SNAPDRAGON_SCALERS
+}
+
+/// EquipPayAdditionalCosts: Snapdragon Scalers は破壊（CharacterAbilities.php:1098-1170 の一覧）。
+pub fn pay_zone_costs_equip(g: &mut Game, c: CardId, p: u8, i: usize) {
+    if c == SNAPDRAGON_SCALERS {
+        g.destroy_character(p, i);
+    }
+}
+
+/// DoesAttackHaveGoAgain の今ターンの効果の分（Snapdragon。武器の攻撃でなければ: CurrentEffectAbilities.php:1753-1770）。
+#[inline]
+pub fn attack_go_again(g: &Game) -> bool {
+    let m = g.main;
+    g.n_chain > 0
+        && g.chain[0].from != F_EQUIP
+        && g.eff[..g.n_eff as usize].iter().any(|e| e.id == E_SNAP && e.player == m && e.active)
+}
+
 // ======================= 追加コスト =======================
 /// 支払い中のカードの層（levia.rs の pending_layer と同じ探し方）。
 fn pending_layer(g: &mut Game) -> Option<&mut Layer> {
@@ -125,6 +174,17 @@ pub fn grave_replaced(g: &mut Game, card: CardId, player: u8, from: u8) -> bool 
 /// PlayAbility（手札・アーセナル・追放からのプレイ）。
 pub fn play_ability(g: &mut Game, l: Layer) {
     let p = l.player;
+    if l.from == F_EQUIP {
+        // WTRShared.php:316-318: 手番側に効果（今の攻撃に当たる。IsCombatEffectActive は常に真なのでリンクの終わりに消える）
+        if l.card == SNAPDRAGON_SCALERS {
+            g.add_effect(E_SNAP, g.main, 0);
+            let n = g.n_eff as usize;
+            if g.n_chain > 0 && n > 0 && g.eff[n - 1].id == E_SNAP {
+                g.eff[n - 1].active = true;
+            }
+        }
+        return;
+    }
     match l.card {
         // IARCards.php:1584-1594（beckoning_hunger の PlayAbility: 攻撃時の誘発）。処理は K1 の赤と同じ
         BECKONING_HUNGER_YELLOW => levia_k1::play_ability(g, l),

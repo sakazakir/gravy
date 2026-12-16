@@ -212,6 +212,9 @@ effects! {
     mod viserai_k5 {
         /// "consuming_strength_yellow": 次の攻撃 +2（IARCards.php:2357-2367。AddCurrentTurnEffectNextAttack）
         E_STRENGTH = 201, "consuming_strength_yellow", CONSUMING_STRENGTH_YELLOW, K1("eff.consuming_strength");
+        /// "snapdragon_scalers": 今の攻撃に go again（WTRShared.php:316-318、CombatEffectActive :136、DoesCurrentTurnEffectGrantGoAgain
+        /// CurrentEffectAbilities.php:1753-1770）
+        E_SNAP = 202, "snapdragon_scalers", SNAPDRAGON_SCALERS, K1("eff.snapdragon_scalers");
     }
 }
 
