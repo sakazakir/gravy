@@ -370,3 +370,14 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
   偽になる（CardLogic.php:277）ので、Talishar はチェインの無いときに今ターンの効果を見る判定（go again の有無など）で効果を数えうるが、
   エンジンは見ない。記録では差は出ていない。
 
+
+## v3 学習デッキの policy fuzz（2026-12-17、96 局 × 3 回。3 回目 94/96）
+- 直した: 複数選択（MULTICHOOSE*）を fuzz の道具が 1 手ずつ比べていた（policy_fuzz.py が組を 1 回で Talishar に送るようにした）、
+  Spoiled Skull・Permanent Interment の追放の 1 枚ずつの選択の正規化が "play from banish" になっていた（levia_k2::normalize_choose）、
+  Call to the Grave で Beast Within を探して切り混ぜた直後の Beast Within の誘発が上を追放する筋で、エンジンが Talishar の切り混ぜの
+  結果に合わせられなかった（Rig.top: ログの「deck was shuffled」の後の「X was banished.」を切り混ぜの後の上に置く。照合用だけ）。
+- 残る 2 局（直していない、どちらも Viserai が相手のターンにアーセナルから Deadwood Dirge を使う筋）:
+  - g7060 #108: 相手のターン（非 main）の Dirge は MZInds を PASSPARAMETER で渡す（ROSShared.php:263-271）。オーラが無いと ""
+    になり、CHOOSEMULTIZONE が選択肢 0 の画面で止まる（Talishar の詰み）。エンジンは選択を飛ばして解決する。
+  - g7065 #145: Dirge の層の上で、main（Levia）の Gate の起動をエンジンは出すが Talishar は出さない（対象 cleave_the_heavens_blue は
+    Blood Debt の AA、資源も足りる。理由は未調査。上の「Gate の対象」の既知のずれとは別）。

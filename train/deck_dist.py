@@ -120,6 +120,13 @@ class DeckDistribution:
         self.candidates = self.db.main_pool(pool_file)
         # v2: 装備の候補は基本のリストのヒーローに合うものだけ（Gravy に Levia の装備を付けない）
         self.equip_pool = self.db.equip_pool(pool_file, self.bases[0]["hero"] if self.bases else None)
+        # 基本のリストの装備も同じ部位の候補に入れる（プールに無い装備（例 Quickdodge Flexors）を付けたリストで、gear_swap が
+        # その部位を「今は空」とみなして 2 つ目の脚を足していた。Viserai 対 Levia の学習の予行で見つけた）
+        for b in self.bases:
+            for e in b.get("equip", []):
+                s = self.db.slot(e)
+                if s in self.equip_pool and e not in self.equip_pool[s]:
+                    self.equip_pool[s].append(e)
         self.seed = seed
         self.opp_ids = {deck_int_id(o) for o in self.opps}
         self.base_ids = {deck_int_id(b) for b in self.bases}

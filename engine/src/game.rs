@@ -461,12 +461,17 @@ pub struct Rig {
     pub n_die: u8,
     /// v3 I: Spoiled Skull の無作為の 1 枚（その名前のカードのどれか。0 なら無し。rig::rig_from がログから読む）
     pub pick: CardId,
+    /// 切り混ぜの直後にデッキの上から追放された（BanishTop）カード（上から順）。`top_player` のデッキを切り混ぜたとき、
+    /// その結果の上にこの順で置く（Call to the Grave で Beast Within を探して切り混ぜ → Beast Within の誘発が上を追放。fuzz で見つけた）
+    pub top: [CardId; 4],
+    pub n_top: u8,
+    pub top_player: u8,
 }
 
 impl Rig {
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.n_hand == 0 && self.n_grave == 0 && self.n_die == 0 && self.pick == 0
+        self.n_hand == 0 && self.n_grave == 0 && self.n_die == 0 && self.pick == 0 && self.n_top == 0
     }
 }
 

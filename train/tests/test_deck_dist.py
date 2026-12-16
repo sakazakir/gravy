@@ -190,3 +190,16 @@ def test_run_with_opps_meta_train_only(tmp_path):
     assert abs(sum(ck["deck_dist"]["opp_weights"]) - 1) < 1e-9
     with pytest.raises(SystemExit):  # holdout は選べない（argparse の choices）
         run.main(SMALL + ["--opps-meta", meta, "--opps-split", "holdout", "--out", str(tmp_path / "b"), "--iters", "1"])
+
+
+def test_gear_swap_keeps_one_item_per_slot():
+    """プールに無い装備（Quickdodge Flexors）を付けた基本のリストでも、装備の入れ替えで同じ部位が 2 つにならない
+    （Viserai 対 Levia の学習の予行で「装備の部位が重なる: spellbound_creepers」で止まった）。"""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    bases = [D.load(os.path.join(root, "data/decks/viserai_vs_levia_1207", f)) for f in ("v01.json", "v02.json", "v03.json")]
+    assert any("quickdodge_flexors" in b["equip"] for b in bases)
+    dist = DeckDistribution(bases, None, swap_max=0, gear_swap=1.0, n_variants=64, pool_file=os.path.join(root, "data/pool_viserai.txt"),
+                            seed=1, db=DB)
+    for x in dist._variants(1):
+        slots = [DB.slot(e) for e in x["equip"]]
+        assert len(slots) == len(set(slots)), x["equip"]

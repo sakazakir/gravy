@@ -315,6 +315,16 @@ impl Game {
             let j = self.rng.below(i + 1);
             d.c.swap(i, j);
         }
+        // 照合用（rig::rig_from）: Talishar の切り混ぜの結果の上のカードに合わせる。学習の対局では rig は空
+        if self.rig.n_top > 0 && self.rig.top_player == p {
+            let d = &mut self.p[p as usize].deck;
+            for k in 0..(self.rig.n_top as usize).min(n) {
+                if let Some(j) = (k..n).find(|&j| d.c[j] == self.rig.top[k]) {
+                    d.c.swap(k, j);
+                }
+            }
+            self.rig.n_top = 0;
+        }
     }
 
     /// 切り混ぜの後のデッキ順を外から上書きする（Talishar の記録の再生・照合用）。枚数が違えば false。

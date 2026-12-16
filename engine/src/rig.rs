@@ -174,6 +174,41 @@ pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
                 }
             }
         }
+        // 切り混ぜの直後にデッキの上から追放された（BanishTop）カード: ログで「Player N deck was shuffled」の後に出た「<名前> was banished.」。
+        // 色は次の追放・手札に増えたカードから決める（Beast Within は 6 以上のパワーのカードを追放から手札へ移す）
+        {
+            let mut after = false;
+            let mut names: Vec<String> = Vec::new();
+            for l in log.as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+                let t = strip_tags(l);
+                let t = t.trim();
+                if t.contains(&format!("Player {} deck was shuffled", k + 1)) {
+                    after = true;
+                    names.clear();
+                } else if after {
+                    if let Some(n) = t.strip_suffix(" was banished.") {
+                        names.push(n.to_string());
+                    }
+                }
+            }
+            if !names.is_empty() {
+                let mut cands: Vec<crate::types::CardId> = new_ban.iter().map(|&(c, _)| c).collect();
+                for &c in &hand_next {
+                    if hand_next.iter().filter(|&&x| x == c).count() > pl.hand.count(c) + cands.iter().filter(|&&x| x == c).count() {
+                        cands.push(c);
+                    }
+                }
+                r.top_player = k as u8;
+                for n in &names {
+                    if let Some(pos) = cands.iter().position(|&c| crate::cards_gen::CARDS[c as usize].name == n.as_str()) {
+                        if (r.n_top as usize) < r.top.len() {
+                            r.top[r.n_top as usize] = cands.remove(pos);
+                            r.n_top += 1;
+                        }
+                    }
+                }
+            }
+        }
         // 墓地から追放した添字: 今の墓地と次の墓地を前から突き合わせ、次に無い位置を「取り除かれた」とする（同じカードが 2 枚あっても
         // どちらの位置かが分かる）。追放に増えた順に、そのカードの取り除かれた位置を、その時点の添字（前に取り除いた分を詰めた値）にする
         let cur: Vec<crate::types::CardId> = pl.grave.as_slice().to_vec();

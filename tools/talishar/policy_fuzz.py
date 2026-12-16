@@ -194,15 +194,49 @@ def play_game(seed, sc, chooser, tal_dir, engine, max_steps, verbose=False, rng=
     logs = []        # 直近の Talishar のログ
     rows = []        # 集計用（状態の要約と入力）
     t0 = time.time()
+    multi = None     # 複数選択（multi_pool）の途中: {"pool": Talishar の 1 手, "picked": [(card, zone)…]}。エンジンは 1 枚ずつ選ぶ
     try:
         for k in range(max_steps):
-            tq = tal.send({"legal": True})
-            ts, tlegal = tq["state"], tq["legal"]
-            er = eng.send({"check": ts})
-            if er.get("synced"):
+            if multi is not None:
+                # 複数選択の途中: Talishar はまだ進めない（組を 1 回で送る）。エンジンだけ 1 枚ずつ進める
+                er = eng.send({})
+                pn = multi["pool"]["n"]
+                emap = {key(n): (i, n) for i, n in er["legal"]}
+                left = [it for it in multi["left"]]
+                ok_keys = {key({"card": it["card"], "t": "choose", "zone": it["zone"]}) for it in left}
+                if len(multi["picked"]) >= pn["min"]:
+                    ok_keys.add(key({"t": "pass"}))
+                if not set(emap) <= ok_keys or not emap:
+                    res["stop"] = {"kind": "legal", "class": "合法手の一覧", "k": k, "phase": ts["phase"] + "（複数選択の途中）",
+                                   "engine_only": sorted(set(emap) - ok_keys), "talishar_only": sorted(ok_keys - set(emap))}
+                    res["at"] = {"talishar": ts, "engine": er["state"], "engine_x": er["x"]}
+                    break
+            else:
+                tq = tal.send({"legal": True})
+                ts, tlegal = tq["state"], tq["legal"]
+                er = eng.send({"check": ts})
+            if multi is None and er.get("synced"):
                 res["synced"] += 1
             res["turns"] = ts.get("turn", 0)
-            if er["diff"]:
+            if multi is None and len(tlegal) == 1 and tlegal[0]["n"]["t"] == "multi_pool":
+                # 複数選択の始まり（record.py と同じく legal.php は選べるカードの一覧と枚数の範囲だけを返す）。エンジンの選択肢
+                # （1 枚ずつの choose とパス）が一覧のカードの集合と同じかを比べてから、1 枚ずつ選ぶ
+                pn = tlegal[0]["n"]
+                pool_keys = {key({"card": it["card"], "t": "choose", "zone": it["zone"]}) for it in pn["items"]}
+                if pn["min"] == 0:
+                    pool_keys.add(key({"t": "pass"}))
+                ekeys = {key(n) for _, n in er["legal"]}
+                # エンジンは組を 1 通りに数えるため、カード ID の昇順に選ぶ（後に組を作れるだけ残るカードだけを出す。viserai_h::legal_multi）。
+                # なので一覧の一部だけを出すことがある。一覧そのものの一致は replay が opts で比べる。ここは「一覧の外を出さない」だけを見る
+                if not er["diff"] and (not ekeys or not ekeys <= pool_keys):
+                    res["stop"] = {"kind": "legal", "class": "合法手の一覧", "k": k, "phase": ts["phase"] + "（複数選択）",
+                                   "engine_only": sorted(ekeys - pool_keys), "talishar_only": sorted(pool_keys - ekeys)}
+                    res["at"] = {"talishar": ts, "engine": er["state"], "engine_x": er["x"]}
+                    break
+                if not er["diff"]:
+                    multi = {"pool": tlegal[0], "picked": [], "left": list(pn["items"])}
+                    er["diff"] = []
+            if multi is None and er["diff"]:
                 res["stop"] = {"kind": "state", "class": classify(er["diff"]), "k": k, "diff": er["diff"][:8]}
                 res["at"] = {"talishar": ts, "engine": er["state"], "engine_x": er["x"],
                              "talishar_legal": [x["n"] for x in tlegal], "engine_legal": [n for _, n in er["legal"]]}
@@ -211,8 +245,8 @@ def play_game(seed, sc, chooser, tal_dir, engine, max_steps, verbose=False, rng=
                 res["stop"] = {"kind": "end", "winner": ts["winner"], "k": k}
                 res["winner"] = ts["winner"]
                 break
-            tmap = {key(x["n"]): x for x in tlegal}
             emap = {key(n): (i, n) for i, n in er["legal"]}
+            tmap = {key(x["n"]): x for x in tlegal} if multi is None else emap
             if set(tmap) != set(emap):
                 res["stop"] = {"kind": "legal", "class": "合法手の一覧", "k": k, "phase": ts["phase"],
                                "engine_only": sorted(set(emap) - set(tmap)), "talishar_only": sorted(set(tmap) - set(emap))}
@@ -257,7 +291,35 @@ def play_game(seed, sc, chooser, tal_dir, engine, max_steps, verbose=False, rng=
                          "allies": [len(ts["p1"]["allies"]), len(ts["p2"]["allies"])],
                          "gold": [ts["p1"]["items"].count("gold"), ts["p2"]["items"].count("gold")], "n": n})
             inputs.append({"k": k, "n": n, "idx": idx, "how": how, "p": prob})
-            r = tal.step_norm(n)
+            if multi is not None:
+                pn = multi["pool"]["n"]
+                if n.get("t") == "choose":
+                    it = next(x for x in multi["left"] if x["card"] == n.get("card") and x["zone"] == n.get("zone"))
+                    multi["left"].remove(it)
+                    multi["picked"].append(it)
+                    if pn.get("distinct"):
+                        nm = lambda c: c.rsplit("_", 1)[0] if c.rsplit("_", 1)[-1] in ("red", "yellow", "blue") else c
+                        multi["left"] = [x for x in multi["left"] if nm(x["card"]) != nm(it["card"])]
+                final = n.get("t") != "choose" or len(multi["picked"]) >= pn["max"] or not multi["left"]
+                if not final:
+                    e2 = eng.send({"a": idx})
+                    if "error" in e2:
+                        res["stop"] = {"kind": "engine_error", "k": k, "error": e2["error"], "n": n}
+                        break
+                    res["steps"] = k + 1
+                    continue
+                # 組を Talishar の生の入力に（同じ正規化のカードは一覧の前のものから使う。record.py と同じ）
+                raw_r, used, chk = multi["pool"]["r"], set(), []
+                for it in multi["picked"]:
+                    j = next(j for j, x in enumerate(pn["items"]) if j not in used and x == it)
+                    used.add(j)
+                    chk.append((j, raw_r["pool"][j]))
+                # 画面の入力（チェックボックス）は一覧の順で送られる（record.py も一覧の順に並べる）
+                chk = [c for _, c in sorted(chk)]
+                multi = None
+                r = tal.send({"p": raw_r["p"], "mode": 19, "chk": chk})
+            else:
+                r = tal.step_norm(n)
             logs.append({"k": k, "n": n, "log": r.get("log", [])})
             del logs[:-LOG_KEEP]
             if "error" in r:

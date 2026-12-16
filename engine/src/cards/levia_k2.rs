@@ -427,7 +427,8 @@ pub fn apply_choose(g: &mut Game, zone: u8, v: u8, card: CardId) -> bool {
 pub fn normalize_choose(g: &Game, zone: u8, card: CardId) -> Option<serde_json::Value> {
     match zone {
         // 決定キューの選択（Gate の対象）
-        Z_MYBANISH if matches!(g.phase, PH_CHOOSEMZ | PH_MAYCHOOSEMZ) => Some(serde_json::json!({"t": "choose", "zone": "mybanish", "card": ci(card).id})),
+        // v3: 複数選択（Spoiled Skull の MULTICHOOSEBANISH、Permanent Interment の追放）の 1 枚ずつの選択も choose
+        Z_MYBANISH if matches!(g.phase, PH_CHOOSEMZ | PH_MAYCHOOSEMZ) || crate::cards::viserai_i::is_my_phase(g.phase) || g.phase == crate::cards::viserai_h::PH_VH_MULTIBAN => Some(serde_json::json!({"t": "choose", "zone": "mybanish", "card": ci(card).id})),
         Z_MYBANISH => Some(serde_json::json!({"t": "play", "from": "banish", "card": ci(card).id})),
         Z_K2_MISC if (card as usize) < MODE_NAMES.len() => Some(serde_json::json!({"t": "button", "label": MODE_NAMES[card as usize]})),
         _ => None,
