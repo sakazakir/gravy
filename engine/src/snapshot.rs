@@ -356,6 +356,7 @@ pub fn normalize(&self, a: Action) -> Value {
         A_ALLY if crate::cards::v11_k3::is_ally_slot_prompt(g) => json!({"t": "choose", "zone": "myally", "card": id(g.p[p].allies[arg as usize].card), "slot": arg}), // v1.1 K3
         A_ALLY => json!({"t": "ally", "slot": arg, "card": id(g.p[p].allies[arg as usize].card)}),
         A_GRAVE => json!({"t": "play", "from": "grave", "card": id(a.card())}),
+        A_ARS_PLAY if g.phase == PH_B => json!({"t": "block", "from": "arsenal", "card": id(g.p[p].arsenal)}), // v3 K3: Ambush
         A_ARS_PLAY => json!({"t": "play", "from": "arsenal", "card": id(g.p[p].arsenal)}),
         A_TO_ARS => json!({"t": "arsenal", "card": id(a.card())}),
         A_PDECK => json!({"t": "bottom", "card": id(a.card())}),

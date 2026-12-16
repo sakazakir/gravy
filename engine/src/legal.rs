@@ -284,6 +284,10 @@ impl Game {
                         out.push(Action::with_card(A_HAND, c));
                     }
                 }
+                // v3 K3: Ambush（アーセナルから防御できる。CardDictionary.php:1849、GeneratedHasAmbush: このプールでは Overcrowded だけ）
+                if me.arsenal != 0 && cards::viserai_k3::has_ambush(me.arsenal) {
+                    out.push(Action::new(A_ARS_PLAY, 0));
+                }
                 for i in 0..me.n_chr as usize {
                     let e = me.chr[i];
                     if e.status != 0 && !e.on_chain && ci(e.card).block >= 0 && ci(e.card).ty == TY_EQUIP {
@@ -376,6 +380,14 @@ impl Game {
                 if c.card != 0 && crate::cards_gen::CARDS[c.card as usize].ty == TY_DR {
                     return true;
                 }
+            }
+        }
+        // v3 K3: 攻撃の反応（Pummel）も同じく CanPlayAsInstant が場所と制限を問わず真（CoreLogic.php:2150。反応フェイズで手番側）なので、
+        // 防御に出た連鎖上の Pummel があると、Pummel の制限（IsPlayRestricted）を満たす攻撃なら攻撃側は自動パスされない
+        // （記録 d b/g4105 #39 は攻撃のコスト 2 で止まる、a/g4012 #40 はコスト 1 で自動パス）
+        if self.feat & FT_VISERAI != 0 && p == self.main && (phase == PH_A || (matches!(phase, PH_M | PH_D | PH_INSTANT) && self.is_reaction_phase())) {
+            if cards::viserai_k3::chain_ar_playable(self) {
+                return true;
             }
         }
         // 連鎖上の装備（ブロックに出た Compass / Dead Threads）も IsPlayable("CC", $i) で Instant の能力として数える

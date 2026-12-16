@@ -40,6 +40,10 @@ pub const OP_V_PITCHDO: u8 = 155;
 pub const OP_V_SUBPITCH: u8 = 156;
 /// TAKEARCANE（p = ダメージ、last = 防いだ量）
 pub const OP_V_TAKEARCANE: u8 = 157;
+/// Await ArcaneHitEffect（ArcaneHitEffectAwait、DecisionQueue/AwaitEffects.php:599-605）: 与えたダメージ（FINALIZEDAMAGE の後の
+/// $dqVars[0] = 防いだ後の量。last）が 1 以上なら CS_ArcaneDamageDealt に足す。このプールに秘術のヒット時の効果は無い。
+/// v3 K3（担当 D）: Sigil of Suffering が読む（記録 d b/g4122: Fallen Herald で 0 になったら数えない）
+pub const OP_V_ARCHIT: u8 = 159;
 /// Await viserai_usurper（final）: SpecificLogic = 元のヒーローに戻る（IARCards.php:431-434）
 pub const OP_V_FORSAKE: u8 = 158;
 
@@ -118,7 +122,7 @@ pub fn card_play_triggers(g: &mut Game, card: CardId, from: u8) {
 
 // ======================= 秘術ダメージ =======================
 /// DealArcane（ARCWizard.php:197-260）の決定キューに積む経路（$fromQueue = false）。対象の種類 1（相手のヒーローだけ）。
-/// PASSPARAMETER・SETDQVAR・SETDQCONTEXT・ArcaneHitEffect の Await・ArcaneTargetsSelected は状態を変えないので積まない
+/// PASSPARAMETER・SETDQVAR・SETDQCONTEXT・ArcaneTargetsSelected は状態を変えないので積まない
 /// （このプールに秘術のヒット時の効果は無い）。
 pub fn deal_arcane(g: &mut Game, p: u8, dmg: u8) {
     if dmg == 0 {
@@ -126,6 +130,7 @@ pub fn deal_arcane(g: &mut Game, p: u8, dmg: u8) {
     }
     g.add_dq(OP_V_ARC_TARGET, p, 1, false);
     g.add_dq(OP_V_DEALARCANE, p, dmg as u16, true);
+    g.add_dq(OP_V_ARCHIT, p, 0, true);
 }
 
 /// Arcane Barrier の量（GeneratedArcaneBarrierAmount）。このプールの 3 枚。
@@ -318,11 +323,15 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 _ => 0,
             };
             let dmg = (f.p as i16 - prevented).max(0);
-            // ARCANEHITEFFECT（GameLogic.php:1867-1869）: 与えた側の CS_ArcaneDamageDealt に DealDamageAsync の戻り値（選んで防ぐ前の量）を足す。
-            // Talishar はダメージの解決の後に足すが、間で読むものは無いのでここで足す（v3 K3: Sigil of Suffering）
-            let src = 1 - pl;
-            g.p[src].arc_dealt = g.p[src].arc_dealt.saturating_add(dmg.clamp(0, 255) as u8);
             g.prepend_dq(OP_DEALDAMAGE, p, dmg as u16, false);
+            Ret::Static(last)
+        }
+        OP_V_ARCHIT => {
+            if let Lr::Num(d) = last {
+                if d > 0 {
+                    g.p[pl].arc_dealt = g.p[pl].arc_dealt.saturating_add(d.min(255) as u8);
+                }
+            }
             Ret::Static(last)
         }
         OP_V_FORSAKE => {

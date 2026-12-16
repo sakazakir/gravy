@@ -65,6 +65,23 @@ pub fn dr_blocked(g: &Game) -> bool {
     g.n_chain > 0 && g.chain[0].card == COMMAND_AND_CONQUER_RED
 }
 
+/// Pummel の制限（IsPlayRestricted、CardDictionary.php:2497-2505）を満たすか: 今のリンクの攻撃が Club・Hammer か、コスト 2 以上の攻撃アクション。
+/// CCS_AttackCost は X コストのカードだけが書くので、このプールでは -1 のまま。このプールに Club・Hammer の武器は無い。
+#[inline]
+fn pummel_ok(g: &Game) -> bool {
+    if g.n_chain == 0 {
+        return false;
+    }
+    let a = ci(g.chain[0].card);
+    a.ty == TY_ATTACK && a.cost >= 2
+}
+
+/// HasPlayableCard の連鎖の今のリンクのカード（AI/PlayerMacros.php:565-570 → IsPlayable("CC")）: 防御に出た Pummel は
+/// CanPlayAsInstant（CoreLogic.php:2150）で攻撃側に出せる扱い。呼ぶ側が反応フェイズと手番側を確かめる。
+pub fn chain_ar_playable(g: &Game) -> bool {
+    pummel_ok(g) && g.chain[..g.n_chain as usize].iter().any(|c| c.card == PUMMEL_RED)
+}
+
 /// IsPlayable（この担当のカードで共通の判定と違うもの）。None なら共通の判定。
 pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, _main_ok: bool, from: u8, strict: bool) -> Option<bool> {
     match c {
@@ -73,16 +90,21 @@ pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, _main_ok: bool, from
         // CCS_AttackCost は X コストのカードだけが書くので、このプールでは -1 のまま）
         PUMMEL_RED => {
             let window = phase == PH_A || (matches!(phase, PH_M | PH_A | PH_D | PH_INSTANT) && g.is_reaction_phase());
-            if p != g.main || !window || g.n_chain == 0 {
+            if p != g.main || !window {
                 return Some(false);
             }
-            let a = ci(g.chain[0].card);
-            let ok = a.ty == TY_ATTACK && a.cost >= 2;
+            let ok = pummel_ok(g);
             let excl = if from == F_HAND { c } else { 0 };
             Some(ok && (!strict || affordable(g, p, ci(c).cost, excl)))
         }
         _ => None,
     }
+}
+
+/// HasAmbush（CardDictionary.php:4556-4563、GeneratedHasAmbush.php）: アーセナルから防御できる。
+#[inline]
+pub fn has_ambush(c: CardId) -> bool {
+    c == OVERCROWDED_BLUE
 }
 
 // ======================= 追加コスト =======================
