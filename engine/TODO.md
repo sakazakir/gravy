@@ -298,3 +298,6 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
   CachedNumDefendedFromHand）と今の NumDefendedFromHand を見るが、ここでは今の値だけ（dominate の条件が途中で変わる局面で違いうる）。
 - 照合の記録 rec_l5・rec_l6 は /tmp/vk/l_scr/rec_sc.py（record.py のシナリオに Levia 側の Hunger・手札の担当 L のカード・相手の Quicken を足す）。
   config.rs は runner と同じく、開始局面の Hunger に Hunger の効果（EntersArenaAbility）を置くようにした。
+- ORDERTRIGGERS の並びは合法手で 24 個まで（legal.rs）。Malefic・Quicken・Runechant（や Malefic 赤黄・Runechant）の 3 種以上が同時に積まれると
+  Talishar の並び（例 105 個）が欠ける。記録 rec_l5 g9721 #31・g9733 #30、rec_l6 g9816 #35・g9834 #27（g9834 は Quicken なしでも起きる）。
+  行動番号の区間を広げる要がある（土台・行動の数の変更）。
