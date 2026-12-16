@@ -473,6 +473,14 @@ impl Game {
                 self.n_opts += 1;
             }
         }
+        // TriggerOrderIrrelevant（CoreLogic.php:3141-3171、GameLogic.php:3590・3600）: 順番が結果を変えない組だけなら聞かない。
+        // このプールで出る組は BLOODDEBT と INTIMIDATE だけ（同じ種類の重なりは uniq に数えない）。記録 v3 rec_c4 g3314 #19
+        if uniq == 2 && self.opts[..self.n_opts as usize].iter().all(|o| {
+            let k = o.idx() as CardId;
+            k == cards::levia::ORDER_KEY_BD || k == cards::levia_k3::ORDER_KEY_INT
+        }) {
+            uniq = 1;
+        }
         if uniq > 1 {
             self.prepend_dq(OP_APPLYORDER, p, 0, false);
             self.phase = PH_ORDERTRIG;
