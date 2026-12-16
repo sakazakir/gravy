@@ -540,6 +540,7 @@ pub(crate) mod py {
             Z_THEIRALLY => "theirally",
             Z_THEIRHERO => "theirchar",
             Z_EFFECT => "effect",
+            gravy_engine::cards::levia_k2::Z_K2_MISC => "k2mode",
             _ => "zone?",
         }
     }
@@ -575,6 +576,11 @@ pub(crate) mod py {
             A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => format!("{kind}:{}", card_name(a.arg() as u8)),
             // 裏向きで出る「デッキの上を破壊」（カードによらない番号。legal.rs opt_action_card）
             A_CHOOSE if a.zone() == Z_MYDECK && a.card() == 0 => format!("{kind}:mydeck:(top)"),
+            // 番号そのもののゾーン（Levia の許可の選択）: モードの名前（PR #30 再レビュー 軽微2）
+            A_CHOOSE if gravy_engine::view::is_mode_zone(a.zone()) => {
+                let m = gravy_engine::cards::levia_k2::MODE_NAMES.get(a.card() as usize).copied().unwrap_or("(unused)");
+                format!("{kind}:{}:{m}", zone_name(a.zone()))
+            }
             A_CHOOSE => format!("{kind}:{}:{}", zone_name(a.zone()), card_name(a.card())),
             // v2: 状態の違う同名の 2 組目以降（組の番号 1..=MAX_ALT とカード）
             A_ALT => format!("{kind}:{}:{}", a.alt_v(), card_name(a.card())),
@@ -711,7 +717,7 @@ pub(crate) mod py {
         m.add("GRAVY_MAX_CARD_ID", gravy_engine::types::MAX_CARD_ID)?;
         // A_CHOOSE で引数がカードでなく選択肢の番号そのもののゾーン（action_table ではカードの欄 -1、その他の引数に番号）
         m.add("GRAVY_CHOOSE_MODE_ARGS", gravy_engine::view::N_MODE_ARGS)?;
-        m.add("GRAVY_CHOOSE_MODE_ZONES", (0u8..16).filter(|&z| gravy_engine::view::is_mode_zone(z)).collect::<Vec<u8>>())?;
+        m.add("GRAVY_CHOOSE_MODE_ZONES", (0u8..16).filter(|&z| gravy_engine::view::is_mode_zone(z)).map(i64::from).collect::<Vec<i64>>())?;
         m.add("ENV_CLASSES", vec!["toy", "toy_big", "gravy"])?;
         Ok(())
     }

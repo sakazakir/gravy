@@ -171,7 +171,7 @@ def _mode_zones() -> frozenset:
     """(A_CHOOSE で引数が選択肢の番号そのもののゾーン, その番号の数)（エンジンから。PR #30 レビュー 重大1）。"""
     from .envs import _import_gravy_py
     gp = _import_gravy_py()
-    return frozenset(int(z) for z in getattr(gp, "GRAVY_CHOOSE_MODE_ZONES", [])), int(getattr(gp, "GRAVY_CHOOSE_MODE_ARGS", 0))
+    return frozenset(int(z) for z in gp.GRAVY_CHOOSE_MODE_ZONES), int(gp.GRAVY_CHOOSE_MODE_ARGS)  # 古い .so なら止める
 
 
 def _action_keys(info: dict) -> list:

@@ -62,6 +62,16 @@ def test_v3_layout_matches_its_checkpoint_shape():
     assert (CUR["obs_dim"], CUR["cobs_dim"], CUR["n_actions"]) == tuple(dims("gravy"))
 
 
+def _choose_kind() -> int:
+    """A_CHOOSE の種類の番号（エンジンの種類の名前から）。"""
+    from train.envs import _import_gravy_py
+
+    g = _import_gravy_py()
+    t = g.action_table()
+    i = next(i for i in range(len(t)) if g.gravy_action_name(i).startswith("choose:"))
+    return int(t[i, 0])
+
+
 def test_every_old_element_and_action_has_a_place():
     """古い観測の要素はすべて写る（写せない要素なし）。行動は表にあるカードの分がすべて写る（版 6 からは行動番号がカードのビューの
     関数なので番号は変わる。写った先は同じ名前の行動）。"""
@@ -75,7 +85,7 @@ def test_every_old_element_and_action_has_a_place():
     t = np.asarray(V3["action_table"])
     mz, n_mode = remap._mode_zones()
     # 番号そのもののゾーン（Levia の許可の選択）は番号 n_mode 個だけが使われる（PR #30 レビュー 重大1）
-    unused_mode = (t[:, 0] == 11) & np.isin(t[:, 1], list(mz)) & (t[:, 2] >= n_mode)
+    unused_mode = (t[:, 0] == _choose_kind()) & np.isin(t[:, 1], list(mz)) & (t[:, 2] >= n_mode)
     named = (t[:, 2] < len(V3["cards"])) & ~unused_mode
     assert set(ao.tolist()) == set(np.flatnonzero(named).tolist())
 
@@ -307,7 +317,7 @@ def test_v5_layout_is_e65161c_full_view():
     # 今の全行動に古い行動が 1 つずつ写る（番号そのもののゾーンの使われない番号を除く）
     t = np.asarray(CUR["action_table"])
     mz, n_mode = remap._mode_zones()
-    unused = int(((t[:, 0] == 11) & np.isin(t[:, 1], list(mz)) & (t[:, 3] >= n_mode)).sum())
+    unused = int(((t[:, 0] == _choose_kind()) & np.isin(t[:, 1], list(mz)) & (t[:, 3] >= n_mode)).sum())
     assert lost_a == 0 and len(an) == CUR["n_actions"] - unused and unused > 0
 
 

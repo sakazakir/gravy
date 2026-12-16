@@ -169,7 +169,12 @@ impl CardView {
         if n_eq > MAX_VIEW_SLOT_CARDS || n_al > MAX_VIEW_SLOT_CARDS {
             return Err(format!("ビューの装備 {n_eq}・Ally {n_al} が上限 {MAX_VIEW_SLOT_CARDS} を超える"));
         }
-        Ok(CardView::from_mask(&m, other))
+        let v = CardView::from_mask(&m, other);
+        // 番号そのもののゾーン（Levia の許可の選択）の番号が区間に収まること（トークンを常に入れるので普通は満たす）
+        if v.card_block() <= N_MODE_ARGS {
+            return Err(format!("ビューが小さすぎる（カードの区間 {} ≤ 許可の選択の番号の数 {N_MODE_ARGS}）", v.card_block()));
+        }
+        Ok(v)
     }
 
     /// Talishar のカード ID（文字列）の列から作る（`from_ids` と同じ。表に無い名前はエラー）。印 `OTHER_MARK`（"<other>"）が

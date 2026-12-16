@@ -304,6 +304,7 @@ def test_action_table_and_card_ids():
         elif k == "choose" and int(t[i, 1]) in g.GRAVY_CHOOSE_MODE_ZONES:
             # 番号そのもののゾーン（Levia の許可の選択）: カードの欄 -1、番号は 4 列目（PR #30 レビュー 重大1）
             assert t[i, 2] == -1 and t[i, 3] >= 0, (i, t[i])
+            assert nm.startswith("choose:k2mode:"), (i, nm)
         else:
             assert t[i, 2] >= 0, (i, k)
             # カードの行動の名前はカード名（choose はゾーン名とカード名）
