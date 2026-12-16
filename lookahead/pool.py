@@ -170,7 +170,8 @@ class PoolSearcher:
     # ---- 溜まりを 1 回進める ----
     @torch.inference_mode()
     def step(self, extra_obs: np.ndarray | None = None, extra_mask: np.ndarray | None = None):
-        """pump 1 回 + その行の推論と抽選（答えは次の step で渡す）。extra_obs/mask（本局の方策の行）を渡すと同じ推論にまとめ、
+        """pump 1 回 + その行の推論と抽選（答えは次の step で渡す）。pump は道が残っていても 0 行を返すことがある
+        （終わるかどうかは busy() / pool.pending() で見る）。extra_obs/mask（本局の方策の行）を渡すと同じ推論にまとめ、
         その logits（cpu）を返す。戻り値: (終わった根の dict のリスト, extra の logits か None)。"""
         t0 = time.time()
         out = self.pool.pump(self._ans_pol, self._ans_val)
@@ -230,9 +231,13 @@ class PoolSearcher:
         d["rows_per_infer"] = d["infer_rows"] / max(d["infer_calls"], 1)
         d["rows_per_value"] = d["val_rows"] / max(d["val_calls"], 1)
         st = getattr(self.pool, "stats", None)
-        if isinstance(st, dict) and st.get("lanes"):
-            d["depth_mean"] = st["depth_sum"] / st["lanes"]
-            d.update({k: st[k] for k in ("leaves_terminal", "leaves_cap")})
+        if callable(st):  # rust の RolloutPool はメソッド、ref は dict
+            st = st()
+        if isinstance(st, dict):
+            n_lanes = st.get("lanes", st.get("lanes_done", 0))
+            if n_lanes:
+                d["depth_mean"] = st["depth_sum"] / n_lanes
+                d.update({k: st[k] for k in ("leaves_terminal", "leaves_cap") if k in st})
         return d
 
 
@@ -240,7 +245,7 @@ class PoolSearcher:
 @torch.inference_mode()
 def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg: SearchConfig, threads: int = 1, cap=None,
               log=None, pool_kind: str = "ref", capacity: int = 256, device=None, pool=None, a_seat0_only: bool = False) -> dict:
-    """lookahead.compare.play と同じ対局・同じ結果の形。先読み（search / search1）は 1 つの PoolSearcher を両腕で共有し、
+    """lookahead.compare.play と同じ対局・同じ結果の形。先読み（search / search1）は 1 つの PoolSearcher を両腕で共有し（両腕とも探索のとき out["search"] は 2 腕の合計）、
     根を submit して待つ間ほかの局を進める（待っている局は行動 −1 で進めない）。
     a_seat0_only: 席を入れ替えた側（A が席 1）を打たない（A が席 0 = c のリストの局だけ。局の数は半分）。"""
     K = len(c_idx)

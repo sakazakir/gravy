@@ -157,12 +157,7 @@ class PyRolloutPool:
         moving = self.st == self.ACT
         if moving.any():
             acts = np.where(moving, self.act, -1)
-            n_skip = int((~moving).sum())
-            try:
-                self.env.step(acts)
-            except ValueError as e:
-                if f"非合法な行動が {n_skip} 局" not in str(e):
-                    raise
+            self.env.step(acts, skip_neg=True)  # 空いた枠（−1）は進めない。ほかの非合法はエラー
             self.stats["pumps"] += 1
             self.stats["lane_steps"] += int(moving.sum())
             self.depth[moving] += 1
