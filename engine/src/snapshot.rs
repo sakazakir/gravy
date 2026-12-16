@@ -390,7 +390,7 @@ pub fn normalize(&self, a: Action) -> Value {
         }
         A_EFFECT => {
             // v2 K1: 引数は効果 ID の下 6 ビット。選択肢から元の効果を引く
-            let e = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone == Z_EFFECT).map(|o| g.eff[o.idx as usize].id).find(|&e| e & 63 == arg).unwrap_or(arg);
+            let e = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone == Z_EFFECT).map(|o| g.eff[o.idx as usize].id).find(|&e| crate::effects::action_arg(e) == arg).unwrap_or(arg);
             json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(e))})
         }
         A_OPT => crate::cards::v11_k2::normalize_opt(g, arg), // v1.1 K2

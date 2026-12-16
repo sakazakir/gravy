@@ -1,0 +1,49 @@
+//! 今ターンの効果の宣言表（src/effects.rs）のテスト: 表から作った定数・名前・元のカード・観測の区間が、
+//! 表にする前（origin/main 6d9cf67）と同じであること。値は変更前のエンジンで測って固定した。
+
+use gravy_engine::cards::{effect_card, effect_name};
+use gravy_engine::obs::{obs_layout, OBS_DIM};
+
+/// FNV-1a（64 ビット）。
+fn fnv(h: &mut u64, b: &[u8]) {
+    for &x in b {
+        *h ^= x as u64;
+        *h = h.wrapping_mul(0x100000001b3);
+    }
+}
+
+/// 観測の区間（名前・長さ・最大値）の並びのハッシュ。
+fn layout_hash() -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    for (name, len, max) in obs_layout() {
+        fnv(&mut h, name.as_bytes());
+        fnv(&mut h, &[0]);
+        fnv(&mut h, &(len as u64).to_le_bytes());
+        fnv(&mut h, &[max]);
+    }
+    h
+}
+
+/// 全 ID（0..=255）の effect_name・effect_card のハッシュ。
+fn effect_table_hash() -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    for id in 0..=255u8 {
+        fnv(&mut h, &[id]);
+        fnv(&mut h, effect_name(id).as_bytes());
+        fnv(&mut h, &[0, effect_card(id)]);
+    }
+    h
+}
+
+#[test]
+fn obs_and_effect_tables_unchanged() {
+    let (l, e) = (layout_hash(), effect_table_hash());
+    println!("OBS_DIM {OBS_DIM} layout {l:#x} effects {e:#x}");
+    assert_eq!(OBS_DIM, OBS_DIM_BEFORE, "OBS_DIM が変わった");
+    assert_eq!(l, LAYOUT_BEFORE, "obs_layout の名前・長さ・並びが変わった");
+    assert_eq!(e, EFFECTS_BEFORE, "effect_name・effect_card が変わった");
+}
+
+const OBS_DIM_BEFORE: usize = 5808;
+const LAYOUT_BEFORE: u64 = 0x74a250b7390044d6;
+const EFFECTS_BEFORE: u64 = 0xf809c538ccc1e4d8;

@@ -18,19 +18,7 @@
 use super::*;
 
 // ---- 効果 ID（90 から。他の担当: 1-23、40-42、80）----
-/// Endless Maw の「この攻撃 +3」（MONShared.php:102,152）
-pub const E_MAW: u8 = 90;
-/// Dread Screamer の go again（CurrentEffectAbilities.php:1773-1775、MONShared.php:155）
-pub const E_SCREAM_R: u8 = 91;
-pub const E_SCREAM_B: u8 = 92;
-/// Bloodrush Bellow「Brute の攻撃 +2」（WTRShared.php:62,123。ターンの終わりまで残る: CurrentEffectAbilities.php:2151）
-pub const E_BELLOW: u8 = 93;
-/// "bloodrush_bellow_yellow-GOAGAIN"（CurrentEffectAbilities.php:1678。非アタックアクションの go again で消える）
-pub const E_BELLOW_GA: u8 = 94;
-/// Gauntlets of Tyrannical Rex「次の攻撃 +1」（SUPCards.php:1836-1845）
-pub const E_GAUNT: u8 = 95;
-/// Savage Sash「6 以上のパワーの攻撃アクションのコスト -1」（PlayAbilities.php:7、CurrentEffectAbilities.php:926-928。消えない）
-pub const E_SASH: u8 = 96;
+pub use crate::effects::levia::*; // 今ターンの効果の ID（E_*）は宣言表 src/effects.rs
 
 /// Blood Debt の誘発の印（Layer.ability。Layer.card は 0、Layer.idx は数えた枚数）
 pub const TRIG_BLOOD_DEBT: u8 = 253;
@@ -72,31 +60,6 @@ pub fn is_mine(c: u8) -> bool {
 #[inline]
 pub fn is_my_effect(id: u8) -> bool {
     (E_MAW..=E_SASH).contains(&id)
-}
-
-pub fn effect_name(id: u8) -> &'static str {
-    match id {
-        E_MAW => "endless_maw_red",
-        E_SCREAM_R => "dread_screamer_red",
-        E_SCREAM_B => "dread_screamer_blue",
-        E_BELLOW => "bloodrush_bellow_yellow",
-        E_BELLOW_GA => "bloodrush_bellow_yellow-GOAGAIN",
-        E_GAUNT => "gauntlets_of_tyrannical_rex",
-        E_SASH => "savage_sash",
-        _ => "?",
-    }
-}
-
-pub fn effect_card(id: u8) -> u8 {
-    match id {
-        E_MAW => ENDLESS_MAW_RED,
-        E_SCREAM_R => DREAD_SCREAMER_RED,
-        E_SCREAM_B => DREAD_SCREAMER_BLUE,
-        E_BELLOW | E_BELLOW_GA => BLOODRUSH_BELLOW_YELLOW,
-        E_GAUNT => GAUNTLETS_OF_TYRANNICAL_REX,
-        E_SASH => SAVAGE_SASH,
-        _ => 0,
-    }
 }
 
 /// CleanUpCombatEffects で消えるか（今の攻撃に当たり、ターンの終わりまで残る効果ではない）。

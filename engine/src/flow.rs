@@ -486,11 +486,11 @@ impl Game {
     /// continue_dq の毎回の前置きに乗るので分ける（PR #22 レビュー 重大5）。
     #[inline(never)]
     fn dmgprev_opts(&mut self, f: Frame) -> Ret {
-        // GetDamagePreventionIndices: このプールでは Sawbones の効果（CURRENTTURNEFFECTS）だけ
+        // GetDamagePreventionIndices: 宣言表で prevent の印の効果（Sawbones・Fallen Herald）
         self.n_opts = 0;
         for i in 0..self.n_eff as usize {
             let e = self.eff[i];
-            if (e.id == E_SAWBONES || cards::levia_k1::is_prevention(e.id)) && e.player == f.player {
+            if crate::effects::is_prevent(e.id) && e.player == f.player {
                 self.opts[self.n_opts as usize] = Opt { zone: Z_EFFECT, idx: i as u8 };
                 self.n_opts += 1;
             }

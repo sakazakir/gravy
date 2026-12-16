@@ -171,7 +171,7 @@ impl Game {
     #[inline]
     pub fn opt_base_action(&self, o: Opt) -> Action {
         if o.zone == Z_EFFECT {
-            Action::new(A_EFFECT, self.eff[o.idx as usize].id & 63) // v2 K1: 区間は 64（Fallen Herald 102 → 38）
+            Action::new(A_EFFECT, crate::effects::action_arg(self.eff[o.idx as usize].id)) // v2 K1: 区間は 64（Fallen Herald 102 → 38）
         } else {
             Action::choose(o.zone, self.opt_action_card(o))
         }
@@ -560,7 +560,7 @@ impl Game {
             A_EFFECT => {
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
-                    if o.zone == Z_EFFECT && self.eff[o.idx as usize].id & 63 == arg {
+                    if o.zone == Z_EFFECT && crate::effects::action_arg(self.eff[o.idx as usize].id) == arg {
                         self.continue_dq(Lr::Mz(Z_EFFECT, o.idx));
                         return;
                     }

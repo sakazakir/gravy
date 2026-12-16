@@ -217,7 +217,7 @@ pub const ACTION_BLOCKS: [usize; N_KINDS] = [
     32,                             // A_TARGET（0 ヒーロー、1+スロット）
     8,                              // A_BUTTON
     32,                             // A_ORDER（並びの番号）
-    64,                             // A_EFFECT（効果 ID）
+    crate::effects::A_EFFECT_SPAN,  // A_EFFECT（効果 ID の下 6 ビット）
     8,                              // A_OPT（v1.1 K2: OPT の並べ方）
     MAX_ALT as usize * MAX_CARD_ID, // A_ALT（v2: 状態の違う同名の 2 組目以降 × カード）
 ];

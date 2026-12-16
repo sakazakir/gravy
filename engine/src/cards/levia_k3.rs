@@ -9,14 +9,7 @@
 use super::*;
 
 // ---- 今ターンの効果（E_*、K3 の範囲 43〜63）----
-/// Battle Clearing Bellow「次の元のパワー 6 以上の攻撃 +6」（IARCards.php:2272-2291）。`uid` = 0 はまだ付いていない
-/// （AppliestoUniqueID が -1）、1 は付いた（EffectNeedsAttaching: 付くまで働かず、リンクの終わりにも消えない）
-pub const E_BCB: u8 = 43;
-/// Exorcism「次の攻撃 +3、ヒーローに命中したら相手の追放を全部裏向きに」（IARCards.php:4815-4845）
-pub const E_EXOR: u8 = 44;
-/// Quickdodge Flexors「元の防御値 2」（HNTShared.php:683-685、CardLogic.php:4614。チェインが閉じると消える:
-/// RemoveThisLinkEffects、CurrentEffectAbilities.php:661）
-pub const E_FLEX: u8 = 45;
+pub use crate::effects::levia_k3::*; // 今ターンの効果の ID（E_*）は宣言表 src/effects.rs
 
 // ---- 決定キューの操作（OP_*、K3 の範囲 225〜245）----
 /// CHARREADYORPASS（GameLogic.php:1579-1582。p = カード: その装備が使える状態でなければ PASS）
@@ -93,24 +86,6 @@ pub fn is_my_effect(id: u8) -> bool {
 #[inline]
 pub fn is_my_op(op: u8) -> bool {
     (225..=245).contains(&op)
-}
-
-pub fn effect_name(id: u8) -> &'static str {
-    match id {
-        E_BCB => "battle_clearing_bellow_blue",
-        E_EXOR => "exorcism_red",
-        E_FLEX => "quickdodge_flexors",
-        _ => "?",
-    }
-}
-
-pub fn effect_card(id: u8) -> u8 {
-    match id {
-        E_BCB => BATTLE_CLEARING_BELLOW_BLUE,
-        E_EXOR => EXORCISM_RED,
-        E_FLEX => QUICKDODGE_FLEXORS,
-        _ => 0,
-    }
 }
 
 /// CleanUpCombatEffects で消えるか。Battle Clearing Bellow は付いた後だけ（NetworkingLibraries.php:2286-2287: 付いていない
@@ -804,7 +779,3 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         _ => Ret::Static(last),
     }
 }
-
-/// 観測（obs.rs の v2k3 の区間）に出す効果。この並びが区間の並び。
-pub const OBS_EFF_IDS: [u8; 3] = [E_BCB, E_EXOR, E_FLEX];
-pub const OBS_EFF_NAMES: [&str; 3] = ["eff.battle_clearing_bellow", "eff.exorcism", "eff.quickdodge_flexors"];

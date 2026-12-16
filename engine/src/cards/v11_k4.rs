@@ -11,8 +11,7 @@
 
 use super::*;
 
-/// Give No Quarter の効果（"give_no_quarter_blue"）。`uid` = 残り回数（CardLogic.php:251-252 で 2 から）。
-pub const E_GNQ: u8 = 80;
+pub use crate::effects::v11_k4::*; // 今ターンの効果の ID（E_*）は宣言表 src/effects.rs
 
 /// Sea Floor Salvage の選択肢（Sunken Treasure と同じ探索。prompt_card だけ変える）
 pub const OP_K4_SALVAGE_OPTS: u8 = 220;
@@ -41,20 +40,6 @@ pub fn is_my_op(op: u8) -> bool {
 #[inline]
 pub fn is_my_effect(id: u8) -> bool {
     id == E_GNQ
-}
-
-pub fn effect_name(id: u8) -> &'static str {
-    match id {
-        E_GNQ => "give_no_quarter_blue",
-        _ => "?",
-    }
-}
-
-pub fn effect_card(id: u8) -> u8 {
-    match id {
-        E_GNQ => GIVE_NO_QUARTER_BLUE,
-        _ => 0,
-    }
 }
 
 /// 照合用の効果の鍵（snapshot.rs）: `名前/プレイヤー`。回数を持つ効果（Give No Quarter）だけ `/残り回数` を足して比べる

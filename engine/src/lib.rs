@@ -4,6 +4,7 @@
 pub mod cards;
 pub mod cards_gen;
 pub mod config;
+pub mod effects;
 pub mod flow;
 pub mod game;
 pub mod know;
