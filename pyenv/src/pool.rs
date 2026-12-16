@@ -118,6 +118,34 @@ pub struct LanePool {
     tp: rayon::ThreadPool,
     /// write_csr の 1 段目（密な観測）の置き場所（capacity × OBS、最初に確保）
     scratch: Vec<u8>,
+    /// write_csr の 1 段目で拾った非零（行ごとに SP_CAP まで。溢れた行は 2 段目で密な方から拾い直す）
+    sp_cols: Vec<u16>,
+    sp_vals: Vec<u8>,
+}
+
+/// write_csr の行ごとの非零の仮置きの上限（観測の非零は平均約 120、最大 189 を見た）
+const SP_CAP: usize = 512;
+
+/// 密な行の非零を (列, 値) で f に渡す。8 バイトずつ見て 0 の語を飛ばす（非零は約 2%）。
+#[inline]
+fn for_nonzero(o: &[u8], mut f: impl FnMut(usize, u8)) {
+    let mut base = 0usize;
+    let mut it = o.chunks_exact(8);
+    for ch in &mut it {
+        if u64::from_ne_bytes(ch.try_into().unwrap()) != 0 {
+            for (j, &x) in ch.iter().enumerate() {
+                if x != 0 {
+                    f(base + j, x);
+                }
+            }
+        }
+        base += 8;
+    }
+    for (j, &x) in it.remainder().iter().enumerate() {
+        if x != 0 {
+            f(base + j, x);
+        }
+    }
 }
 
 /// 生のポインタを rayon の中で行ごとの別々の範囲に書くための包み（範囲は ptr の前置和で重ならない）
@@ -207,6 +235,8 @@ impl LanePool {
             stats: PoolStats::default(),
             tp,
             scratch: vec![0u8; capacity * GravyEnv::OBS_DIM],
+            sp_cols: vec![0u16; capacity * SP_CAP],
+            sp_vals: vec![0u8; capacity * SP_CAP],
         })
     }
 
@@ -538,21 +568,33 @@ impl LanePool {
         let roots = &self.roots;
         let pol_rows = &self.pol_rows;
         let scratch = &mut self.scratch[..p * od];
-        // 1 段目: 密な観測を scratch に書き、行ごとの非零と合法手の数を数える（ptr[i+1], lptr[i+1] に一時的に入れる）
+        let spc = &mut self.sp_cols[..p * SP_CAP];
+        let spv = &mut self.sp_vals[..p * SP_CAP];
+        // 1 段目: 密な観測を scratch に書き、非零を仮置きに拾い、行ごとの非零と合法手の数を数える（ptr[i+1], lptr[i+1] に一時的に入れる）
         self.tp.install(|| {
             scratch
                 .par_chunks_mut(od)
+                .zip(spc.par_chunks_mut(SP_CAP))
+                .zip(spv.par_chunks_mut(SP_CAP))
                 .zip(b.ptr[1..=p].par_iter_mut())
                 .zip(b.lptr[1..=p].par_iter_mut())
                 .zip(b.keys[..p].par_iter_mut())
                 .zip(b.own[..p].par_iter_mut())
                 .zip(b.rid[..p].par_iter_mut())
                 .zip(pol_rows.par_iter())
-                .for_each(|((((((o, np_), nl), k), ow), r), &l)| {
+                .for_each(|((((((((o, sc), sv), np_), nl), k), ow), r), &l)| {
                     let ln = &lanes[l as usize];
                     let s = ln.env.g.to_act();
                     obs::write_policy_obs(&ln.env.g, s, o);
-                    *np_ = o.iter().filter(|&&x| x != 0).count() as i32;
+                    let mut n = 0usize;
+                    for_nonzero(o, |c, x| {
+                        if n < SP_CAP {
+                            sc[n] = c as u16;
+                            sv[n] = x;
+                        }
+                        n += 1;
+                    });
+                    *np_ = n as i32;
                     *nl = ln.env.legal.as_slice().len() as i32;
                     *k = crate::pool::pol_key(ln.rs, ln.w, ln.k);
                     *ow = (s == ln.me) as u8;
@@ -573,19 +615,23 @@ impl LanePool {
         let (pc, pv, pa) = (SendPtr(b.cols.as_mut_ptr()), SendPtr(b.vals.as_mut_ptr()), SendPtr(b.lact.as_mut_ptr()));
         let (ptr, lptr) = (&*b.ptr, &*b.lptr);
         let scratch = &self.scratch[..p * od];
+        let (spc, spv) = (&self.sp_cols[..p * SP_CAP], &self.sp_vals[..p * SP_CAP]);
         self.tp.install(|| {
             scratch.par_chunks(od).zip(pol_rows.par_iter()).enumerate().for_each(|(i, (o, &l))| {
                 let (pc, pv, pa) = (pc, pv, pa);
-                let mut j = ptr[i] as usize;
-                for (c, &x) in o.iter().enumerate() {
-                    if x != 0 {
-                        // 安全性: j は ptr[i]..ptr[i+1] の中（数えたのと同じ条件）、ほかの行と重ならない
-                        unsafe {
-                            *pc.0.add(j) = c as u16;
-                            *pv.0.add(j) = x;
-                        }
+                let (s0, n) = (ptr[i] as usize, (ptr[i + 1] - ptr[i]) as usize);
+                // 安全性: s0..s0+n はこの行の範囲（前置和）、ほかの行と重ならない
+                let (dc, dv) = unsafe { (std::slice::from_raw_parts_mut(pc.0.add(s0), n), std::slice::from_raw_parts_mut(pv.0.add(s0), n)) };
+                if n <= SP_CAP {
+                    dc.copy_from_slice(&spc[i * SP_CAP..i * SP_CAP + n]);
+                    dv.copy_from_slice(&spv[i * SP_CAP..i * SP_CAP + n]);
+                } else {
+                    let mut j = 0usize;
+                    for_nonzero(o, |c, x| {
+                        dc[j] = c as u16;
+                        dv[j] = x;
                         j += 1;
-                    }
+                    });
                 }
                 let ln = &lanes[l as usize];
                 let mut j = lptr[i] as usize;
