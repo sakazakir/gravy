@@ -311,10 +311,12 @@ def score(rows: dict) -> dict:
 
 def cmd_play(a):
     torch.set_num_threads(a.torch_threads)
-    agent = load_agent(a.ckpt)
+    agent = load_agent(a.ckpt, device=a.device)
     decks, lev = _decks(a.gravy, a.meta)
     pool = [D.dumps(x) for x in decks]
     cfg = SearchConfig(k=a.k, n=a.n, p_min=a.p_min, c_q=a.c_q, max_steps=a.max_steps, seed=a.seed * 7919 + 17)
+    if a.loop == "async":
+        return cmd_play_async(a, agent, decks, lev, cfg)
     s = None if a.searcher == "plain" else make_searcher(a.searcher, agent, cfg, norm_cap(CAP), pool, a.threads,
                                                          capacity=a.capacity)
     rows = play_gravy(agent, s, decks, len(lev), a.reps, 950_000 + a.seed, a.threads, log=lambda x: print(x, flush=True))
@@ -334,6 +336,34 @@ def cmd_play(a):
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         json.dump(dict(rec, result=rows["result"].tolist(), first=rows["first"].tolist(), listid=rows["listid"].tolist()),
                   open(a.out, "w"))
+
+
+def cmd_play_async(a, agent, decks, lev, cfg):
+    """pool / pool_ref を lookahead.pool.play_pool（根を待つ間ほかの局を進める対局ループ）で打つ。Gravy は席 0 の局だけ。
+    配牌の種は play_gravy と違う（強さは統計で比べる）。"""
+    from .pool import play_pool
+
+    if a.searcher not in ("pool", "pool_ref"):
+        raise SystemExit("--loop async は pool / pool_ref だけ")
+    K = len(lev) * a.reps
+    c_idx = np.zeros(K, np.int64)
+    o_idx = np.tile(np.arange(1, len(lev) + 1), a.reps).astype(np.int64)
+    kind = "rust" if a.searcher == "pool" else "ref"
+    rows = play_pool(agent, "search", "plain0", decks, c_idx, o_idx, 950_000 + a.seed, cfg, a.threads, cap=CAP,
+                     capacity=a.capacity, pool_kind=kind, a_seat0_only=True, device=a.device,
+                     log=lambda x: print(x, flush=True))
+    r = rows["result"].astype(float)
+    g = np.where(r > 0, 1.0, np.where(r < 0, 0.0, 1 / 3))
+    st = rows["search"]["search"]
+    rec = dict(searcher=a.searcher, loop="async", seed=a.seed, reps=a.reps, games=len(g), gravy_score=float(g.mean()),
+               se=float(g.std(ddof=1) / math.sqrt(len(g))), draws=int((r == 0).sum()), sec=round(rows["sec"], 1),
+               sec_per_game=round(rows["sec"] / len(g), 3), steps=rows["steps"], loops=rows["loops"],
+               torch_threads=a.torch_threads, threads=a.threads, capacity=a.capacity, device=a.device,
+               prof={k: (round(v, 3) if isinstance(v, float) else v) for k, v in st.items()})
+    print(json.dumps(rec, ensure_ascii=False, default=float), flush=True)
+    if a.out:
+        os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+        json.dump(dict(rec, result=rows["result"].tolist()), open(a.out, "w"), default=float)
 
 
 def main(argv=None):
@@ -359,6 +389,9 @@ def main(argv=None):
     q.add_argument("--chunk", type=int, default=16, help="1 回の choose に渡す根の数")
     p = sub.choices["play"]
     p.add_argument("--searcher", default="turn", choices=SEARCHERS)
+    p.add_argument("--loop", default="sync", choices=["sync", "async"],
+                   help="sync: 全局をそろえて 1 手ずつ（play_gravy）。async: pool の対局ループ（play_pool、根を待つ間ほかの局を進める）")
+    p.add_argument("--device", default="cpu")
     p.add_argument("--reps", type=int, default=4, help="Levia holdout の各リストと打つ回数（局数 = リスト数 × reps）")
     p.add_argument("--k", type=int, default=6)
     p.add_argument("--n", type=int, default=8)
