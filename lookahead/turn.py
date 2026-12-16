@@ -43,6 +43,11 @@ class SearchConfig:
     rollout_greedy: bool = False  # 試し打ちの中の手: False = 方策の分布から引く（温度 1）、True = 最大確率
     max_steps: int = 200  # 1 本の試し打ちの手の上限（超えたら葉として価値ネット）
     seed: int = 0
+    # 以下は lookahead/pool.py の PoolSearcher だけが使う（TurnSearcher は見ない。既定で今までと同じ）
+    rollout_greedy_me: bool = False  # 試し打ちの中で根の me の席の手だけ最大確率（相手は rollout_greedy に従う）
+    n_extra: int = 0  # 僅差の根に足す世界の数（0 = 足さない）
+    z_extend: float = 0.0  # 1 位と 2 位の点差 < z_extend·c_q·SE なら n_extra 世界を足す（SE は世界ごとの q の差から）
+    z_gate: float = 0.0  # 方策の 1 位と違う手に替えるのは、点差 > z_gate·c_q·SE のときだけ（0 = 関門なし）
 
 
 @dataclass
@@ -55,6 +60,8 @@ class SearchStats:
     leaves_value: int = 0
     leaves_terminal: int = 0
     leaves_cap: int = 0
+    extended: int = 0  # 僅差で世界を足した根（PoolSearcher の n_extra）
+    gated: int = 0  # 関門で方策の 1 位に戻した根（PoolSearcher の z_gate）
     sec: float = 0.0
     depth_hist: list = field(default_factory=list)  # 試し打ち 1 本の手の数
 

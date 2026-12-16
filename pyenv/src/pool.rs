@@ -495,6 +495,17 @@ impl LanePool {
         });
     }
 
+    /// 前回の pump が決めた方策の行ごとに、手番の席が根の me か（1 / 0）と根の rid を書く
+    /// （根ごとの設定で、試し打ちの自分の手だけ最大確率にする用）。
+    pub fn write_pol_own(&self, own: &mut [u8], rid: &mut [u64]) {
+        assert!(own.len() == self.pol_rows.len() && rid.len() == own.len());
+        for ((o, r), &l) in own.iter_mut().zip(rid.iter_mut()).zip(self.pol_rows.iter()) {
+            let ln = &self.lanes[l as usize];
+            *o = (ln.env.g.to_act() == ln.me) as u8;
+            *r = self.roots[ln.root as usize].rid;
+        }
+    }
+
     /// write_rows と同じで、時間を stats.sec に足す。
     pub fn write_rows_timed(&mut self, pol_obs: &mut [u8], pol_mask: &mut [u8], pol_key: &mut [u64], val_obs: &mut [u8], val_cobs: &mut [u8]) {
         let t0 = std::time::Instant::now();
@@ -582,7 +593,7 @@ pub mod py {
         }
 
         /// 前回の行への答え（pol_actions int64 (P,)、values float32 (V,)。最初は空）を渡して道を進め、dict を返す:
-        /// pol_obs u8 (P, OBS)、pol_mask u8 (P, A)、pol_key u64 (P,)、val_obs u8 (V, OBS)、val_cobs u8 (V, COBS)、
+        /// pol_obs u8 (P, OBS)、pol_mask u8 (P, A)、pol_key u64 (P,)、pol_own u8 (P,)（手番 == 根の me）、pol_rid u64 (P,)、val_obs u8 (V, OBS)、val_cobs u8 (V, COBS)、
         /// done [(rid, q float64 (K,), v float32 (K*N,))]。配列は呼ぶたびに新しく作る（次の pump で書き換わらない）。
         fn pump<'py>(&mut self, py: Python<'py>, pol_actions: PyReadonlyArray1<'_, i64>, values: PyReadonlyArray1<'_, f32>) -> PyResult<Bound<'py, PyDict>> {
             let a = pol_actions.as_slice().map_err(|_| PyValueError::new_err("pol_actions は連続した int64"))?;
@@ -609,6 +620,12 @@ pub mod py {
             d.set_item("pol_key", pk)?;
             d.set_item("val_obs", vo)?;
             d.set_item("val_cobs", vc)?;
+            let own = PyArray1::<u8>::zeros(py, [p], false);
+            let prid = PyArray1::<u64>::zeros(py, [p], false);
+            // 安全性: 作ったばかりの配列で、ほかに参照が無い。
+            self.core.write_pol_own(unsafe { own.as_slice_mut()? }, unsafe { prid.as_slice_mut()? });
+            d.set_item("pol_own", own)?;
+            d.set_item("pol_rid", prid)?;
             let lst = PyList::empty(py);
             for (rid, q, vv) in done {
                 lst.append(PyTuple::new(py, [rid.into_pyobject(py)?.into_any(), PyArray1::from_vec(py, q).into_any(), PyArray1::from_vec(py, vv).into_any()])?)?;

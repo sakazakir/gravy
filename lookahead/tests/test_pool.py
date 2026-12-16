@@ -216,3 +216,49 @@ def test_play_pool_rust_equals_ref():
     for key in ("result", "len", "a_seat"):
         assert rs[0][key].tolist() == rs[1][key].tolist(), key
     assert rs[0]["search"]["search"]["changed"] == rs[1]["search"]["search"]["changed"]
+
+
+def _choose(kind, cfg, roots, dpool, cap, per_root=None):
+    ag = _agent()
+    s = PoolSearcher(ag, cfg, cap, dpool, pool_kind=kind, capacity=16)
+    rr = _copy(roots)
+    if per_root is not None:
+        for r in rr:
+            r["cfg"] = per_root
+    acts = s.choose(rr)
+    assert s.pool.pending() == 0 and not s.busy()
+    return acts, rr, s
+
+
+def test_extra_worlds_gate_and_greedy_me():
+    """n_extra（僅差なら世界を足す）・z_gate（雑音の内なら替えない）・rollout_greedy_me（自分の手だけ最大確率）: rust と ref で同じ、
+    既定（全部 0）は今までと同じ q、根ごとの cfg でも同じ。"""
+    ag = _agent()
+    cap = norm_cap(dict(max_decisions=6000, max_rounds=30, life_win=False))
+    roots, dpool = _roots(ag, cap, n_env=4, times=(40, 70, 106))
+    base = SearchConfig(k=3, n=4, p_min=0.0, seed=5)
+    _, r0, _ = _choose("rust", base, roots, dpool, cap)
+    ext = SearchConfig(k=3, n=4, p_min=0.0, seed=5, n_extra=4, z_extend=1e9)  # 全部の根に 4 世界を足す
+    acts_r, rr, sr = _choose("rust", ext, roots, dpool, cap)
+    acts_f, rf, _ = _choose("ref", ext, roots, dpool, cap)
+    assert acts_r == acts_f and sr.stats.extended == sr.stats.searches > 0
+    for a, b, c in zip(r0, rr, rf):
+        if "q" in b:
+            np.testing.assert_allclose(b["q"], c["q"], atol=1e-5)
+            assert not np.allclose(a["q"], b["q"])  # 8 世界の平均（最初の 4 世界は同じ、足した 4 世界は別の種）
+    # 関門を無限にすると方策の 1 位から替えない
+    _, rg, sg = _choose("rust", SearchConfig(k=3, n=4, p_min=0.0, seed=5, z_gate=1e9), roots, dpool, cap)
+    assert sg.stats.changed == 0 and all(int(r["action"]) == int(r["cands"][0]) for r in rg if "q" in r)
+    # 自分の手だけ最大確率: rust == ref、根ごとの cfg（self.cfg は既定）でも同じ
+    gm = SearchConfig(k=3, n=4, p_min=0.0, seed=5, rollout_greedy_me=True)
+    a1, x1, _ = _choose("rust", gm, roots, dpool, cap)
+    a2, x2, _ = _choose("ref", gm, roots, dpool, cap)
+    a3, x3, _ = _choose("rust", base, roots, dpool, cap, per_root=gm)
+    assert a1 == a2 == a3
+    diff = False
+    for a, b, c, d in zip(x1, x2, x3, r0):
+        if "q" in a:
+            np.testing.assert_allclose(a["q"], b["q"], atol=1e-5)
+            np.testing.assert_allclose(a["q"], c["q"], atol=1e-5)
+            diff |= not np.allclose(a["q"], d["q"])
+    assert diff

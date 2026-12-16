@@ -114,6 +114,7 @@ class PoolSearcher:
         self._ans_pol = np.zeros(0, np.int64)
         self._ans_val = np.zeros(0, np.float32)
         self._roots: dict[int, dict] = {}
+        self._any_greedy_me = False  # 根ごとの cfg（r["cfg"]）に rollout_greedy_me があるか
 
     # ---- 推論 ----
     @torch.inference_mode()
@@ -127,15 +128,21 @@ class PoolSearcher:
         return self.agent.value(torch.from_numpy(obs).to(dev), torch.from_numpy(cobs).to(dev)).float().cpu().numpy()
 
     # ---- 根 ----
-    def candidates(self, logits_row: torch.Tensor) -> np.ndarray:
+    def candidates(self, logits_row: torch.Tensor, cfg: SearchConfig | None = None) -> np.ndarray:
+        cfg = cfg or self.cfg
         p = torch.softmax(logits_row.detach().float().cpu(), -1).numpy()
-        order = np.argsort(-p)[: self.cfg.k]
-        keep = [order[0]] + [a for a in order[1:] if p[a] >= self.cfg.p_min and p[a] > 0.0]
+        order = np.argsort(-p)[: cfg.k]
+        keep = [order[0]] + [a for a in order[1:] if p[a] >= cfg.p_min and p[a] > 0.0]
         return np.asarray(keep, dtype=np.int64)
 
     def submit(self, r: dict) -> int | None:
-        """根 r（rec, base_seed, me, my_turn, logits）を入れる。迷っていなければ入れずに None（r["action"] に最大確率の手）。"""
-        cands = self.candidates(r["logits"])
+        """根 r（rec, base_seed, me, my_turn, logits）を入れる。迷っていなければ入れずに None（r["action"] に最大確率の手）。
+        r["cfg"]（SearchConfig）があればその根だけ k・n・p_min・c_q・max_steps をそれで決める（新旧の探索の直接対戦用。
+        rollout_greedy と seed は溜まり全体で self.cfg のもの）。"""
+        cfg = r.get("cfg") or self.cfg
+        cands = self.candidates(r["logits"], cfg)
+        if r.get("cfg") is not None and r["cfg"].rollout_greedy_me:
+            self._any_greedy_me = True
         r["cands"] = cands
         if len(cands) < 2:
             r["action"] = int(cands[0])
@@ -146,7 +153,7 @@ class PoolSearcher:
         owner = me if r["my_turn"] else 1 - me
         seed = self.root_seed(self._n_submit)
         self._n_submit += 1
-        rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, self.cfg.n, seed, self.cfg.max_steps)
+        rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps)
         self._roots[rid] = r
         return rid
 
@@ -154,15 +161,57 @@ class PoolSearcher:
         """i 番目に入れた根の種（決定化の世界は world_seed(root_mix(プールの種, この種), w)、rust と ref で同じ）。"""
         return (self.cfg.seed * 0x9E3779B1 + i * 1_000_003 + 12345) & ((1 << 63) - 1)
 
-    def _resolve(self, rid: int, q: np.ndarray) -> dict:
+    def _resolve(self, rid: int, q: np.ndarray, v: np.ndarray | None = None) -> dict | None:
+        """根が終わった。cfg.n_extra > 0 で僅差なら、別の種の世界を足して submit し直して None（終わるまで待つ）。"""
         r = self._roots.pop(rid)
+        cfg = r.get("cfg") or self.cfg
         logp = torch.log_softmax(r["logits"].detach().float().cpu(), -1).numpy()[r["cands"]]
-        best = int(np.argmax(logp + self.cfg.c_q * q))
+        K = len(r["cands"])
+        if v is not None and (cfg.n_extra > 0 or cfg.z_gate > 0):
+            v = np.asarray(v, np.float64).reshape(K, -1)
+            if "v_prev" in r:
+                v = np.concatenate([r.pop("v_prev"), v], axis=1)
+            q = v.mean(1)
+            sc = logp + cfg.c_q * q
+            order = np.argsort(-sc)
+            b, s2 = int(order[0]), int(order[1])
+            nw = v.shape[1]
+
+            def se(i, j):
+                return float((v[i] - v[j]).std(ddof=1) / np.sqrt(nw)) if nw > 1 else float("inf")
+
+            if cfg.n_extra > 0 and not r.get("extended") and sc[b] - sc[s2] < cfg.z_extend * cfg.c_q * se(b, s2):
+                r["v_prev"] = v
+                r["extended"] = True
+                self.stats.extended += 1
+                me = int(r["me"])
+                owner = me if r["my_turn"] else 1 - me
+                seed = self.root_seed(self._n_submit)
+                self._n_submit += 1
+                nrid = self.pool.submit(r["rec"], r["base_seed"], me, owner, r["cands"], cfg.n_extra, seed, cfg.max_steps)
+                self._roots[nrid] = r
+                return None
+            if cfg.z_gate > 0 and b != 0 and sc[b] - sc[0] <= cfg.z_gate * cfg.c_q * se(b, 0):
+                b = 0  # 方策の 1 位（候補の先頭）との差が雑音の内 → 替えない
+                self.stats.gated += 1
+            best = b
+        else:
+            best = int(np.argmax(logp + cfg.c_q * q))
         r["q"] = np.asarray(q, np.float64)
         r["action"] = int(r["cands"][best])
         if best != 0:
             self.stats.changed += 1
         return r
+
+    def _greedy_me_rows(self, out: dict) -> np.ndarray | None:
+        """rollout_greedy_me の根の、me の席の方策の行（bool (P,)）。どの根も使っていなければ None。"""
+        if not (self.cfg.rollout_greedy_me or self._any_greedy_me):
+            return None
+        own = out["pol_own"].astype(bool)
+        if not self._any_greedy_me:
+            return own
+        flag = np.array([bool((self._roots[int(x)].get("cfg") or self.cfg).rollout_greedy_me) for x in out["pol_rid"]], bool)
+        return own & flag
 
     def busy(self) -> bool:
         return bool(self._roots)
@@ -178,7 +227,7 @@ class PoolSearcher:
         t1 = time.time()
         self.prof["t_pool"] += t1 - t0
         self.stats.rollout_steps += 1
-        done = [self._resolve(rid, q) for rid, q, _v in out["done"]]
+        done = [r for r in (self._resolve(rid, q, v) for rid, q, v in out["done"]) if r is not None]
         po, pm = out["pol_obs"], out["pol_mask"]
         P = len(po)
         E = 0 if extra_obs is None else len(extra_obs)
@@ -202,6 +251,10 @@ class PoolSearcher:
                 else:
                     a = sample_gumbel(lg[E:], keys_to_tensor(out["pol_key"], self.device),
                                       torch.from_numpy(pm).to(self.device))
+                    gm = self._greedy_me_rows(out)
+                    if gm is not None:
+                        g = torch.from_numpy(gm).to(self.device)
+                        a = torch.where(g, lg[E:].argmax(-1), a)
                 acts = a.cpu().numpy().astype(np.int64)
             t1 = time.time()
             self.prof["t_sample"] += t1 - t2
@@ -244,10 +297,12 @@ class PoolSearcher:
 # ---- 対局ループ ----
 @torch.inference_mode()
 def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg: SearchConfig, threads: int = 1, cap=None,
-              log=None, pool_kind: str = "ref", capacity: int = 256, device=None, pool=None, a_seat0_only: bool = False) -> dict:
+              log=None, pool_kind: str = "ref", capacity: int = 256, device=None, pool=None, a_seat0_only: bool = False,
+              cfg_b: SearchConfig | None = None) -> dict:
     """lookahead.compare.play と同じ対局・同じ結果の形。先読み（search / search1）は 1 つの PoolSearcher を両腕で共有し（両腕とも探索のとき out["search"] は 2 腕の合計）、
     根を submit して待つ間ほかの局を進める（待っている局は行動 −1 で進めない）。
-    a_seat0_only: 席を入れ替えた側（A が席 1）を打たない（A が席 0 = c のリストの局だけ。局の数は半分）。"""
+    a_seat0_only: 席を入れ替えた側（A が席 1）を打たない（A が席 0 = c のリストの局だけ。局の数は半分）。
+    cfg_b: B の腕（arm_b が search / search1）の根だけこの設定で探索する（k・n・p_min・c_q・max_steps。新旧の直接対戦用）。"""
     K = len(c_idx)
     n, G = (K if a_seat0_only else 2 * K), 1
     cap = norm_cap(cap or DEFAULT_CAP)
@@ -320,6 +375,8 @@ def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg
                         if arm == "search1" else None
                     for k, j in enumerate(idx):
                         r = dict(rec=recs[int(j)], base_seed=base_seed, me=int(env.seat[j]), my_turn=int(obs_mt[k]), logits=lg[k])
+                        if cfg_b is not None and m is not a_turn:  # B の腕の根だけ cfg_b
+                            r["cfg"] = cfg_b
                         rid = S.submit(r)
                         if rid is None:
                             pend[j] = int(samp[k]) if samp is not None else r["action"]

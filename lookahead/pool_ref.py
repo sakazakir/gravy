@@ -191,6 +191,8 @@ class PyRolloutPool:
         keys = np.array([pol_key(self.rs[int(self.rid[s])], int(self.wi[s]), int(self.kdec[s])) for s in ps], np.uint64)
         out = dict(
             pol_obs=self.env.obs[ps].copy(), pol_mask=self.env.mask[ps].copy(), pol_key=keys,
+            pol_own=np.array([self.env.seat[s] == self.roots[int(self.rid[s])].me for s in ps], np.uint8),
+            pol_rid=np.array([int(self.rid[s]) for s in ps], np.uint64),
             val_obs=self.env.obs[vs].copy(), val_cobs=self.env.cobs[vs].copy(),
             done=[],
         )
