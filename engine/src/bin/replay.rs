@@ -50,8 +50,8 @@ fn sync_decks(g: &mut Game, t: &Value, shuffled: [bool; 2]) {
             continue;
         }
         if let Some(a) = t[*p]["deck"].as_array() {
-            let ids: Vec<u8> = a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x.as_str().unwrap_or(""))).collect();
-            let cur: Vec<u8> = g.p[k].deck.as_slice().to_vec();
+            let ids: Vec<gravy_engine::types::CardId> = a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x.as_str().unwrap_or(""))).collect();
+            let cur: Vec<gravy_engine::types::CardId> = g.p[k].deck.as_slice().to_vec();
             let mut a1 = ids.clone();
             let mut b1 = cur.clone();
             a1.sort_unstable();
@@ -65,7 +65,7 @@ fn sync_decks(g: &mut Game, t: &Value, shuffled: [bool; 2]) {
 
 /// 1 局を再生。戻り値: (一致した手数, 止まった理由)
 /// 複数選択の組（エンジンの 1 枚ずつの選び方を最後までたどる）を、記録の正規化入力と同じ文字列にして集める。
-fn multi_sets(g: &Game, path: &mut Vec<u8>, out: &mut BTreeSet<String>) {
+fn multi_sets(g: &Game, path: &mut Vec<gravy_engine::types::CardId>, out: &mut BTreeSet<String>) {
     let mut l = ActionList::default();
     g.legal(&mut l);
     for &a in l.as_slice() {
@@ -151,7 +151,7 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
             if pool["t"] == "multi_pool" {
                 // 記録は選べるカードの一覧と枚数の範囲だけを持つ（legal.php）。エンジンの選択肢（墓地の表向きのカード）と名前の多重集合で比べる
                 let mut tn: Vec<String> = pool["items"].as_array().map(|a| a.iter().map(|x| x["card"].as_str().unwrap_or("").to_string() + if x["down"] == true { "(down)" } else { "" }).collect()).unwrap_or_default();
-                let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone == Z_MYGRAVE).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize].id.to_string()).collect();
+                let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == Z_MYGRAVE).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize].id.to_string()).collect();
                 tn.sort();
                 en.sort();
                 if tn != en || pool["min"] != 6 || pool["max"] != 6 {
@@ -165,7 +165,7 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
                     return (matched, format!("合法手 #{} (複数選択): engine {} 組 / talishar {} 組", row["k"], ek.len(), tk.len()));
                 }
             }
-            let mut ids: Vec<u8> = row["input"]["items"].as_array().map(|a| a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x["card"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
+            let mut ids: Vec<gravy_engine::types::CardId> = row["input"]["items"].as_array().map(|a| a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x["card"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
             ids.sort();
             if let Some(next) = rows.get(ri + 1) {
                 g.rig = rig_from(&g, &row["log"], &next["state"]);

@@ -34,7 +34,7 @@ pub const F_BANISH: u8 = 7; // v2 K2: 追放領域からプレイ（idx = 追放
 /// 装備（ヒーロー含む）1 枠。Talishar の CharacterPieces の一部。
 #[derive(Clone, Copy, Default)]
 pub struct Equip {
-    pub card: u8,
+    pub card: CardId,
     pub status: u8, // 2 使える、1 使用済み、0 破壊
     pub def_counters: i8,
     pub uses: u8,
@@ -45,7 +45,7 @@ pub struct Equip {
 /// Ally 1 体。Talishar の AllyPieces の一部。
 #[derive(Clone, Copy, Default)]
 pub struct Ally {
-    pub card: u8,
+    pub card: CardId,
     pub status: u8, // 2 使える、1 使用済み
     pub life: i8,
     pub tapped: bool,
@@ -73,7 +73,7 @@ pub use crate::effects::base::*;
 pub struct Layer {
     pub kind: u8,
     pub player: u8,
-    pub card: u8,
+    pub card: CardId,
     pub from: u8,
     pub idx: u8, // プレイ元の添字（装備スロット、Ally スロット、アイテム位置）
     pub ability: u8, // 能力の種類（BTN_*）や誘発の引数
@@ -102,7 +102,7 @@ pub const AB_NONE: u8 = 255;
 /// コンバットチェインのカード（Talishar の combatChain / chainLinks の 1 枚）。
 #[derive(Clone, Copy, Default)]
 pub struct ChainCard {
-    pub card: u8,
+    pub card: CardId,
     pub player: u8,
     pub from: u8,
     pub idx: u8,
@@ -117,9 +117,34 @@ pub struct ChainCard {
 pub struct Frame {
     pub op: u8,
     pub player: u8,
+    /// 引数。カードを持つ項目は下 12 ビットがカード ID（`dq_card`。Jittery の元のカード・OP_GOESWHERE の解決したカードなど）。
+    /// OP_GOESWHERE・OP_GOAGAIN は `dq_enc_dest` の形（カード | from<<12 | Instant<<15）
     pub p: u16,
     pub sub: bool,
 }
+
+/// OP_GOESWHERE・OP_GOAGAIN の Frame::p: カード(12 ビット = CARD_BITS) | from(3 ビット、F_*)<<12 | Instant/Ability<<15。
+#[inline]
+pub const fn dq_enc_dest(card: CardId, from: u8, instant: bool) -> u16 {
+    debug_assert!(card as u32 <= CARD_MASK && from < 8);
+    (card & CARD_MASK as u16) | ((from as u16 & 7) << CARD_BITS) | ((instant as u16) << 15)
+}
+/// Frame::p のカード（下 12 ビット）。
+#[inline]
+pub const fn dq_card(p: u16) -> CardId {
+    p & CARD_MASK as u16
+}
+/// `dq_enc_dest` の from。
+#[inline]
+pub const fn dq_from(p: u16) -> u8 {
+    ((p >> CARD_BITS) & 7) as u8
+}
+/// `dq_enc_dest` の Instant/Ability。
+#[inline]
+pub const fn dq_instant(p: u16) -> bool {
+    p >> 15 != 0
+}
+const _: () = assert!(CARD_BITS + 3 + 1 == 16 && F_BANISH < 8);
 
 /// 決定キューの「直前の結果」（Talishar の $lastResult）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -130,16 +155,41 @@ pub enum Lr {
     Yes,
     No,
     Invalid, // "-1"
-    Mz(u8, u8), // ゾーン, 添字
+    Mz(u8, u16), // ゾーン, 添字（Opt と同じ。カード ID・番号のこともある）
     Num(i16),
-    Card(u8),
+    Card(CardId),
 }
 
-/// 選択肢 1 つ（Talishar の MZ 文字列 "MYHAND-2" など）。
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+/// 選択肢 1 つ（Talishar の MZ 文字列 "MYHAND-2" など）。ゾーン（Z_*。levia_k2 の選び終えた印 0xF0 も）と添字
+/// （ゾーンの位置か、カード ID（Z_OPT・誘発の順番の鍵 ORDER_KEY_* も）か、番号そのもの（Z_K2_MISC））。
+/// MAX_OPTS 個並ぶので、添字はバイト列で持って 3 バイト・境界 1 にする（u16 のままだと詰め物で 4 バイト）。
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Opt {
-    pub zone: u8,
-    pub idx: u8,
+    zone: u8,
+    idx: [u8; 2],
+}
+
+impl Opt {
+    #[inline]
+    pub const fn new(zone: u8, idx: u16) -> Opt {
+        Opt { zone, idx: idx.to_le_bytes() }
+    }
+    /// ゾーン（Z_*）。
+    #[inline]
+    pub const fn zone(self) -> u8 {
+        self.zone
+    }
+    /// 添字（位置・カード ID・番号）。
+    #[inline]
+    pub const fn idx(self) -> u16 {
+        u16::from_le_bytes(self.idx)
+    }
+}
+
+impl core::fmt::Debug for Opt {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Opt {{ zone: {}, idx: {} }}", self.zone(), self.idx())
+    }
 }
 
 /// フェイズ（Talishar の $turn[0]）。
@@ -214,7 +264,7 @@ pub struct Player {
     /// v2 K3: 印（cards/levia_k3.rs の PF_*。Quickdodge Flexors の破壊予定）と、Base of the Mountain の誘発で追放した枚数（解決の間だけ）
     pub k3_flags: u8,
     pub k3_mountain: u8,
-    pub arsenal: u8,
+    pub arsenal: CardId,
     pub arsenal_up: bool,
     pub chr: [Equip; 6],
     pub n_chr: u8,
@@ -276,9 +326,9 @@ pub struct Game {
     pub dqvar: [Lr; 2],
     pub opts: [Opt; MAX_OPTS],
     pub n_opts: u8,
-    pub prompt_card: u8, // 選択の文脈になっているカード（自動選択の判定と照合用）
+    pub prompt_card: CardId, // 選択の文脈になっているカード（自動選択の判定と照合用）
     // 支払い中のプレイ（Talishar の turn[3..7] と RESUMEPAYING/RESUMEPLAY の引数）
-    pub pend_card: u8,
+    pub pend_card: CardId,
     pub pend_from: u8,
     pub pend_idx: u8,
     pub pend_ability: u8,
@@ -313,7 +363,7 @@ pub struct Game {
     /// v2 K3: 今のリンクの攻撃に付いたバフなど（cards/levia_k3.rs の CC_*。リンクの終わりに 0）
     pub cc_k3: u8,
     /// v2 K3: Violent Gusto が名前を付けたオーラ（カード ID。0 = なし。リンクの終わりに 0）
-    pub cc_k3_name: u8,
+    pub cc_k3_name: CardId,
     // 今ターンの効果
     pub eff: [Effect; MAX_EFF],
     pub n_eff: u8,
@@ -323,8 +373,8 @@ pub struct Game {
     pub n_eff_cc: u8,
     /// CS_AbilityIndex（能力の種類 "I,AA" の添字。AB_NONE が "-"）。ボタンの選択と層の解決で書かれ、ターンの終わりに戻る
     pub ab_idx: [u8; 2],
-    pub pending_naa: [u8; 2], // 解決ステップ中に出そうとした手札のアクション（StorePendingNAA）
-    /// $EffectContext（効果の元）。0 = "-"、1..=255 カード、CTX_EFFECT|効果 ID = 今ターンの効果の名前、CTX_WATERYGRAVE など（0x200 以上）。カード ID が 8 ビット全部を使えるように u16。
+    pub pending_naa: [CardId; 2], // 解決ステップ中に出そうとした手札のアクション（StorePendingNAA）
+    /// $EffectContext（効果の元）。値は CTX_EFFECT の説明を見よ（0 = "-"、カード ID、CTX_EFFECT|効果 ID、CTX_SPECIAL|n）。
     /// 自動選択の判定（AI/PlayerMacros.php:351-380 の「Gravy Bones が元で選択肢が全部同じカード」）に使う
     pub ctx: u16,
     pub rng: Rng,
@@ -362,7 +412,7 @@ pub const FT_LEVIA_K3: u32 = 1 << 5;
 /// - `die`: ダイスの目（RollDie、CoreLogic.php:1878-1908）
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Rig {
-    pub hand: [u8; 4],
+    pub hand: [CardId; 4],
     pub n_hand: u8,
     pub grave: [u8; 8],
     pub n_grave: u8,
@@ -394,23 +444,27 @@ pub fn bits_remove(x: u128, i: usize) -> u128 {
     low | high
 }
 
-pub const CTX_EFFECT: u16 = 0x100;
-pub const CTX_WATERYGRAVE: u16 = 0x2FE;
+/// `Game::ctx` の値: 0 = "-"、1..=MAX_CARD_ID = カード、CTX_EFFECT | 効果 ID = 今ターンの効果の名前、CTX_SPECIAL | n = 名前のある元
+/// （CTX_WATERYGRAVE・levia::CTX_BLOODDEBT・levia_k3::CTX_INTIMIDATE）。どれもカード ID（12 ビット）と重ならない。
+pub const CTX_EFFECT: u16 = 0x1000;
+pub const CTX_SPECIAL: u16 = 0x2000;
+pub const CTX_WATERYGRAVE: u16 = CTX_SPECIAL | 1;
+const _: () = assert!(MAX_CARD_ID < CTX_EFFECT as usize && (CTX_EFFECT & CTX_SPECIAL) == 0);
 
 #[inline]
-pub fn ci(c: u8) -> &'static CardInfo {
+pub fn ci(c: CardId) -> &'static CardInfo {
     &CARDS[(c) as usize]
 }
 
 /// カードの処理のモジュール（FAM_*。data/card_family.txt から生成した FAMILY の表）。cards/mod.rs の入口はこれで 1 回 match して振り分ける。
 #[inline]
-pub fn family(c: u8) -> u8 {
-    FAMILY[(c) as usize]
+pub fn family(c: CardId) -> u8 {
+    FAMILY[tix(c)]
 }
 
 /// 色（1 赤、2 黄、3 青、0 なし）。Talishar の ColorContains はピッチ値で決まる。
 #[inline]
-pub fn color(c: u8) -> i8 {
+pub fn color(c: CardId) -> i8 {
     let p = ci(c).pitch;
     if (1..=3).contains(&p) {
         p
@@ -451,10 +505,10 @@ impl Player {
     pub fn count_gold(&self) -> usize {
         self.items.count(GOLD)
     }
-    pub fn chr_slot(&self, card: u8) -> Option<usize> {
+    pub fn chr_slot(&self, card: CardId) -> Option<usize> {
         self.chr[..self.n_chr as usize].iter().position(|e| e.card == card)
     }
-    pub fn hero(&self) -> u8 {
+    pub fn hero(&self) -> CardId {
         self.chr[0].card
     }
 }
@@ -517,14 +571,14 @@ impl Game {
     // ---------------- ゾーン ----------------
     /// 墓地に置く（Talishar の AddGraveyard）。どこから来たか（`$from`）が分からない・関係ない経路用。
     /// 手札から（捨てる・コストなど）は `add_graveyard_from(card, player, F_HAND, …)` を呼ぶ（Sea Legs のように `$from` を見る誘発がある）。
-    pub fn add_graveyard(&mut self, card: u8, player: u8, from_deck_by_effect: bool) {
+    pub fn add_graveyard(&mut self, card: CardId, player: u8, from_deck_by_effect: bool) {
         self.add_graveyard_from(card, player, F_NONE, from_deck_by_effect)
     }
 
     /// 墓地に置く（Talishar の AddGraveyard、`$from` つき）。Gravy の「青が墓地に置かれた」と Back Alley の誘発もここ。
     /// `from` は F_*（F_HAND・F_DECK・F_ARS など。分からなければ F_NONE）。
     /// v1.1: 「墓地に置かれたとき」の誘発（Fiddler's Green・Sea Legs）の入口は担当 K2 がこの関数に足す。
-    pub fn add_graveyard_from(&mut self, card: u8, player: u8, from: u8, from_deck_by_effect: bool) {
+    pub fn add_graveyard_from(&mut self, card: CardId, player: u8, from: u8, from_deck_by_effect: bool) {
         let pl = player as usize;
         let hero = self.p[pl].hero();
         if hero == GRAVY_BONES_SHIPWRECKED_LOOTER && color(card) == 3 && !self.has_effect(E_GRAVY, player) {
@@ -561,7 +615,7 @@ impl Game {
     /// トークンは追放領域に入らない（:59）。裏向き（DOWN・INT）なら CS_CardsBanished だけ増えて後の効果は起きない（:111-114）。
     /// 表向きで 6 以上なら CS_Num6PowBan（banisher）と CS_Num6PowPutIntoBanish（持ち主）が増え、Hooves などの誘発（:140-149）は
     /// `cards::levia::on_banish6` が積む。装備を追放するときの破壊（:160-166）は呼ぶ側が先に `destroy_character_banished` で行う。
-    pub fn banish_card(&mut self, card: u8, player: u8, from: u8, mode: u8, banisher: u8, pow: i16) {
+    pub fn banish_card(&mut self, card: CardId, player: u8, from: u8, mode: u8, banisher: u8, pow: i16) {
         let pl = player as usize;
         let c = card;
         let info = ci(c);
@@ -595,7 +649,7 @@ impl Game {
     }
 
     /// 追放領域の添字 i のカードを取り除く（印の bitset も詰める）。戻り値はカード（裏向きの印は DZone の bitset と一緒に詰める）。
-    pub fn banish_remove(&mut self, player: u8, i: usize) -> u8 {
+    pub fn banish_remove(&mut self, player: u8, i: usize) -> CardId {
         if self.feat & FT_LEVIA_K2 != 0 {
             crate::cards::levia_k2::on_banish_remove(self, player, i); // v2 K2: 追放からプレイする許可の位置を直す
         }
@@ -616,7 +670,7 @@ impl Game {
     /// 目は名前で並べた手札の添字で、同じカードは手札の最初の位置のものを捨てる（RandomHandIndex）ので、
     /// 「手札の無作為な位置のカードの、最初の同じカード」と同じ分布。`rig.hand` があればそのカードを捨てる。
     /// CardDiscarded（6 以上のパワーなら CS_Num6PowDisc、:4520-4535）と墓地へ（手札から）。
-    pub fn discard_random(&mut self, player: u8) -> u8 {
+    pub fn discard_random(&mut self, player: u8) -> CardId {
         let pl = player as usize;
         let n = self.p[pl].hand.len();
         if n == 0 {
@@ -686,7 +740,7 @@ impl Game {
     }
 
     /// デッキの上から 1 枚引く（Talishar の Draw）。引けなければ何もしない。
-    pub fn draw(&mut self, player: u8, main_phase: bool) -> u8 {
+    pub fn draw(&mut self, player: u8, main_phase: bool) -> CardId {
         let pl = player as usize;
         if self.p[pl].deck.is_empty() {
             return 0;
@@ -716,7 +770,7 @@ impl Game {
     /// 新しく作るアイテム（put_item）は末尾なので、Goldkiss Rum を持つ側が Gold を奪うと並びが変わる。
     /// StealItem が書き換える from（MY と THEIR の入れ替え）と mod（Temporary）は追っていない: このプールで奪える・渡せるのは
     /// Gold だけで、mod は 0 で呼ばれる。Gold 以外のアイテムを動かす札を足すときはここを見直す。
-    pub fn steal_item(&mut self, card: u8, dest: u8) {
+    pub fn steal_item(&mut self, card: CardId, dest: u8) {
         let dl = dest as usize;
         self.p[dl].items.insert(0, card);
         if card == GOLD {
@@ -726,7 +780,7 @@ impl Game {
     }
 
     /// アイテムを場に出す（PutItemIntoPlayForPlayer）。
-    pub fn put_item(&mut self, card: u8, player: u8, n: u8) {
+    pub fn put_item(&mut self, card: CardId, player: u8, n: u8) {
         let pl = player as usize;
         for _ in 0..n {
             self.p[pl].items.push(card);

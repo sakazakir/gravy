@@ -8,7 +8,7 @@ use gravy_engine::game::*;
 use gravy_engine::types::*;
 use gravy_engine::{Config, Game};
 
-fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
+fn side(hand: &[CardId], deck: &[CardId]) -> SideConfig {
     SideConfig {
         hero: GRAVY_BONES_SHIPWRECKED_LOOTER,
         equip: vec![CARRION_CROWN, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, COMPASS_OF_SUNKEN_DEPTHS],
@@ -20,8 +20,8 @@ fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
 }
 
 /// p1 が先手で M にいる局面。デッキを省くと Murderous Rabble で 20 枚まで埋める。
-fn setup(h1: &[u8], h2: &[u8], d1: &[u8], d2: &[u8]) -> Game {
-    let fill = |d: &[u8]| {
+fn setup(h1: &[CardId], h2: &[CardId], d1: &[CardId], d2: &[CardId]) -> Game {
+    let fill = |d: &[CardId]| {
         let mut v = d.to_vec();
         while v.len() < 20 {
             v.push(MURDEROUS_RABBLE_BLUE);
@@ -46,8 +46,8 @@ fn act(g: &mut Game, a: Action) {
     g.step(a);
 }
 
-fn hand(c: u8) -> Action {
-    Action::new(A_HAND, c)
+fn hand(c: CardId) -> Action {
+    Action::with_card(A_HAND, c)
 }
 const PASS: Action = Action::PASS;
 
@@ -101,7 +101,7 @@ fn blood_in_the_water_deck_destroy_no_back_alley_trigger() {
     pay(&mut g);
     pass_until(&mut g, PH_MAYCHOOSEMZ, 1);
     act(&mut g, Action::choose(Z_MYDECK, 0));
-    assert_eq!(g.p[1].grave.as_slice().last().map(|&c| c & 0x7f), Some(BACK_ALLEY_BREAKLINE_BLUE));
+    assert_eq!(g.p[1].grave.as_slice().last().copied(), Some(BACK_ALLEY_BREAKLINE_BLUE));
     assert!(!g.layers().iter().any(|l| l.card == BACK_ALLEY_BREAKLINE_BLUE), "誘発が積まれた");
 }
 
@@ -216,7 +216,7 @@ fn goldkiss_on_attack_layer_is_deferred() {
     act(&mut g, Action::new(A_ALLY, 0));
     // 攻撃の層の上で優先権（手番）。Goldkiss Rum を使う
     assert_eq!((g.phase, g.current), (PH_INSTANT, 0));
-    act(&mut g, Action::new(A_ITEM, GOLDKISS_RUM));
+    act(&mut g, Action::with_card(A_ITEM, GOLDKISS_RUM));
     // Goldkiss の層を解決する（攻撃の層はまだ残る）
     while g.layers().len() > 1 {
         act(&mut g, PASS);
@@ -473,7 +473,7 @@ fn scenario_zones_are_read_or_rejected() {
 
 /// 連鎖の今のリンクに p1 のブロックを並べ、`k` 枚目（攻撃が 0）に p1 の装備 `eq`（スロット `slot`）を置いた INSTANT の局面。
 /// p1 はほかに出せるものが無い（手札なし・Gold なし・Dead Threads / Compass はタップ済み）。
-fn chain_equip_state(k: usize, eq: u8, slot: u8) -> Game {
+fn chain_equip_state(k: usize, eq: CardId, slot: u8) -> Game {
     let mut g = setup(&[], &[], &[], &[]);
     g.main = 1;
     g.current = 0;
@@ -605,7 +605,7 @@ fn fearless_block_with_missing_target_goes_to_turn_players_graveyard_unless_atta
         g.apply(hand(FEARLESS_CONFRONTATION_BLUE));
         g.macros();
         assert_eq!(g.n_chain, 0, "チェインが閉じていない");
-        let want: &[u8] = if to_main { &[FEARLESS_CONFRONTATION_BLUE, MURDEROUS_RABBLE_BLUE] } else { &[MURDEROUS_RABBLE_BLUE] };
+        let want: &[CardId] = if to_main { &[FEARLESS_CONFRONTATION_BLUE, MURDEROUS_RABBLE_BLUE] } else { &[MURDEROUS_RABBLE_BLUE] };
         assert_eq!(g.p[0].grave.as_slice(), want, "手番側の墓地（手札の {idx} 枚目から攻撃）");
         assert!(g.p[1].grave.as_slice().is_empty(), "防御側の墓地には入らない");
         assert!(!g.p[1].hand.as_slice().contains(&FEARLESS_CONFRONTATION_BLUE));

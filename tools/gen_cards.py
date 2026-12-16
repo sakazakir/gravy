@@ -5,10 +5,12 @@
   python3 tools/gen_cards.py           # data/cards.json → engine/src/cards_gen.rs（生成物もコミットする）
   python3 tools/gen_cards.py --dump    # 先に Talishar からスタッツを取り直して data/cards.json を全プールぶんに更新する
                                        # （php tools/talishar/dump_cards.php /tmp/Talishar を呼ぶ。TALISHAR=... で場所を変えられる）
+  python3 tools/gen_cards.py --pad 3800  # 確かめる用（コミットしない）: 先頭に空の行を 3800 個入れて、カード ID を大きい値にずらす
+                                       # （u16 のカード ID の符号化を確かめる。replay・cargo test を流して元に戻す）
 
-カード ID（u8）は POOLS の順（data/pool.txt → data/pool_v11.txt → …）にファイルの並びで 1 から振る（0 は「なし」）。
+カード ID（types::CardId = u16）は POOLS の順（data/pool.txt → data/pool_v11.txt → …）にファイルの並びで 1 から振る（0 は「なし」）。
 **既存のカードの ID は変えない**: 新しいプールは一覧の後ろに足し、プールの中の並びも後ろに足すだけにする。
-ID の上限は 250（types::MAX_STATE_CARD_ID。251..=255 は誘発の順番の鍵。裏向きの印はカードのバイトに入れない）。
+ID の上限は 0xFFB = 4091（types::MAX_CARD_ID。行動の引数・選択肢の添字の 12 ビット。0xFFC..=0xFFE は誘発の順番の鍵）。
 
 カードごとの処理のモジュール（FAMILY の表、FAM_* の定数）は data/card_family.txt から（無いカードは base = 0）。
 
@@ -24,8 +26,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (名前, ファイル)。後ろに足すだけ（並べ替えると ID が変わる）
 POOLS = [("v1", "data/pool.txt"), ("v11", "data/pool_v11.txt"), ("v2", "data/pool_levia.txt")]
-# カード ID の上限（types::MAX_CARD_ID = MAX_STATE_CARD_ID = 250。状態のバイトと行動の引数の 8 ビット。251..=255 は誘発の順番の鍵）
-MAX_CARD_ID = 250
+# カード ID の上限（types::MAX_CARD_ID = 0xFFB。行動の引数・選択肢の添字の 12 ビット。0xFFC..=0xFFE は誘発の順番の鍵）
+MAX_CARD_ID = 0xFFB
 
 TY = {"C": "TY_HERO", "E": "TY_EQUIP", "T": "TY_TOKEN", "A": "TY_ACTION", "AA": "TY_ATTACK", "DR": "TY_DR", "B": "TY_BLOCK", "R": "TY_RESOURCE",
       "W": "TY_WEAPON", "I": "TY_INSTANT"}
@@ -114,30 +116,32 @@ def rs_bool(x):
     return "true" if x else "false"
 
 
-def gen(order):
+def gen(order, pad=0):
     fam_names, fam = read_families(order)
     cards = {c["id"]: c for c in json.load(open(os.path.join(ROOT, "data/cards.json")))}
     missing = [cid for cid, _ in order if cid not in cards]
     if missing:
         sys.exit(f"data/cards.json に無いカード（--dump で取り直す）: {missing}")
-    if len(order) > MAX_CARD_ID:
-        sys.exit(f"カードが {len(order)} 枚: ID の上限 {MAX_CARD_ID} を超える")
+    if len(order) + pad > MAX_CARD_ID:
+        sys.exit(f"カードが {len(order)} 枚（+ 空の行 {pad}）: ID の上限 {MAX_CARD_ID} を超える")
     out = []
     w = out.append
     w("// 自動生成（tools/gen_cards.py）。手で書き換えない。")
     w("// カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt → data/pool_levia.txt）に 1 から。0 は「なし」。")
-    w("// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 250（types::MAX_CARD_ID）。")
+    w("// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 0xFFB（types::MAX_CARD_ID）。")
+    if pad:
+        w(f"// 確かめる用（--pad {pad}）: ID 1..={pad} は空の行。コミットしない。")
     w("#![allow(dead_code)]")
     w("")
     w("use crate::types::*;")
     w("")
-    w(f"pub const N_CARDS: usize = {len(order) + 1};")
+    w(f"pub const N_CARDS: usize = {len(order) + 1 + pad};")
     w(f"/// v1（data/pool.txt）のカードの数（ID 1..=N_V1）")
-    w(f"pub const N_V1: usize = {sum(1 for _, p in order if p == 'v1')};")
+    w(f"pub const N_V1: usize = {sum(1 for _, p in order if p == 'v1') + pad};")
     w(f"/// v1.1 までのカードの数（ID 1..=N_V11。v2 = Levia のカードはその後ろ）")
-    w(f"pub const N_V11: usize = {sum(1 for _, p in order if p in ('v1', 'v11'))};")
+    w(f"pub const N_V11: usize = {sum(1 for _, p in order if p in ('v1', 'v11')) + pad};")
     for i, (cid, _) in enumerate(order):
-        w(f"pub const {cid.upper()}: u8 = {i + 1};")
+        w(f"pub const {cid.upper()}: CardId = {i + 1 + pad};")
     w("")
     w(f"/// カードの処理のモジュール（FAMILY。{FAMILY_FILE} の節の順。base = engine/src/cards/mod.rs が直接書くカード）")
     w("pub const FAM_BASE: u8 = 0;")
@@ -150,6 +154,10 @@ def gen(order):
     w('    CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, '
       'watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, '
       'temper: false, blood_debt: false, talent: 0, implemented: false },')
+    for _ in range(pad):
+        w('    CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, '
+          'watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, '
+          'temper: false, blood_debt: false, talent: 0, implemented: false },')
     for cid, _ in order:
         c = cards[cid]
         cls = [x for x in c["class"].split(",") if x]
@@ -176,24 +184,24 @@ def gen(order):
     w("")
     allies = [cid for cid, _ in order if SUB[cards[cid]["subtype"]] == "SUB_ALLY"]
     equips = [cid for cid, _ in order if cards[cid]["type"] in ("C", "E", "W")]
-    w("/// カード ID → 処理のモジュール（FAM_*）。u8 の全部（256）ぶんの表で、添字はカード ID そのもの（`game::family`。境界の確認が要らない）。")
-    w("pub static FAMILY: [u8; 256] = [")
-    fams = ["FAM_BASE"] + [fam_const(fam_names, fam.get(cid, 0)) for cid, _ in order]
-    fams += ["FAM_BASE"] * (256 - len(fams))
-    for i in range(0, 256, 8):
+    w("/// カード ID → 処理のモジュール（FAM_*）。大きさ ID_TBL = N_CARDS + 1 の表で、添字は `types::tix`（カード ID そのもの、")
+    w("/// 表に無い ID は最後の行 = base。`game::family`。境界の確認が要らない）。")
+    w("pub static FAMILY: [u8; ID_TBL] = [")
+    fams = ["FAM_BASE"] * (1 + pad) + [fam_const(fam_names, fam.get(cid, 0)) for cid, _ in order] + ["FAM_BASE"]
+    for i in range(0, len(fams), 8):
         w("    " + ", ".join(fams[i:i + 8]) + ",")
     w("];")
     w("")
     w("/// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。")
-    w(f"pub const ALLY_CARDS: [u8; {len(allies)}] = [{', '.join(a.upper() for a in allies)}];")
+    w(f"pub const ALLY_CARDS: [CardId; {len(allies)}] = [{', '.join(a.upper() for a in allies)}];")
     w("/// 表にあるヒーロー・武器・装備のカード（ID 順）。観測の装備スロットの one-hot の並び。")
-    w(f"pub const EQUIP_CARDS: [u8; {len(equips)}] = [{', '.join(a.upper() for a in equips)}];")
+    w(f"pub const EQUIP_CARDS: [CardId; {len(equips)}] = [{', '.join(a.upper() for a in equips)}];")
     w("")
     w("/// Talishar の文字列 ID からカード ID を引く（設定・照合用。対局の経路では使わない）。")
-    w("pub fn card_by_id(s: &str) -> Option<u8> {")
+    w("pub fn card_by_id(s: &str) -> Option<CardId> {")
     w("    match s {")
     for i, (cid, _) in enumerate(order):
-        w(f'        "{cid}" => Some({i + 1}),')
+        w(f'        "{cid}" => Some({i + 1 + pad}),')
     w("        _ => None,")
     w("    }")
     w("}")
@@ -207,7 +215,8 @@ def main():
     order = pool_order()
     if "--dump" in sys.argv:
         dump(order)
-    gen(order)
+    pad = int(sys.argv[sys.argv.index("--pad") + 1]) if "--pad" in sys.argv else 0
+    gen(order, pad)
 
 
 if __name__ == "__main__":

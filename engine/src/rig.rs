@@ -53,11 +53,11 @@ impl RandLog {
         }
         r
     }
-    fn was_discarded(&self, c: u8) -> bool {
+    fn was_discarded(&self, c: crate::types::CardId) -> bool {
         let n = crate::cards_gen::CARDS[c as usize].name;
         self.discarded.iter().any(|x| x == n)
     }
-    fn was_banished(&self, c: u8) -> bool {
+    fn was_banished(&self, c: crate::types::CardId) -> bool {
         let n = crate::cards_gen::CARDS[c as usize].name;
         // ログの行から名前を完全一致で探す（"Vigor" ⊂ "Vigorous Smashup" のような部分一致を避ける。PR #22 再レビュー R6）。
         // 1 行に複数の名前が並ぶことがあるので、区切り（", " と " and "）で分けた各片と比べる。名前自体がカンマを含むカード
@@ -109,9 +109,9 @@ pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
     }
     for (k, p) in ["p1", "p2"].iter().enumerate() {
         let pl = &g.p[k];
-        let grave_now: Vec<u8> = pl.grave.as_slice().iter().map(|&c| c).collect();
-        let grave_next: Vec<u8> = ids_of(&next[*p]["grave"]).iter().filter_map(|s| card_by_id(s)).collect();
-        let ban_next: Vec<(u8, bool)> = ids_of(&next[*p]["banish"])
+        let grave_now: Vec<crate::types::CardId> = pl.grave.as_slice().iter().map(|&c| c).collect();
+        let grave_next: Vec<crate::types::CardId> = ids_of(&next[*p]["grave"]).iter().filter_map(|s| card_by_id(s)).collect();
+        let ban_next: Vec<(crate::types::CardId, bool)> = ids_of(&next[*p]["banish"])
             .iter()
             .filter_map(|s| {
                 let (n, down) = match s.strip_suffix(":down") {
@@ -129,15 +129,15 @@ pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
                 kept += 1;
             }
         }
-        let new_ban: Vec<(u8, bool)> = ban_next[kept..].to_vec();
+        let new_ban: Vec<(crate::types::CardId, bool)> = ban_next[kept..].to_vec();
         // 捨てるカードの候補
         // K1: 次の行で手札の枚数が減っていないカードは候補にしない（同じ手でプレイ中の同名のカードが墓地へ置かれ、手札の別のカードが
         // 捨てられて追放へ行った g21132 #162: Bloodrush Bellow の解決と Engulfing Shadows）。引き直しで枚数が戻る筋（捨てた後に同名の
         // カードを引いた /tmp/k2/s_h2/g73011 #230）では候補が残らないので、そのときは絞らずにもう一度集める（統合で足した）
-        let hand_next: Vec<u8> = ids_of(&next[*p]["hand"]).iter().filter_map(|s| card_by_id(s)).collect();
-        let left_hand = |c: u8| hand_next.iter().filter(|&&x| x == c).count() < pl.hand.count(c);
+        let hand_next: Vec<crate::types::CardId> = ids_of(&next[*p]["hand"]).iter().filter_map(|s| card_by_id(s)).collect();
+        let left_hand = |c: crate::types::CardId| hand_next.iter().filter(|&&x| x == c).count() < pl.hand.count(c);
         let any_left = pl.hand.as_slice().iter().any(|&c| left_hand(c));
-        let push_hand = |c: u8, filt: bool, r: &mut crate::game::Rig| {
+        let push_hand = |c: crate::types::CardId, filt: bool, r: &mut crate::game::Rig| {
             // v2 K2: 「1 枚引いてから無作為に捨てる」（Deadwood Rumbler）は引いたカード（今のデッキの一番上）も候補
             let drawn = !pl.deck.is_empty() && pl.deck.c[0] == c;
             if ((pl.hand.find(c).is_some() && (!filt || !any_left || left_hand(c))) || drawn) && (r.n_hand as usize) < r.hand.len() {
@@ -167,7 +167,7 @@ pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
         }
         // 墓地から追放した添字: 今の墓地と次の墓地を前から突き合わせ、次に無い位置を「取り除かれた」とする（同じカードが 2 枚あっても
         // どちらの位置かが分かる）。追放に増えた順に、そのカードの取り除かれた位置を、その時点の添字（前に取り除いた分を詰めた値）にする
-        let cur: Vec<u8> = pl.grave.as_slice().to_vec();
+        let cur: Vec<crate::types::CardId> = pl.grave.as_slice().to_vec();
         let mut removed = vec![false; cur.len()];
         let mut j = 0;
         for (i, &x) in cur.iter().enumerate() {

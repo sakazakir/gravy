@@ -121,7 +121,7 @@ pub const TR_K2_GRAVE: u8 = 51;
 
 /// この担当が実装したカード。
 #[inline]
-pub fn is_mine(c: u8) -> bool {
+pub fn is_mine(c: CardId) -> bool {
     family(c) == FAM_LEVIA_K2 // data/card_family.txt の [levia_k2]
 }
 
@@ -132,19 +132,19 @@ pub fn is_my_op(op: u8) -> bool {
 
 /// 攻撃だけの Ally（能力の種類 AA、コスト 0。MONShared.php:18,45）。v11_k3::attack_only から呼ぶ。
 #[inline]
-pub fn ally_attack_only(c: u8) -> bool {
+pub fn ally_attack_only(c: CardId) -> bool {
     c == BLASMOPHET_THE_SOUL_HARVESTER
 }
 
 /// カードの種類が Instant（"I"）。CanPlayInstant の段階ならいつでも出せ、アクションポイントを使わない（CardDictionary.php:1936）。
 #[inline]
-pub fn is_instant_card(c: u8) -> bool {
+pub fn is_instant_card(c: CardId) -> bool {
     ci(c).ty == TY_INSTANT
 }
 
 // ======================= 合法手 =======================
 /// IsPlayRestricted（Doomsday: 追放領域の表向きの Blood Debt が 6 枚未満なら出せない。CardDictionary.php:2602-2603）。
-pub fn play_restricted(g: &Game, p: u8, c: u8) -> bool {
+pub fn play_restricted(g: &Game, p: u8, c: CardId) -> bool {
     match c {
         DOOMSDAY_BLUE => g.blood_debt_count(p) < 6,
         // MONCards.php:3641-3644（Discard::NumCards は表向きだけ数える。Classes/Discard.php:26-34）
@@ -156,7 +156,7 @@ pub fn play_restricted(g: &Game, p: u8, c: u8) -> bool {
 }
 
 /// 手札・アーセナルのカード（この担当のカード）をプレイできるか。他のカードは None。
-pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
+pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
     if !is_mine(c) {
         return None;
     }
@@ -180,17 +180,17 @@ fn grave_face_up(g: &Game, p: u8) -> usize {
 pub fn legal_multi(g: &Game, out: &mut ActionList) {
     let opts = &g.opts[..g.n_opts as usize];
     let mut picked = 0usize;
-    let mut last = 0u8;
+    let mut last = 0 as CardId;
     for o in opts {
-        if o.zone == ZM_PICKED {
+        if o.zone() == ZM_PICKED {
             picked += 1;
-            last = last.max(g.p[g.current as usize].grave.c[o.idx as usize]);
+            last = last.max(g.p[g.current as usize].grave.c[o.idx() as usize]);
         }
     }
     let need = 6usize.saturating_sub(picked);
     let mut seen = CardSet::default();
     for o in opts {
-        if o.zone != Z_MYGRAVE {
+        if o.zone() != Z_MYGRAVE {
             continue;
         }
         let c = g.opt_card(*o);
@@ -198,7 +198,7 @@ pub fn legal_multi(g: &Game, out: &mut ActionList) {
             continue;
         }
         seen.insert(c);
-        let avail = opts.iter().filter(|x| x.zone == Z_MYGRAVE && g.opt_card(**x) >= c).count();
+        let avail = opts.iter().filter(|x| x.zone() == Z_MYGRAVE && g.opt_card(**x) >= c).count();
         if avail >= need {
             out.push(Action::choose(Z_MYGRAVE, c));
         }
@@ -206,7 +206,7 @@ pub fn legal_multi(g: &Game, out: &mut ActionList) {
 }
 
 /// PayAdditionalCosts（この担当のカード。手札・アーセナル・追放からのプレイ）。
-pub fn pay_additional_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
+pub fn pay_additional_costs(g: &mut Game, card: CardId, from: u8, idx: u8) {
     if from == F_PLAY && card == GATE_TO_IARATHAEL {
         return gate_pay(g, idx);
     }
@@ -329,7 +329,8 @@ pub fn banish_class(g: &Game, owner: u8, pos: usize) -> u32 {
     } else {
         (window_effect(g, owner, E_GATE, pos).is_some() as u32, window_effect(g, owner, E_HORROR_PLAY, pos).map_or(0, |k| k as u32 + 1))
     };
-    c | bit(me.ban_tt) << 8 | bit(me.ban_int) << 9 | gate << 10 | horror << 11
+    // カード ID は 16 ビットまで、印はその上
+    c | bit(me.ban_tt) << 16 | bit(me.ban_int) << 17 | gate << 18 | horror << 19
 }
 
 /// 優先権のある判断点（M・A・D・INSTANT）で、追放領域からプレイできるカードを足す（mode 14。NetworkingLibraries.php:213-226）。
@@ -366,7 +367,7 @@ pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, sho
 }
 
 /// 追放からのプレイの手（組の番号 v、カード）が指す追放の位置（その組の最初の位置）。
-pub fn banish_play_pos(g: &Game, v: u8, card: u8) -> Option<usize> {
+pub fn banish_play_pos(g: &Game, v: u8, card: CardId) -> Option<usize> {
     let p = g.current;
     let me = &g.p[p as usize];
     let mut vs = VariantSet::default();
@@ -389,7 +390,7 @@ pub fn is_banish_play_phase(g: &Game) -> bool {
 }
 
 /// A_CHOOSE・A_ALT のうち、決定キューの選択肢でないもの（追放からのプレイ）。v = 組の番号（A_CHOOSE は 0）。処理したら true。
-pub fn apply_choose(g: &mut Game, zone: u8, v: u8, card: u8) -> bool {
+pub fn apply_choose(g: &mut Game, zone: u8, v: u8, card: CardId) -> bool {
     if zone != Z_MYBANISH || !is_banish_play_phase(g) {
         return false;
     }
@@ -400,7 +401,7 @@ pub fn apply_choose(g: &mut Game, zone: u8, v: u8, card: u8) -> bool {
 }
 
 /// 正規化入力（照合用）: 追放からのプレイと、許可のボタン。
-pub fn normalize_choose(g: &Game, zone: u8, card: u8) -> Option<serde_json::Value> {
+pub fn normalize_choose(g: &Game, zone: u8, card: CardId) -> Option<serde_json::Value> {
     match zone {
         // 決定キューの選択（Gate の対象）
         Z_MYBANISH if matches!(g.phase, PH_CHOOSEMZ | PH_MAYCHOOSEMZ) => Some(serde_json::json!({"t": "choose", "zone": "mybanish", "card": ci(card).id})),
@@ -412,7 +413,7 @@ pub fn normalize_choose(g: &Game, zone: u8, card: u8) -> Option<serde_json::Valu
 
 /// 許可のボタンの名前（snapshot の options_string）。
 pub fn button_label(o: Opt) -> Option<&'static str> {
-    (o.zone == Z_K2_MISC && o.idx < 4).then(|| MODE_NAMES[o.idx as usize])
+    (o.zone() == Z_K2_MISC && o.idx() < 4).then(|| MODE_NAMES[o.idx() as usize])
 }
 
 /// AddPrePitchDecisionQueue の追放の分（NetworkingLibraries.php:3487-3497）: 許可が 1 つならそれに決め、2 つ以上ならボタンで選ぶ。
@@ -448,7 +449,7 @@ pub fn apply_banish_mode(g: &mut Game) {
 }
 
 /// 支払いの後、追放領域からプレイしたカードを取り除く（NetworkingLibraries.php:3139-3141）。
-pub fn remove_played_from_banish(g: &mut Game, card: u8, idx: u8) {
+pub fn remove_played_from_banish(g: &mut Game, card: CardId, idx: u8) {
     let p = g.current;
     let me = &g.p[p as usize];
     let i = idx as usize;
@@ -460,11 +461,11 @@ pub fn remove_played_from_banish(g: &mut Game, card: u8, idx: u8) {
 
 /// PH_BUTTON の合法手（許可のボタン）。K2 の選択肢でなければ false。
 pub fn legal_modes(g: &Game, out: &mut ActionList) -> bool {
-    if g.n_opts == 0 || g.opts[0].zone != Z_K2_MISC {
+    if g.n_opts == 0 || g.opts[0].zone() != Z_K2_MISC {
         return false;
     }
     for o in &g.opts[..g.n_opts as usize] {
-        out.push(Action::choose(Z_K2_MISC, o.idx));
+        out.push(Action::choose(Z_K2_MISC, o.idx() as CardId));
     }
     true
 }
@@ -473,7 +474,7 @@ pub fn legal_modes(g: &Game, out: &mut ActionList) -> bool {
 /// デッキの一番上を追放する（Deck::BanishTop、Classes/Deck.php:88-101。mod "-"、from "DECK"）。追放したカード（無ければ 0）。
 /// 効果の元（$EffectContext）が A・AA・能力なら、追放されたカードの BackAlleyTrigger が呼ばれる（CardSetters.php:119-123）。
 /// 呼び出しはどれも元が A か AA（Beast Within・Pull from Beyond、K1 の攻撃時の誘発）なので、Back Alley Breakline なら誘発を積む。
-pub fn banish_top(g: &mut Game, p: u8) -> u8 {
+pub fn banish_top(g: &mut Game, p: u8) -> crate::types::CardId {
     let pl = p as usize;
     if g.p[pl].deck.is_empty() {
         return 0;
@@ -494,7 +495,7 @@ pub fn banish_top(g: &mut Game, p: u8) -> u8 {
 /// エンジンでチェインから墓地へ行く経路（リンクの終わり・チェインが閉じる）は from が F_NONE で来るので、
 /// 手札（捨てる）・アーセナル・デッキから来たときだけ誘発する。
 #[inline]
-pub fn grave_trigger(g: &mut Game, card: u8, player: u8, from: u8, from_deck: bool) {
+pub fn grave_trigger(g: &mut Game, card: CardId, player: u8, from: u8, from_deck: bool) {
     if card == BEAST_WITHIN_YELLOW && (matches!(from, F_HAND | F_ARS | F_DECK) || from_deck) {
         g.add_layer(Layer { kind: LK_TRIGGER, player, card, ability: TR_K2_GRAVE, ..Default::default() });
     }
@@ -568,13 +569,13 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
 // ======================= トークン: Ally（Blasmophet）=======================
 /// 名前に Blasmophet を含む Ally（Moniker "blasmophet"、CardDictionary.php:4879-4884）。
 #[inline]
-fn is_blasmo(c: u8) -> bool {
+fn is_blasmo(c: CardId) -> bool {
     matches!(c, BLASMOPHET_THE_INSATIABLE_HUNGER | BLASMOPHET_THE_SOUL_HARVESTER)
 }
 
 /// PlayAlly（AllyAbilities.php:3-75）: トークンの Ally を出し、EntersArenaAbility（Hunger は自分の uid つきの効果。
 /// IARCards.php:1499-1501 → 1486-1489）、最後に CheckUnique。K1 の Rumbling Hunger・Beckoning Hunger もこれで作る。
-pub fn play_ally(g: &mut Game, p: u8, card: u8) {
+pub fn play_ally(g: &mut Game, p: u8, card: CardId) {
     let pl = p as usize;
     let uid = g.new_uid();
     let n0 = g.p[pl].n_allies;
@@ -612,21 +613,21 @@ pub fn interchangeable(g: &Game) -> Option<bool> {
     let opts = &g.opts[..g.n_opts as usize];
     if is_unique_prompt(g) {
         let pointed = opts.iter().any(|o| {
-            let uid = me.allies[o.idx as usize].uid;
+            let uid = me.allies[o.idx() as usize].uid;
             g.eff[..g.n_eff as usize].iter().any(|e| e.id == E_HUNGER && e.uid == uid)
         });
         return if pointed { Some(false) } else { None };
     }
-    if opts[0].zone != Z_MYBANISH {
+    if opts[0].zone() != Z_MYBANISH {
         return None;
     }
-    let f = opts[0].idx as usize;
+    let f = opts[0].idx() as usize;
     let tt = |i: usize| i < 128 && me.ban_tt >> i & 1 != 0;
     for o in opts {
-        let i = o.idx as usize;
+        let i = o.idx() as usize;
         // Horror の許可（効果の uid の並びに追放のカードの uid が入る: MONBrute.php:96）も「指されている」（PR #22 レビュー 重大3 の
         // シナリオ tools/talishar/test_record.py test_banish_classes_match_engine で確認）
-        if o.zone != Z_MYBANISH
+        if o.zone() != Z_MYBANISH
             || me.banish.c[i] != me.banish.c[f]
             || me.banish.is_down(i) != me.banish.is_down(f)
             || tt(i) != tt(f)
@@ -684,7 +685,7 @@ pub fn ally_removed(g: &mut Game, a: Ally) {
 // ======================= トークン: オーラ（Gate to i'Arathael）=======================
 /// Gate の対象（MYBANISH:bloodDebtOnly=true;type=A / AA、IARCards.php:914-920。裏向きは出ない）。
 #[inline]
-fn gate_target_ok(c: u8, down: bool) -> bool {
+fn gate_target_ok(c: CardId, down: bool) -> bool {
     !down && ci(c).blood_debt && matches!(ci(c).ty, TY_ACTION | TY_ATTACK)
 }
 
@@ -698,11 +699,11 @@ pub fn aura_moves(g: &Game, p: u8, phase: u8, strict: bool, out: &mut ActionList
     if !me.banish.iter_down().any(|(c, d)| gate_target_ok(c, d)) || (strict && !super::affordable(g, p, 1, 0)) {
         return;
     }
-    out.push(Action::new(A_ITEM, GATE_TO_IARATHAEL));
+    out.push(Action::with_card(A_ITEM, GATE_TO_IARATHAEL));
 }
 
 /// A_ITEM(GATE) の適用。処理したら true。
-pub fn apply_aura(g: &mut Game, card: u8) -> bool {
+pub fn apply_aura(g: &mut Game, card: CardId) -> bool {
     if card != GATE_TO_IARATHAEL {
         return false;
     }
@@ -816,7 +817,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             g.n_opts = 0;
             for m in 0..4 {
                 if f.p >> m & 1 != 0 {
-                    g.opts[g.n_opts as usize] = Opt { zone: Z_K2_MISC, idx: m };
+                    g.opts[g.n_opts as usize] = Opt::new(Z_K2_MISC, m);
                     g.n_opts += 1;
                 }
             }
@@ -824,7 +825,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         }
         OP_K2_MODE_SET => {
             if let Lr::Mz(Z_K2_MISC, m) = last {
-                g.k2_ban_mode = m;
+                g.k2_ban_mode = m as u8; // 番号そのもの（0..N_MODE_ARGS）
             }
             Ret::Static(last)
         }
@@ -842,7 +843,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 // ちょうど 6 枚: 選ぶ余地が無く、自動で全部（AI/PlayerMacros.php の複数選択の近道。記録に判断点が出ない）
                 6 => {
                     for o in g.opts[..6].iter_mut() {
-                        o.zone = ZM_PICKED;
+                        *o = Opt::new(ZM_PICKED, o.idx());
                     }
                     Ret::Static(Lr::Num(6))
                 }
@@ -852,10 +853,10 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         OP_K2_SH_PICK => {
             let Lr::Mz(Z_MYGRAVE, i) = last else { return Ret::Static(last) };
             let n = g.n_opts as usize;
-            if let Some(o) = g.opts[..n].iter_mut().find(|o| o.zone == Z_MYGRAVE && o.idx == i) {
-                o.zone = ZM_PICKED;
+            if let Some(o) = g.opts[..n].iter_mut().find(|o| o.zone() == Z_MYGRAVE && o.idx() == i) {
+                *o = Opt::new(ZM_PICKED, o.idx());
             }
-            if g.opts[..n].iter().filter(|o| o.zone == ZM_PICKED).count() < 6 {
+            if g.opts[..n].iter().filter(|o| o.zone() == ZM_PICKED).count() < 6 {
                 g.prepend_dq(OP_K2_SH_PICK, p, 0, true);
                 return prompt(g, PH_K2_MULTI, SOUL_HARVEST_BLUE);
             }
@@ -869,10 +870,10 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             while k > 0 {
                 k -= 1;
                 let o = g.opts[k];
-                if o.zone != ZM_PICKED || o.idx as usize >= g.p[pl].grave.len() {
+                if o.zone() != ZM_PICKED || o.idx() as usize >= g.p[pl].grave.len() {
                     continue;
                 }
-                let c = g.p[pl].grave.remove(o.idx as usize);
+                let c = g.p[pl].grave.remove(o.idx() as usize);
                 bd += ci(c).blood_debt as u8;
                 let pow = levia::modified_power(g, c, p);
                 g.banish_card(c, p, F_GY, BM_NONE, p, pow);

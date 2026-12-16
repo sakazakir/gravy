@@ -66,7 +66,7 @@ fn perturb_hidden(g: &Game, v: u8, seed: u64) -> Game {
     h
 }
 
-fn shuffle(x: &mut [u8], rng: &mut Rng) {
+fn shuffle(x: &mut [CardId], rng: &mut Rng) {
     for i in (1..x.len()).rev() {
         let j = rng.below(i + 1);
         x.swap(i, j);
@@ -86,7 +86,7 @@ fn shuffle_all_hidden(g: &Game, v: u8, seed: u64, own_deck: bool) -> Game {
     let nh = p.hand.len();
     let nd = p.deck.len();
     let ars = p.arsenal != 0 && !p.arsenal_up;
-    let mut buf: Vec<u8> = p.hand.as_slice().iter().chain(p.deck.as_slice()).copied().collect();
+    let mut buf: Vec<CardId> = p.hand.as_slice().iter().chain(p.deck.as_slice()).copied().collect();
     if ars {
         buf.push(p.arsenal);
     }
@@ -285,7 +285,7 @@ fn determinize_keeps_known_info_and_card_counts() {
                 // 種類ごとの総数（手札＋アーセナル＋デッキ）も同じ
                 let multiset = |x: &Game| {
                     let p = &x.p[k];
-                    let mut m: Vec<u8> = p.hand.as_slice().iter().chain(p.deck.as_slice()).copied().collect();
+                    let mut m: Vec<CardId> = p.hand.as_slice().iter().chain(p.deck.as_slice()).copied().collect();
                     m.push(p.arsenal);
                     m.sort_unstable();
                     m
@@ -337,7 +337,7 @@ fn policy_obs_sees_public_changes() {
         assert_ne!(pobs(g, v), pobs(&h, v));
     }
 }
-const MURDEROUS_RABBLE: u8 = gravy_engine::cards_gen::MURDEROUS_RABBLE_BLUE;
+const MURDEROUS_RABBLE: CardId = gravy_engine::cards_gen::MURDEROUS_RABBLE_BLUE;
 
 #[test]
 fn seat_symmetry() {
@@ -404,7 +404,7 @@ fn bench_encode() {
 }
 
 /// デッキ JSON の全カード（ヒーロー・武器・装備・メイン）の ID。
-fn deck_card_ids(txt: &str, out: &mut Vec<u8>) {
+fn deck_card_ids(txt: &str, out: &mut Vec<CardId>) {
     let v: serde_json::Value = serde_json::from_str(txt).unwrap();
     let id = |s: &str| gravy_engine::cards_gen::card_by_id(s).unwrap_or_else(|| panic!("{s}"));
     out.push(id(v["hero"].as_str().unwrap()));

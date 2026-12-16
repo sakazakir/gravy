@@ -30,7 +30,7 @@ fn effect_table_hash() -> u64 {
     for id in 0..=255u8 {
         fnv(&mut h, &[id]);
         fnv(&mut h, effect_name(id).as_bytes());
-        fnv(&mut h, &[0, effect_card(id)]);
+        fnv(&mut h, &effect_card(id).to_be_bytes()); // u8 の頃の [0, カード] と同じバイト列
     }
     h
 }

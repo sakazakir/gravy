@@ -64,7 +64,7 @@ fn legal(g: &Game) -> Vec<Action> {
 
 // ======================= 決まった局面: Eye of Ophidia の OPT =======================
 
-fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
+fn side(hand: &[CardId], deck: &[CardId]) -> SideConfig {
     SideConfig {
         hero: GRAVY_BONES_SHIPWRECKED_LOOTER,
         equip: vec![CARRION_CROWN, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, COMPASS_OF_SUNKEN_DEPTHS],
@@ -76,7 +76,7 @@ fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
 }
 
 /// p1 が先手で M にいて、手札は Saltwater Swell と Eye of Ophidia（Swell を出すと Eye が強制ピッチされ、OPT が先に解決する）。
-fn opt_setup(d1: &[u8]) -> Game {
+fn opt_setup(d1: &[CardId]) -> Game {
     let mut d = d1.to_vec();
     while d.len() < 20 {
         d.push(MURDEROUS_RABBLE_BLUE);
@@ -110,7 +110,7 @@ fn run_opt_twins(mut a: Game, mut b: Game, opt_arg: u8) -> (Game, Game) {
         } else {
             let (la, lb) = (legal(&a), legal(&b));
             assert_eq!(la, lb);
-            let act = if a.phase == PH_M && a.current == 0 { Action::new(A_HAND, SALTWATER_SWELL_RED) } else if la.contains(&Action::PASS) { Action::PASS } else { la[0] };
+            let act = if a.phase == PH_M && a.current == 0 { Action::with_card(A_HAND, SALTWATER_SWELL_RED) } else if la.contains(&Action::PASS) { Action::PASS } else { la[0] };
             a.step(act);
             b.step(act);
         }
@@ -130,9 +130,9 @@ fn run_opt_twins(mut a: Game, mut b: Game, opt_arg: u8) -> (Game, Game) {
     (a, b)
 }
 
-const X: u8 = CHART_THE_HIGH_SEAS_BLUE;
-const Y: u8 = PORTSIDE_EXCHANGE_BLUE;
-const Z: u8 = AVAST_YE_BLUE;
+const X: CardId = CHART_THE_HIGH_SEAS_BLUE;
+const Y: CardId = PORTSIDE_EXCHANGE_BLUE;
+const Z: CardId = AVAST_YE_BLUE;
 
 /// 「デッキのどこかにある」と知られているカード（kdeck）と同じ種類を OPT で見ても、相手の既知は減らない。
 /// 世界 A は上 2 枚が X・Y、世界 B は Z・Y（X は 3 枚目）。相手は X がデッキにあることだけを知っている。

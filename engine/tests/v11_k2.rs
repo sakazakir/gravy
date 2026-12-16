@@ -10,7 +10,7 @@ use gravy_engine::game::*;
 use gravy_engine::types::*;
 use gravy_engine::{Config, Game};
 
-fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
+fn side(hand: &[CardId], deck: &[CardId]) -> SideConfig {
     SideConfig {
         hero: GRAVY_BONES_SHIPWRECKED_LOOTER,
         equip: vec![CARRION_CROWN, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, COMPASS_OF_SUNKEN_DEPTHS],
@@ -21,7 +21,7 @@ fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
     }
 }
 
-fn fill(d: &[u8]) -> Vec<u8> {
+fn fill(d: &[CardId]) -> Vec<CardId> {
     let mut v = d.to_vec();
     while v.len() < 20 {
         v.push(MURDEROUS_RABBLE_BLUE);
@@ -30,12 +30,12 @@ fn fill(d: &[u8]) -> Vec<u8> {
 }
 
 /// p1 が先手で M にいる局面。デッキは 20 枚まで Murderous Rabble で埋める。
-fn setup(h1: &[u8], h2: &[u8], d1: &[u8], d2: &[u8]) -> Game {
+fn setup(h1: &[CardId], h2: &[CardId], d1: &[CardId], d2: &[CardId]) -> Game {
     setup_raw(h1, h2, &fill(d1), &fill(d2))
 }
 
 /// デッキを埋めない版（デッキ 0・1 枚の局面用）。
-fn setup_raw(h1: &[u8], h2: &[u8], d1: &[u8], d2: &[u8]) -> Game {
+fn setup_raw(h1: &[CardId], h2: &[CardId], d1: &[CardId], d2: &[CardId]) -> Game {
     let c = Config { p: [side(h1, d1), side(h2, d2)], first: 0, turn: 1 };
     Game::new(&c, 7)
 }
@@ -54,8 +54,8 @@ fn act(g: &mut Game, a: Action) {
     g.step(a);
 }
 
-fn hand(c: u8) -> Action {
-    Action::new(A_HAND, c)
+fn hand(c: CardId) -> Action {
+    Action::with_card(A_HAND, c)
 }
 const PASS: Action = Action::PASS;
 
@@ -167,7 +167,7 @@ fn eye_opt_empty_deck_skips() {
 #[test]
 fn eye_opt_pass_keeps_order() {
     let mut g = setup(&[SALTWATER_SWELL_RED, EYE_OF_OPHIDIA_BLUE], &[], &[CHART_THE_HIGH_SEAS_BLUE, PORTSIDE_EXCHANGE_BLUE], &[]);
-    let before: Vec<u8> = g.p[0].deck.as_slice().to_vec();
+    let before: Vec<CardId> = g.p[0].deck.as_slice().to_vec();
     act(&mut g, hand(SALTWATER_SWELL_RED));
     pass_until(&mut g, PH_OPT, 0);
     g.step(PASS);

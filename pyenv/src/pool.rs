@@ -576,7 +576,7 @@ impl LanePool {
 
     /// 根の記録 rec を me から見て seeds で決定化した各世界の、相手の手札側の札（手札 + 裏向きのアーセナル。番号順、0 で埋める）を
     /// out (M × (MAX_HAND+1)) に書く。oracle なら決定化せず本当の札（seeds は 1 つ、値は使わない）。手札の推理の学習・世界の選び直し用。
-    pub fn world_hands(&self, rec: &[u8], me: u8, seeds: &[u64], oracle: bool, out: &mut [u8]) -> Result<(), String> {
+    pub fn world_hands(&self, rec: &[u8], me: u8, seeds: &[u64], oracle: bool, out: &mut [gravy_engine::types::CardId]) -> Result<(), String> {
         let sz = std::mem::size_of::<GravyEnv>();
         let hw = gravy_engine::game::MAX_HAND + 1;
         if rec.len() != REC_EXTRA + sz {
@@ -885,12 +885,12 @@ pub mod py {
             Ok(d)
         }
 
-        /// 決定化した各世界の相手の手札側の札（uint8 (M, MAX_HAND+1)、番号順、0 で埋める）。oracle=True なら本当の札（seeds は 1 つ）。
+        /// 決定化した各世界の相手の手札側の札（uint16 (M, MAX_HAND+1)、カード ID の番号順、0 で埋める）。oracle=True なら本当の札（seeds は 1 つ）。
         #[pyo3(signature = (rec, me, seeds, oracle = false))]
-        fn world_hands<'py>(&self, py: Python<'py>, rec: &[u8], me: u8, seeds: PyReadonlyArray1<'_, u64>, oracle: bool) -> PyResult<Bound<'py, PyArray2<u8>>> {
+        fn world_hands<'py>(&self, py: Python<'py>, rec: &[u8], me: u8, seeds: PyReadonlyArray1<'_, u64>, oracle: bool) -> PyResult<Bound<'py, PyArray2<u16>>> {
             let sd = seeds.as_slice().map_err(|_| PyValueError::new_err("seeds は連続した uint64"))?.to_vec();
             let hw = gravy_engine::game::MAX_HAND + 1;
-            let mut out = vec![0u8; sd.len() * hw];
+            let mut out = vec![0u16; sd.len() * hw];
             let core = &self.core;
             py.detach(|| core.world_hands(rec, me, &sd, oracle, &mut out)).map_err(PyValueError::new_err)?;
             Ok(PyArray1::from_vec(py, out).reshape([sd.len(), hw])?)

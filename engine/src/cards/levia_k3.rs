@@ -49,8 +49,8 @@ pub const TR_K3_INTIMIDATE: u8 = 71;
 /// Violent Gusto の攻撃時の誘発（ATTACKTRIGGER）と命中時の誘発（ONHITEFFECT）
 pub const TR_K3_GUSTO_ATTACK: u8 = 72;
 pub const TR_K3_GUSTO_HIT: u8 = 73;
-pub const ORDER_KEY_INT: u8 = 0xFC;
-pub const CTX_INTIMIDATE: u16 = 0x2FC;
+pub const ORDER_KEY_INT: CardId = 0xFFC;
+pub const CTX_INTIMIDATE: u16 = CTX_SPECIAL | 3;
 
 // ---- 選択のゾーン（Z_*、K3 は 15 の 1 つ）----
 /// K3 の選択肢のゾーン。意味は聞いているカード（`Game.prompt_card`）で決まる: Circlet は相手の追放（THEIRBANISH-i、idx = 追放の添字）。
@@ -62,7 +62,7 @@ pub const Z_K3: u8 = 15;
 pub const CC_EXOR_MASK: u8 = 0b11;
 
 #[inline]
-pub fn is_mine(c: u8) -> bool {
+pub fn is_mine(c: CardId) -> bool {
     family(c) == FAM_LEVIA_K3 // data/card_family.txt の [levia_k3]
 }
 
@@ -99,20 +99,20 @@ pub fn zone_name(g: &Game) -> &'static str {
 /// 照合用の Z_K3 の選択肢の MZ 文字列（Snapshot の options。添字は配列の要素数をかけた位置: BanishPieces 3）。
 pub fn mz_string(g: &Game, o: Opt) -> String {
     match g.prompt_card {
-        CIRCLET_OF_ETERNAL_END => format!("THEIRBANISH-{}", o.idx as usize * 3),
+        CIRCLET_OF_ETERNAL_END => format!("THEIRBANISH-{}", o.idx() as usize * 3),
         SCOWLING_FLESH_BAG => "MYCHAR-0".to_string(),
-        VIOLENT_GUSTO_RED => format!("THEIRAURAS-{}", o.idx as usize * 15), // AuraPieces
+        VIOLENT_GUSTO_RED => format!("THEIRAURAS-{}", o.idx() as usize * 15), // AuraPieces
         _ => "?".to_string(),
     }
 }
 
 /// Z_K3 の選択肢が指すカード。
-pub fn opt_card(g: &Game, o: Opt) -> u8 {
+pub fn opt_card(g: &Game, o: Opt) -> CardId {
     let th = 1 - g.current as usize;
     match g.prompt_card {
-        CIRCLET_OF_ETERNAL_END => g.p[th].banish.c[o.idx as usize],
+        CIRCLET_OF_ETERNAL_END => g.p[th].banish.c[o.idx() as usize],
         SCOWLING_FLESH_BAG => g.p[1 - th].hero(),
-        VIOLENT_GUSTO_RED => g.p[th].auras.c[o.idx as usize],
+        VIOLENT_GUSTO_RED => g.p[th].auras.c[o.idx() as usize],
         _ => 0,
     }
 }
@@ -154,7 +154,7 @@ fn layer_step_base_power(g: &Game) -> i16 {
 /// AssignEffectToCard（CardSetters.php:661-679。PlayCard の支払いの後、NetworkingLibraries.php:2936）: プレイヤーが何かを
 /// プレイするたびに、まだ付いていない自分の Battle Clearing Bellow の効果を「層のステップで一番下の層の元のパワーが 6 以上」か
 /// 「今のリンクの攻撃の元のパワーが 6 以上」なら付ける（IARCards.php:2277-2283。プレイしたカード自身は見ない）。
-pub fn assign_effects(g: &mut Game, _card: u8, _from: u8) {
+pub fn assign_effects(g: &mut Game, _card: CardId, _from: u8) {
     if g.n_eff == 0 {
         return;
     }
@@ -181,7 +181,7 @@ pub fn assign_effects(g: &mut Game, _card: u8, _from: u8) {
 
 // ======================= 攻撃 =======================
 /// 攻撃が始まったとき（mod.rs on_attack の末尾から）。
-pub fn on_attack(g: &mut Game, _card: u8, _from: u8) {
+pub fn on_attack(g: &mut Game, _card: CardId, _from: u8) {
     let m = g.main;
     let mut k = g.n_eff as usize;
     while k > 0 {
@@ -294,7 +294,7 @@ pub fn buff_hit_triggers(g: &mut Game, hero: bool) {
 // ======================= 追放（Hooves of the Shadowbeast） =======================
 /// 6 以上のパワーのカードが追放領域に置かれたとき（CardSetters.php:148-151）: 持ち主が手番で、Hooves が使える状態（status 2。
 /// ジェムは既定で入: CardDictionary.php:3812）で、層に Hooves の誘発がまだ無ければ誘発を積む。
-pub fn on_banish6(g: &mut Game, _card: u8, player: u8) {
+pub fn on_banish6(g: &mut Game, _card: CardId, player: u8) {
     if player != g.main {
         return;
     }
@@ -350,7 +350,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
 }
 
 /// OnBlockResolveEffects: Boneseer Skullcap（IARCards.php:5202-5204）・Circlet of Eternal End（IARCards.php:1518-1520）は誘発を層に積む。
-pub fn on_block_resolve(g: &mut Game, card: u8, player: u8, _i: usize) {
+pub fn on_block_resolve(g: &mut Game, card: CardId, player: u8, _i: usize) {
     match card {
         // Base of the Mountain も誘発（CombatChain.php:1053-1060）
         // Vigorous Smashup も誘発（SUPCards.php:3168-3170）
@@ -465,18 +465,18 @@ pub fn equip_playable(g: &Game, p: u8, i: usize, phase: u8, _main_ok: bool, stri
 
 /// 起動がインスタント扱い（AP を使わない・解決ステップで止めない）の装備。Flexors の種類は DR。
 #[inline]
-pub fn equip_is_instant(card: u8) -> bool {
+pub fn equip_is_instant(card: CardId) -> bool {
     card == QUICKDODGE_FLEXORS
 }
 
 /// 起動するとチェインに防御として乗る装備（GoesOnCombatChain、CardDictionary.php:3369-3377, 3397-3398）。
 #[inline]
-pub fn equip_goes_on_chain(g: &Game, card: u8) -> bool {
+pub fn equip_goes_on_chain(g: &Game, card: CardId) -> bool {
     card == QUICKDODGE_FLEXORS && g.n_chain > 0 && !g.chain[1..g.n_chain as usize].iter().any(|c| c.card == QUICKDODGE_FLEXORS && c.from == F_EQUIP)
 }
 
 #[inline]
-pub fn equip_cost(card: u8) -> Option<i8> {
+pub fn equip_cost(card: CardId) -> Option<i8> {
     match card {
         QUICKDODGE_FLEXORS => Some(1),
         _ => None,
@@ -485,7 +485,7 @@ pub fn equip_cost(card: u8) -> Option<i8> {
 
 /// EquipPayAdditionalCosts: Flexors は回数の制限が無い（CharacterNumUsesPerTurn、CardDictionary.php:3782）ので状態は変わらない
 /// （記録 /tmp/k3/r2/g32002 #8-9: 層に乗っている間にもう 1 回起動できる）。
-pub fn pay_zone_costs_equip(_g: &mut Game, _c: u8, _p: u8, _i: usize) {}
+pub fn pay_zone_costs_equip(_g: &mut Game, _c: CardId, _p: u8, _i: usize) {}
 
 /// 防御の元の値の上書き（BlockValue / ModifiedBlockValue）。
 /// Base of the Mountain: 今のリンクで防御しているアクションカード（A・AA）の枚数（CardDictionary.php:897-905）。
@@ -603,7 +603,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
         }
         // CardLogic.php:2372-2375 → QueueDestroyCharacterForActionPoint（1932-1941）
         (HOOVES_OF_THE_SHADOWBEAST, _) => {
-            g.add_dq(OP_K3_CHARREADY, p, HOOVES_OF_THE_SHADOWBEAST as u16, false);
+            g.add_dq(OP_K3_CHARREADY, p, HOOVES_OF_THE_SHADOWBEAST, false);
             g.add_dq(OP_C_YESNO, p, 0, true);
             g.add_dq(OP_C_NOPASS, p, 0, true);
             g.add_dq(OP_K3_HOOVES_DO, p, 0, true);
@@ -625,7 +625,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
     let pl = p as usize;
     let o = 1 - p;
     match f.op {
-        OP_K3_CHARREADY => match g.p[pl].chr_slot(f.p as u8) {
+        OP_K3_CHARREADY => match g.p[pl].chr_slot(dq_card(f.p)) {
             Some(k) if g.p[pl].chr[k].status == 2 => Ret::Static(Lr::Num(1)),
             _ => Ret::Static(Lr::Pass),
         },

@@ -86,12 +86,12 @@ pub const FAM_FEAT: [u32; N_FAM] = {
 
 /// カード 1 枚が立てる Game.feat のビット。Blood Debt のカードは FT_BLOOD_DEBT も（追放領域の Blood Debt を数える）。
 #[inline]
-pub fn feat_of_card(c: u8) -> u32 {
+pub fn feat_of_card(c: CardId) -> u32 {
     FAM_FEAT[family(c) as usize] | if ci(c).blood_debt { FT_BLOOD_DEBT } else { 0 }
 }
 
 #[inline]
-fn is_ally_card(c: u8) -> bool {
+fn is_ally_card(c: CardId) -> bool {
     ci(c).sub == SUB_ALLY
 }
 
@@ -110,7 +110,7 @@ fn instant_phase(phase: u8) -> bool {
 /// affordable の「手札に keep 枚を残して払えるか」版（v2: 追加コストで手札を無作為に 1 枚捨てるカード。払った後に捨てる手札が無いと
 /// Talishar は状態を巻き戻す = 行き止まり。NetworkingLibraries.php:4035-4041、TALISHAR_PROTOCOL.md §5.2）。
 /// 残すカードはピッチ値 0 でもよい。ピッチは大きい順に使うのが枚数最少。
-pub fn affordable_keep(g: &Game, p: u8, cost: i8, exclude_hand_card: u8, keep: usize) -> bool {
+pub fn affordable_keep(g: &Game, p: u8, cost: i8, exclude_hand_card: CardId, keep: usize) -> bool {
     let me = &g.p[p as usize];
     let mut n = me.hand.len();
     let mut cnt = [0usize; 4]; // ピッチ値 1..3 の枚数
@@ -143,7 +143,7 @@ pub fn affordable_keep(g: &Game, p: u8, cost: i8, exclude_hand_card: u8, keep: u
 
 /// 払える資源の最大（浮いている資源 + 手札のピッチ値の合計。手札からプレイするカード自身は除く）。
 /// Talishar の IsPlayable は資源を見ない。このエンジンは払えない手を合法手から外す（TODO.md「意図した違い」）。
-fn affordable(g: &Game, p: u8, cost: i8, exclude_hand_card: u8) -> bool {
+fn affordable(g: &Game, p: u8, cost: i8, exclude_hand_card: CardId) -> bool {
     if cost <= 0 {
         return true;
     }
@@ -235,7 +235,7 @@ fn ally_can_attack(g: &Game, p: u8) -> bool {
     n <= 1
 }
 
-fn ally_attack_cost(c: u8) -> i8 {
+fn ally_attack_cost(c: CardId) -> i8 {
     match c {
         ANKA_DRAG_UNDER_YELLOW | RIGGERMORTIS_YELLOW | SAWBONES_DOCK_HAND_YELLOW => 1,
         SCOOBA_SALTY_SEA_DOG_YELLOW => 3,
@@ -246,7 +246,7 @@ fn ally_attack_cost(c: u8) -> i8 {
 
 /// Ally の能力の名前（GetAbilityNames）: bit0 Instant、bit1 Attack。
 /// afford = true のときは払えない Attack を外す（合法手の判定用。ボタンの選択肢そのものは Talishar どおり外さない）。
-fn ally_ability_names(g: &Game, p: u8, c: u8, afford: bool) -> u16 {
+fn ally_ability_names(g: &Game, p: u8, c: CardId, afford: bool) -> u16 {
     let mut b = 0;
     match c {
         CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW => {
@@ -266,7 +266,7 @@ fn ally_ability_names(g: &Game, p: u8, c: u8, afford: bool) -> u16 {
 
 // ======================= 合法手（IsPlayable）=======================
 /// 手札・アーセナル・墓地のカードをプレイできるか。
-pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
+pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
     if let Some(r) = v11_k1::hand_playable(g, p, c, phase, main_ok, from, strict) { return r; } // v1.1 K1
     // v2 の判定は v2 の処理のある局だけ（Game.feat）。ミラーの道は v2 の分を一切含まない形にする（合法手の列挙で最も
     // 呼ばれる関数なので、v2 の分が混ざるとレジスタの退避が増える。PR #22 レビュー 重大5）
@@ -278,7 +278,7 @@ pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8,
 
 /// hand_playable の v2 の局の分（カードのモジュールの判定の後に共通の判定）。
 #[inline(never)]
-fn hand_playable_v2(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
+fn hand_playable_v2(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
     let r = match family(c) {
         FAM_LEVIA => levia::hand_playable(g, p, c, phase, main_ok, from, strict), // v2
         FAM_LEVIA_K1 => levia_k1::hand_playable(g, p, c, phase, main_ok, from, strict), // v2 K1: 能力か攻撃かを選ぶカード
@@ -297,10 +297,10 @@ fn hand_playable_v2(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, 
 
 /// hand_playable の共通の判定。V2 = true なら攻撃のコストの v2 の減額（levia::cost_reduction）も見る。
 #[inline(always)]
-fn hand_playable_base<const V2: bool>(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
+fn hand_playable_base<const V2: bool>(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
     let info = ci(c);
     let excl = if from == F_HAND { c } else { 0 };
-    let affordable = |g: &Game, p: u8, cost: i8, e: u8| !strict || affordable(g, p, cost, e);
+    let affordable = |g: &Game, p: u8, cost: i8, e: CardId| !strict || affordable(g, p, cost, e);
     match info.ty {
         TY_ACTION => main_ok && affordable(g, p, info.cost - v11_k4::cost_reduction(g, p, c, from), excl),
         TY_ATTACK => {
@@ -316,7 +316,7 @@ fn hand_playable_base<const V2: bool>(g: &Game, p: u8, c: u8, phase: u8, main_ok
 }
 
 pub fn equip_playable(g: &Game, p: u8, i: usize, phase: u8, main_ok: bool, strict: bool) -> bool {
-    let affordable = |g: &Game, p: u8, cost: i8, e: u8| !strict || affordable(g, p, cost, e);
+    let affordable = |g: &Game, p: u8, cost: i8, e: CardId| !strict || affordable(g, p, cost, e);
     let me = &g.p[p as usize];
     let e = me.chr[i];
     if e.status != 2 {
@@ -346,8 +346,8 @@ fn equip_playable_v2(g: &Game, p: u8, i: usize, phase: u8, main_ok: bool, strict
     }
 }
 
-pub fn item_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, strict: bool) -> bool {
-    let affordable = |g: &Game, p: u8, cost: i8, e: u8| !strict || affordable(g, p, cost, e);
+pub fn item_playable(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, strict: bool) -> bool {
+    let affordable = |g: &Game, p: u8, cost: i8, e: CardId| !strict || affordable(g, p, cost, e);
     match c {
         GOLD => main_ok && affordable(g, p, 2, 0),
         GOLDKISS_RUM => instant_phase(phase) && !g.p[p as usize].chr[0].tapped,
@@ -410,7 +410,7 @@ pub fn button_attack_affordable(g: &Game) -> bool {
 }
 
 /// 解決ステップの近道に当たるアクション（インスタントとして出せないアクションカードと、種類 A の起動）。
-pub fn is_shortcut_action(card: u8, from: u8) -> bool {
+pub fn is_shortcut_action(card: CardId, from: u8) -> bool {
     match from {
         F_EQUIP => false,
         F_PLAY => card == GOLD,
@@ -420,7 +420,7 @@ pub fn is_shortcut_action(card: u8, from: u8) -> bool {
 
 // ======================= プレイの種類 =======================
 /// CanPlayAsInstant（プレイを始める前）。
-pub fn can_play_as_instant(g: &Game, card: u8, from: u8, _idx: u8) -> bool {
+pub fn can_play_as_instant(g: &Game, card: CardId, from: u8, _idx: u8) -> bool {
     match from {
         F_EQUIP => matches!(card, GRAVY_BONES_SHIPWRECKED_LOOTER | COMPASS_OF_SUNKEN_DEPTHS | DEAD_THREADS) || v11_k4::equip_is_instant(card) || levia_k3::equip_is_instant(card),
         F_PLAY => match card {
@@ -436,12 +436,12 @@ pub fn can_play_as_instant(g: &Game, card: u8, from: u8, _idx: u8) -> bool {
 }
 
 /// 支払い後の CanPlayAsInstant（アクションポイントを使うかの判定）。
-pub fn can_play_as_instant_paid(g: &Game, card: u8, from: u8, idx: u8) -> bool {
+pub fn can_play_as_instant_paid(g: &Game, card: CardId, from: u8, idx: u8) -> bool {
     resolved_ability_type(g, card, from, idx) == AT_I
 }
 
 /// GetResolvedAbilityType（手札のカードはカードの種類から A / AA）。
-pub fn resolved_ability_type(g: &Game, card: u8, from: u8, _idx: u8) -> u8 {
+pub fn resolved_ability_type(g: &Game, card: CardId, from: u8, _idx: u8) -> u8 {
     let pend = g.pend_card == card && g.pend_from == from;
     match from {
         F_EQUIP => match card {
@@ -480,7 +480,7 @@ pub fn resolved_ability_type(g: &Game, card: u8, from: u8, _idx: u8) -> u8 {
     }
 }
 
-pub fn default_ability(card: u8, from: u8) -> u8 {
+pub fn default_ability(card: CardId, from: u8) -> u8 {
     if from == F_PLAY && (matches!(card, RIGGERMORTIS_YELLOW | SCOOBA_SALTY_SEA_DOG_YELLOW) || v11_k3::attack_only(card)) {
         BTN_ATTACK
     } else {
@@ -489,7 +489,7 @@ pub fn default_ability(card: u8, from: u8) -> u8 {
 }
 
 /// このプレイは攻撃か（ability が AB_NONE なら選択前）。
-pub fn is_attack_play(g: &Game, card: u8, from: u8, ability: u8) -> bool {
+pub fn is_attack_play(g: &Game, card: CardId, from: u8, ability: u8) -> bool {
     match from {
         F_PLAY => {
             if !is_ally_card(card) {
@@ -523,7 +523,7 @@ pub fn is_attack_play(g: &Game, card: u8, from: u8, ability: u8) -> bool {
     }
 }
 
-pub fn goes_on_chain(g: &Game, card: u8, from: u8, ability: u8, is_block: bool) -> bool {
+pub fn goes_on_chain(g: &Game, card: CardId, from: u8, ability: u8, is_block: bool) -> bool {
     if is_block || ci(card).ty == TY_DR {
         return true;
     }
@@ -538,7 +538,7 @@ pub fn goes_on_chain(g: &Game, card: u8, from: u8, ability: u8, is_block: bool) 
 }
 
 /// 支払う資源（CardCost / AbilityCost）。
-pub fn play_cost(_g: &Game, card: u8, from: u8, ability: u8) -> i8 {
+pub fn play_cost(_g: &Game, card: CardId, from: u8, ability: u8) -> i8 {
     match from {
         F_EQUIP => {
             if card == MAGE_MASTER_BOOTS {
@@ -574,7 +574,7 @@ pub fn play_cost(_g: &Game, card: u8, from: u8, ability: u8) -> i8 {
 
 // ======================= 支払いの前の決定キュー =======================
 /// AddPrePitchDecisionQueue: 能力の選択（BUTTONINPUT）。
-pub fn add_prepitch_dq(g: &mut Game, card: u8, from: u8, _idx: u8) {
+pub fn add_prepitch_dq(g: &mut Game, card: CardId, from: u8, _idx: u8) {
     let p = g.current;
     if g.feat & FT_LEVIA_K2 != 0 {
         levia_k2::add_prepitch_dq(g, from, _idx); // v2 K2: 追放からプレイする許可
@@ -619,7 +619,7 @@ pub fn add_prepitch_dq(g: &mut Game, card: u8, from: u8, _idx: u8) {
 
 // ======================= 支払い =======================
 /// EquipPayAdditionalCosts / ItemPayAdditionalCosts / AllyPayAdditionalCosts（タップ・破壊）。
-pub fn pay_zone_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
+pub fn pay_zone_costs(g: &mut Game, card: CardId, from: u8, idx: u8) {
     let p = g.current;
     let pl = p as usize;
     match from {
@@ -670,7 +670,7 @@ pub fn pay_zone_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
 }
 
 /// PayAbilityAdditionalCosts: Chum・Anka の Instant は watery grave のカードを捨てる。
-pub fn pay_ability_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
+pub fn pay_ability_costs(g: &mut Game, card: CardId, from: u8, idx: u8) {
     if from == F_PLAY && matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW) && resolved_ability_type(g, card, from, idx) == AT_I {
         let p = g.current;
         g.add_dq(OP_C_WG_OPTS, p, 0, false);
@@ -679,7 +679,7 @@ pub fn pay_ability_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
     v11_k3::pay_ability_costs(g, card, from, idx);
 }
 
-pub fn pay_additional_costs(_g: &mut Game, _card: u8, _from: u8, _idx: u8) {
+pub fn pay_additional_costs(_g: &mut Game, _card: CardId, _from: u8, _idx: u8) {
     v11_k1::pay_additional_costs(_g, _card); // v1.1 K1
     if _g.feat & FT_LEVIA != 0 {
         levia::pay_additional_costs(_g, _card, _from); // v2: 無作為に捨てる・墓地から 3 枚追放
@@ -689,11 +689,11 @@ pub fn pay_additional_costs(_g: &mut Game, _card: u8, _from: u8, _idx: u8) {
     }
 }
 
-pub fn card_play_triggers(_g: &mut Game, _card: u8, _from: u8) {}
+pub fn card_play_triggers(_g: &mut Game, _card: CardId, _from: u8) {}
 
 // ======================= 解決 =======================
 /// 攻撃が始まったとき（チェインの最初のカード）に「次の攻撃」系の効果を当てる。
-pub fn on_attack(g: &mut Game, card: u8, from: u8, _idx: u8) {
+pub fn on_attack(g: &mut Game, card: CardId, from: u8, _idx: u8) {
     let m = g.main;
     let pirate = ci(card).pirate;
     let ally_attack = from == F_PLAY && is_ally_card(card);
@@ -767,10 +767,10 @@ pub fn on_attack(g: &mut Game, card: u8, from: u8, _idx: u8) {
     }
 }
 
-pub fn on_defense_reaction_resolve(_g: &mut Game, _card: u8, _player: u8) {}
+pub fn on_defense_reaction_resolve(_g: &mut Game, _card: CardId, _player: u8) {}
 
 /// 場に出るカード（Ally、オーラ）。
-pub fn resolve_permanent(g: &mut Game, card: u8, from: u8, player: u8) {
+pub fn resolve_permanent(g: &mut Game, card: CardId, from: u8, player: u8) {
     if from == F_PLAY || from == F_EQUIP {
         return;
     }
@@ -784,7 +784,7 @@ pub fn resolve_permanent(g: &mut Game, card: u8, from: u8, player: u8) {
     }
 }
 
-pub fn ally_attack_abilities(_g: &mut Game, _card: u8, _idx: u8) {}
+pub fn ally_attack_abilities(_g: &mut Game, _card: CardId, _idx: u8) {}
 
 /// PlayAbility（カード・能力の効果）。
 pub fn play_ability(g: &mut Game, l: Layer) {
@@ -884,8 +884,8 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             JITTERY_BONES_BLUE => {
                 let pl_ = &g.p[pl];
                 if !(pl_.hand.is_empty() && pl_.deck.is_empty()) {
-                    g.add_dq(OP_C_JITTERY_OPTS, p, JITTERY_BONES_BLUE as u16, true);
-                    g.add_dq(OP_C_JITTERY_DO, p, JITTERY_BONES_BLUE as u16, true);
+                    g.add_dq(OP_C_JITTERY_OPTS, p, JITTERY_BONES_BLUE, true);
+                    g.add_dq(OP_C_JITTERY_DO, p, JITTERY_BONES_BLUE, true);
                 }
             }
             MURDEROUS_RABBLE_BLUE => {
@@ -1054,7 +1054,7 @@ pub fn resolve_card_destination(g: &mut Game, l: Layer) {
 }
 
 /// 防御が確定したとき（OnBlockResolveEffects）。
-pub fn on_block_resolve(g: &mut Game, card: u8, player: u8, _i: usize) {
+pub fn on_block_resolve(g: &mut Game, card: CardId, player: u8, _i: usize) {
     if card == SUNKEN_TREASURE_BLUE {
         g.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
     }
@@ -1153,14 +1153,14 @@ pub fn ctx_name(c: u16) -> &'static str {
         CTX_WATERYGRAVE => "WATERYGRAVE",
         levia::CTX_BLOODDEBT => "BLOODDEBT", // v2
         levia_k3::CTX_INTIMIDATE => "INTIMIDATE", // v2 K3
-        c if c & CTX_EFFECT != 0 => effect_name((c & 0xff) as u8),
-        c => ci(c as u8).id,
+        c if c & CTX_EFFECT != 0 => effect_name((c & 0xff) as u8), // 効果 ID は 8 ビット
+        c => ci(c).id,
     }
 }
 
 /// 効果 ID → 効果の元のカード（CURRENTTURNEFFECTS の選択肢の表示・正規化入力用）。宣言表 src/effects.rs から。
 #[inline]
-pub fn effect_card(id: u8) -> u8 {
+pub fn effect_card(id: u8) -> crate::types::CardId {
     crate::effects::CARD[id as usize]
 }
 
@@ -1301,8 +1301,8 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             g.add_dq(OP_C_DISCARD_HAND, p, 0, true);
         }
         BLOOD_IN_THE_WATER_RED => {
-            g.add_dq(OP_C_JITTERY_OPTS, p, BLOOD_IN_THE_WATER_RED as u16, true);
-            g.add_dq(OP_C_JITTERY_DO, p, BLOOD_IN_THE_WATER_RED as u16, true);
+            g.add_dq(OP_C_JITTERY_OPTS, p, BLOOD_IN_THE_WATER_RED, true);
+            g.add_dq(OP_C_JITTERY_DO, p, BLOOD_IN_THE_WATER_RED, true);
         }
         SUNKEN_TREASURE_BLUE => {
             g.add_dq(OP_C_SUNKEN_OPTS, p, 0, false);
@@ -1368,19 +1368,19 @@ fn set_opts(g: &mut Game, it: impl Iterator<Item = Opt>) {
 #[inline]
 fn push_opt(g: &mut Game, zone: u8, idx: usize) {
     if (g.n_opts as usize) < MAX_OPTS {
-        g.opts[g.n_opts as usize] = Opt { zone, idx: idx as u8 };
+        g.opts[g.n_opts as usize] = Opt::new(zone, idx as u16);
         g.n_opts += 1;
     }
 }
 
-fn prompt(g: &mut Game, phase: u8, card: u8) -> Ret {
+fn prompt(g: &mut Game, phase: u8, card: CardId) -> Ret {
     g.phase = phase;
     g.prompt_card = card;
     Ret::Prompt
 }
 
 /// 選んだ MZ の手札を取り除いて捨てる。
-fn discard_from_hand(g: &mut Game, p: u8, i: usize) -> u8 {
+fn discard_from_hand(g: &mut Game, p: u8, i: usize) -> CardId {
     let pl = p as usize;
     if i >= g.p[pl].hand.len() {
         return 0;
@@ -1401,7 +1401,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if n == 0 {
                 return Ret::Static(Lr::Pass);
             }
-            set_opts(g, (0..n).map(|i| Opt { zone: Z_MYHAND, idx: i as u8 }));
+            set_opts(g, (0..n).map(|i| Opt::new(Z_MYHAND, i as u16)));
             prompt(g, PH_CHOOSEHAND, 0)
         }
         OP_C_WG_OPTS | OP_C_CARRION_OPTS => {
@@ -1457,9 +1457,9 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             // 手札の全部と MYDECK-0。Blood in the Water はデッキが空でも MYDECK-0 を足す（CardLogic.php:3884-3895）。
             // Jittery Bones はデッキが空なら足さない（SEAShared.php:425-428）。手札もデッキも空なら何もしない（play_ability 側で判定）。
             let nh = g.p[pl].hand.len();
-            let deck = f.p as u8 == BLOOD_IN_THE_WATER_RED || !g.p[pl].deck.is_empty();
-            set_opts(g, (0..nh).map(|i| Opt { zone: Z_MYHAND, idx: i as u8 }).chain(deck.then_some(Opt { zone: Z_MYDECK, idx: 0 })));
-            prompt(g, PH_MAYCHOOSEMZ, f.p as u8)
+            let deck = dq_card(f.p) == BLOOD_IN_THE_WATER_RED || !g.p[pl].deck.is_empty();
+            set_opts(g, (0..nh).map(|i| Opt::new(Z_MYHAND, i as u16)).chain(deck.then_some(Opt::new(Z_MYDECK, 0))));
+            prompt(g, PH_MAYCHOOSEMZ, dq_card(f.p))
         }
         OP_C_JITTERY_DO => {
             let c = match last {
@@ -1470,7 +1470,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                         g.kn_deck_removed(p, i as usize, c, false);
                         // Back Alley Breakline の誘発は効果の元（EffectContext）が A・AA・E のときだけ（CardSetters.php:803-806）。
                         // Blood in the Water は防御リアクション（DR）なので誘発しない（trace g1002 #60）。
-                        g.add_graveyard(c, p, v11_k2::is_jittery(f.p as u8));
+                        g.add_graveyard(c, p, v11_k2::is_jittery(dq_card(f.p)));
                         c
                     } else {
                         0
@@ -1479,8 +1479,8 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 _ => return Ret::Static(Lr::Pass),
             };
             if c != 0 && ci(c).watery_grave {
-                if v11_k2::is_jittery(f.p as u8) {
-                    let eid = v11_k2::jittery_effect(f.p as u8); // v1.1 K2: 色違い・Restless は自分の ID の効果
+                if v11_k2::is_jittery(dq_card(f.p)) {
+                    let eid = v11_k2::jittery_effect(dq_card(f.p)); // v1.1 K2: 色違い・Restless は自分の ID の効果
                     g.add_effect(eid, p, 0);
                     // 今の攻撃に当たる（SEAShared.php:168）。リンクの終わりで消える
                     let n = g.n_eff as usize;
@@ -1488,7 +1488,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                         g.eff[n - 1].active = true;
                     }
                     g.cc_ga = true;
-                } else if f.p as u8 == BLOOD_IN_THE_WATER_RED {
+                } else if dq_card(f.p) == BLOOD_IN_THE_WATER_RED {
                     for k in 0..g.n_chain as usize {
                         if g.chain[k].card == BLOOD_IN_THE_WATER_RED && g.chain[k].player == p {
                             g.chain[k].def_mod += 2;
@@ -1657,7 +1657,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if n == 0 {
                 return Ret::Static(Lr::Pass);
             }
-            set_opts(g, (0..n).map(|i| Opt { zone: Z_MYHAND, idx: i as u8 }));
+            set_opts(g, (0..n).map(|i| Opt::new(Z_MYHAND, i as u16)));
             prompt(g, PH_MAYCHOOSEMZ, LOAN_SHARK_YELLOW)
         }
         OP_C_LOAN_NOTEQ => {
@@ -1699,7 +1699,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if n == 0 {
                 return Ret::Static(Lr::Pass);
             }
-            set_opts(g, (0..n).map(|i| Opt { zone: Z_MYDECK, idx: i as u8 }));
+            set_opts(g, (0..n).map(|i| Opt::new(Z_MYDECK, i as u16)));
             prompt(g, PH_MAYCHOOSEDECK, CALL_TO_THE_GRAVE_BLUE)
         }
         OP_C_CALL_DO => {
@@ -1765,8 +1765,8 @@ pub fn in_transit(g: &Game, p: u8) -> (usize, usize) {
             f.player == p
                 && (f.op == OP_C_TIP_GOES
                     || (f.op == crate::flow::OP_GOESWHERE
-                        && matches!(((f.p >> 8) & 0xf) as u8, F_HAND | F_ARS | F_GY | F_BANISH)
-                        && (f.p & 0xff) as u8 != TIP_THE_BARKEEP_BLUE))
+                        && matches!(dq_from(f.p), F_HAND | F_ARS | F_GY | F_BANISH)
+                        && dq_card(f.p) != TIP_THE_BARKEEP_BLUE))
         })
         .count();
     let gy = ((g.pend_from == F_GY || g.pend_from == F_BANISH) && g.current == p) as usize;
@@ -1775,6 +1775,6 @@ pub fn in_transit(g: &Game, p: u8) -> (usize, usize) {
 }
 
 /// 能力の種類を選ぶカード（GetAbilityTypes が空でない）。
-pub fn is_modal(card: u8) -> bool {
+pub fn is_modal(card: CardId) -> bool {
     matches!(card, CHUM_FRIENDLY_FIRST_MATE_YELLOW | ANKA_DRAG_UNDER_YELLOW | SAWBONES_DOCK_HAND_YELLOW | FEARLESS_CONFRONTATION_BLUE) || v11_k3::modal(card) || levia_k1::modal(card)
 }

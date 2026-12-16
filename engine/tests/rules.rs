@@ -14,7 +14,7 @@ const S_HOOK: u8 = 3;
 const S_BOOTS: u8 = 4;
 const S_COMPASS: u8 = 5;
 
-fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
+fn side(hand: &[CardId], deck: &[CardId]) -> SideConfig {
     SideConfig {
         hero: GRAVY_BONES_SHIPWRECKED_LOOTER,
         equip: vec![CARRION_CROWN, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, COMPASS_OF_SUNKEN_DEPTHS],
@@ -26,8 +26,8 @@ fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
 }
 
 /// p1 が先手で M にいる局面。デッキを省くと Jittery Bones（青・攻撃 0 コスト）で埋める。
-fn setup(h1: &[u8], h2: &[u8], d1: &[u8], d2: &[u8]) -> Game {
-    let fill = |d: &[u8]| {
+fn setup(h1: &[CardId], h2: &[CardId], d1: &[CardId], d2: &[CardId]) -> Game {
+    let fill = |d: &[CardId]| {
         let mut v = d.to_vec();
         while v.len() < 20 {
             v.push(MURDEROUS_RABBLE_BLUE);
@@ -56,13 +56,13 @@ fn act(g: &mut Game, a: Action) {
     g.step(a);
 }
 
-fn hand(c: u8) -> Action {
-    Action::new(A_HAND, c)
+fn hand(c: CardId) -> Action {
+    Action::with_card(A_HAND, c)
 }
 fn equip(slot: u8) -> Action {
     Action::new(A_EQUIP, slot)
 }
-fn choose(zone: u8, c: u8) -> Action {
+fn choose(zone: u8, c: CardId) -> Action {
     Action::choose(zone, c)
 }
 const PASS: Action = Action::PASS;
@@ -103,8 +103,8 @@ fn settle(g: &mut Game) {
     panic!("落ち着かない");
 }
 
-fn grave(g: &Game, p: usize) -> Vec<u8> {
-    g.p[p].grave.as_slice().iter().map(|&c| c & 0x7f).collect()
+fn grave(g: &Game, p: usize) -> Vec<CardId> {
+    g.p[p].grave.as_slice().to_vec()
 }
 
 // ======================= 基本の流れ =======================
@@ -117,7 +117,7 @@ fn basic_turn_flow() {
     assert_eq!((g.phase, g.current), (PH_M, 0));
     act(&mut g, PASS);
     pass_until(&mut g, PH_ARS, 0);
-    act(&mut g, Action::new(A_TO_ARS, JITTERY_BONES_BLUE));
+    act(&mut g, Action::with_card(A_TO_ARS, JITTERY_BONES_BLUE));
     assert_eq!(g.p[0].arsenal, JITTERY_BONES_BLUE);
     assert_eq!((g.phase, g.current, g.main), (PH_M, 1, 1));
     assert_eq!(g.p[0].hand.len(), 4);
@@ -162,10 +162,10 @@ fn gravy_needs_gold_and_loots() {
 fn gravy_watery_grave_from_graveyard() {
     let mut g = setup(&[SAWBONES_DOCK_HAND_YELLOW, AVAST_YE_BLUE], &[], &[], &[]);
     g.p[0].grave.push(SAWBONES_DOCK_HAND_YELLOW, false);
-    assert!(!is_legal(&g, Action::new(A_GRAVE, SAWBONES_DOCK_HAND_YELLOW)));
+    assert!(!is_legal(&g, Action::with_card(A_GRAVE, SAWBONES_DOCK_HAND_YELLOW)));
     g.add_graveyard(AVAST_YE_BLUE, 0, false);
     assert!(g.has_effect(E_GRAVY, 0));
-    assert!(is_legal(&g, Action::new(A_GRAVE, SAWBONES_DOCK_HAND_YELLOW)));
+    assert!(is_legal(&g, Action::with_card(A_GRAVE, SAWBONES_DOCK_HAND_YELLOW)));
 }
 
 /// Carrion Crown: 手札に Ally がいるときだけ（コストで Ally を捨てて 1 枚引く）。
@@ -233,7 +233,7 @@ fn mage_master_boots_cost() {
 fn gold_draws() {
     let mut g = setup(&[TIP_THE_BARKEEP_BLUE, TIP_THE_BARKEEP_BLUE], &[], &[AVAST_YE_BLUE], &[]);
     g.put_item(GOLD, 0, 1);
-    act(&mut g, Action::new(A_ITEM, GOLD));
+    act(&mut g, Action::with_card(A_ITEM, GOLD));
     pay(&mut g);
     pass_until(&mut g, PH_M, 0);
     assert!(g.p[0].hand.as_slice().contains(&AVAST_YE_BLUE));
@@ -248,10 +248,10 @@ fn goldkiss_rum_restricted_by_tapped_hero() {
     g.p[0].chr[S_COMPASS as usize].tapped = true; // ほかに使えるものを無くす
     assert!(!g.has_playable(0, PH_INSTANT));
     g.put_item(GOLDKISS_RUM, 0, 1);
-    assert!(is_legal(&g, Action::new(A_ITEM, GOLDKISS_RUM)));
+    assert!(is_legal(&g, Action::with_card(A_ITEM, GOLDKISS_RUM)));
     assert!(!g.has_playable(0, PH_INSTANT));
     g.p[0].chr[0].tapped = true;
-    assert!(!is_legal(&g, Action::new(A_ITEM, GOLDKISS_RUM)));
+    assert!(!is_legal(&g, Action::with_card(A_ITEM, GOLDKISS_RUM)));
 }
 
 // ======================= カード =======================

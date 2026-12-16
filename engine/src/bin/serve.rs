@@ -48,7 +48,7 @@ fn main() {
         }
         if let Some(d) = v.get("deck") {
             let p = d[0].as_u64().unwrap_or(1) as u8 - 1;
-            let ids: Vec<u8> = d[1].as_array().map(|a| a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x.as_str().unwrap_or(""))).collect()).unwrap_or_default();
+            let ids: Vec<gravy_engine::types::CardId> = d[1].as_array().map(|a| a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x.as_str().unwrap_or(""))).collect()).unwrap_or_default();
             g.set_deck_order(p, &ids);
         }
         let xdiff = v.get("x").map(|t| gravy_engine::snapshot::diff_x(&g.snapshot_x(), &gravy_engine::snapshot::talishar_x(t)));

@@ -24,25 +24,25 @@ const OPT_MAX: usize = 2;
 // ---- 同じ名前のカード（色違い）----
 /// Jittery Bones（3 色）と Restless Bones（SEAShared.php:410-441 の同じ case）。
 #[inline]
-pub fn is_jittery(c: u8) -> bool {
+pub fn is_jittery(c: CardId) -> bool {
     matches!(c, JITTERY_BONES_BLUE | JITTERY_BONES_RED | JITTERY_BONES_YELLOW | RESTLESS_BONES_BLUE)
 }
 
 /// Back Alley Breakline（3 色。OBKCards.php:864-875,899-921）。
 #[inline]
-pub fn is_back_alley(c: u8) -> bool {
+pub fn is_back_alley(c: CardId) -> bool {
     matches!(c, BACK_ALLEY_BREAKLINE_BLUE | BACK_ALLEY_BREAKLINE_RED | BACK_ALLEY_BREAKLINE_YELLOW)
 }
 
 /// Saltwater Swell（3 色。SEAShared.php:860-869）。
 #[inline]
-pub fn is_saltwater(c: u8) -> bool {
+pub fn is_saltwater(c: CardId) -> bool {
     matches!(c, SALTWATER_SWELL_BLUE | SALTWATER_SWELL_RED | SALTWATER_SWELL_YELLOW)
 }
 
 /// Jittery 系の go again の効果 ID（効果の名前は攻撃したカードの ID: SEAShared.php:439-440）。
 #[inline]
-pub fn jittery_effect(c: u8) -> u8 {
+pub fn jittery_effect(c: CardId) -> u8 {
     match c {
         JITTERY_BONES_RED => E_JITTERY_RED,
         JITTERY_BONES_YELLOW => E_JITTERY_YELLOW,
@@ -59,7 +59,7 @@ pub fn is_my_effect(id: u8) -> bool {
 // ---- プレイ時の効果（PlayAbility）----
 /// play_ability の手札などからの分岐でこのファイルが受け持つカード（青の Jittery・Saltwater は v1 の分岐のまま）。
 #[inline]
-pub fn is_mine_play(c: u8) -> bool {
+pub fn is_mine_play(c: CardId) -> bool {
     matches!(c, JITTERY_BONES_RED | JITTERY_BONES_YELLOW | RESTLESS_BONES_BLUE | SALTWATER_SWELL_RED | SALTWATER_SWELL_YELLOW)
 }
 
@@ -72,8 +72,8 @@ pub fn play_ability(g: &mut Game, l: Layer) {
         c if is_jittery(c) => {
             let pl_ = &g.p[pl];
             if !(pl_.hand.is_empty() && pl_.deck.is_empty()) {
-                g.add_dq(OP_C_JITTERY_OPTS, p, c as u16, true);
-                g.add_dq(OP_C_JITTERY_DO, p, c as u16, true);
+                g.add_dq(OP_C_JITTERY_OPTS, p, c, true);
+                g.add_dq(OP_C_JITTERY_DO, p, c, true);
             }
         }
         // SEAShared.php:860-869: 上を公開、上のカードが青ならピッチ（カード自身の色は見ない）
@@ -93,7 +93,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
 /// Eye of Ophidia をピッチした（手札から・デッキから（Saltwater Swell・Chart）のどちらでも Pitch → PitchAbility を通る:
 /// CoreLogic.php:4768-4777）。誘発の持ち主は PitchAbility の $currentPlayer（ピッチした本人）。
 #[inline]
-pub fn on_pitch(g: &mut Game, player: u8, card: u8) {
+pub fn on_pitch(g: &mut Game, player: u8, card: CardId) {
     if card == EYE_OF_OPHIDIA_BLUE {
         g.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
     }
@@ -104,7 +104,7 @@ pub fn on_pitch(g: &mut Game, player: u8, card: u8) {
 /// - Fiddler's Green: 自分の墓地に置かれたら（どこからでも）誘発（`$cardController` が空か持ち主。このエンジンの経路はすべて持ち主の墓地）。
 /// - Sea Legs: `$from` に HAND を含む（手札から墓地: 捨てる・MZADDZONE MYHAND・ADDDISCARD HAND）ときだけ誘発。
 #[inline]
-pub fn grave_trigger(g: &mut Game, card: u8, player: u8, from: u8) {
+pub fn grave_trigger(g: &mut Game, card: CardId, player: u8, from: u8) {
     match card {
         FIDDLERS_GREEN_RED => g.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() }),
         SEA_LEGS_YELLOW if from == F_HAND => g.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() }),
@@ -114,7 +114,7 @@ pub fn grave_trigger(g: &mut Game, card: u8, player: u8, from: u8) {
 
 // ---- 誘発の解決（ProcessTrigger）----
 #[inline]
-pub fn is_mine_trigger(c: u8) -> bool {
+pub fn is_mine_trigger(c: CardId) -> bool {
     matches!(c, BACK_ALLEY_BREAKLINE_RED | BACK_ALLEY_BREAKLINE_YELLOW | FIDDLERS_GREEN_RED | SEA_LEGS_YELLOW | EYE_OF_OPHIDIA_BLUE)
 }
 
@@ -144,12 +144,12 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
 
 // ---- OPT ----
 /// OPT の見たカード（見た順。添字 0 がデッキの一番上だったカード）。
-fn opt_seen(g: &Game) -> ([u8; OPT_MAX], usize) {
-    let mut c = [0u8; OPT_MAX];
+fn opt_seen(g: &Game) -> ([CardId; OPT_MAX], usize) {
+    let mut c = [0 as CardId; OPT_MAX];
     let mut n = 0;
     for o in &g.opts[..g.n_opts as usize] {
-        if o.zone == Z_OPT && n < OPT_MAX {
-            c[n] = o.idx;
+        if o.zone() == Z_OPT && n < OPT_MAX {
+            c[n] = o.idx() as CardId;
             n += 1;
         }
     }
@@ -157,7 +157,7 @@ fn opt_seen(g: &Game) -> ([u8; OPT_MAX], usize) {
 }
 
 /// 見たカードの並べ替え（perm 番目、同じ並びは数えない）。n ≤ 2。
-fn opt_perm(seen: &[u8; OPT_MAX], n: usize, perm: usize) -> Option<[u8; OPT_MAX]> {
+fn opt_perm(seen: &[CardId; OPT_MAX], n: usize, perm: usize) -> Option<[CardId; OPT_MAX]> {
     match (n, perm) {
         (0 | 1, 0) => Some(*seen),
         (2, 0) => Some(*seen),
@@ -167,7 +167,7 @@ fn opt_perm(seen: &[u8; OPT_MAX], n: usize, perm: usize) -> Option<[u8; OPT_MAX]
 }
 
 /// 行動の引数 → (並び, 上に置く枚数)。引数 = 並びの番号 × 3 + 上の枚数。
-fn opt_decode(g: &Game, arg: u8) -> Option<([u8; OPT_MAX], usize, usize)> {
+fn opt_decode(g: &Game, arg: u8) -> Option<([CardId; OPT_MAX], usize, usize)> {
     let (seen, n) = opt_seen(g);
     let perm = (arg / 3) as usize;
     let split = (arg % 3) as usize;

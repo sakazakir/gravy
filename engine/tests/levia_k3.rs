@@ -10,11 +10,11 @@ use gravy_engine::game::*;
 use gravy_engine::types::*;
 use gravy_engine::{Config, Game};
 
-fn gravy(equip: &[u8], hand: &[u8], deck: &[u8]) -> SideConfig {
+fn gravy(equip: &[CardId], hand: &[CardId], deck: &[CardId]) -> SideConfig {
     SideConfig { hero: GRAVY_BONES_SHIPWRECKED_LOOTER, equip: equip.to_vec(), hand: hand.to_vec(), deck: deck.to_vec(), ..Default::default() }
 }
 
-fn levia(equip: &[u8], hand: &[u8], deck: &[u8]) -> SideConfig {
+fn levia(equip: &[CardId], hand: &[CardId], deck: &[CardId]) -> SideConfig {
     SideConfig {
         hero: LEVIA_SHADOWBORN_ABOMINATION,
         weapons: vec![HEXAGORE_THE_DEATH_HYDRA],
@@ -31,7 +31,7 @@ fn pobs(g: &Game, v: u8) -> Vec<u8> {
     o
 }
 
-fn fill(c: u8) -> Vec<u8> {
+fn fill(c: CardId) -> Vec<CardId> {
     vec![c; 20]
 }
 
@@ -57,13 +57,13 @@ fn act(g: &mut Game, a: Action) {
 
 const PASS: Action = Action::PASS;
 
-fn hand(c: u8) -> Action {
-    Action::new(A_HAND, c)
+fn hand(c: CardId) -> Action {
+    Action::with_card(A_HAND, c)
 }
 
 /// 手札のカードをプレイして、コストを先頭の合法手（ピッチ）で払う。
 #[track_caller]
-fn play(g: &mut Game, c: u8) {
+fn play(g: &mut Game, c: CardId) {
     act(g, hand(c));
     while g.phase == PH_P {
         let a = legal(g)[0];
@@ -87,13 +87,13 @@ fn pass_until(g: &mut Game, phase: u8, player: u8) {
     panic!("{} p{} に届かない（{}）", phase_name(phase), player + 1, where_(g));
 }
 
-fn slot(g: &Game, p: usize, card: u8) -> u8 {
+fn slot(g: &Game, p: usize, card: CardId) -> u8 {
     g.p[p].chr_slot(card).expect("装備が無い") as u8
 }
 
 /// 装備でブロックする（B で A_EQUIP、続けてパスでブロックを確定）。
 #[track_caller]
-fn block_equip(g: &mut Game, p: usize, card: u8) {
+fn block_equip(g: &mut Game, p: usize, card: CardId) {
     pass_until(g, PH_B, p as u8);
     let s = slot(g, p, card);
     act(g, Action::new(A_EQUIP, s));
@@ -108,7 +108,7 @@ fn only_choice(g: &mut Game) {
     g.step(l[0]);
 }
 
-const GRAVY_EQ: [u8; 4] = [DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, COMPASS_OF_SUNKEN_DEPTHS];
+const GRAVY_EQ: [CardId; 4] = [DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, COMPASS_OF_SUNKEN_DEPTHS];
 
 // ======================= Hooves of the Shadowbeast =======================
 
@@ -190,7 +190,7 @@ fn scowling_flesh_bag_intimidates_attacker() {
     pass_until(&mut g, PH_A, 0);
     assert!(g.p[0].hand.is_empty(), "手札の 1 枚が追放される");
     assert_eq!(g.p[0].banish.len(), 1);
-    assert_eq!(g.p[0].banish.c[0] & 0x7f, SALTWATER_SWELL_BLUE);
+    assert_eq!(g.p[0].banish.c[0], SALTWATER_SWELL_BLUE);
     assert!(g.p[0].banish.is_down(0), "裏向き");
     assert_eq!(g.p[0].ban_int, 1);
     // 相手（Levia）の観測には威圧で追放したカードが出ない
@@ -376,7 +376,7 @@ fn circlet_skips_face_down_banish() {
         if face_up {
             pass_until(&mut g, PH_MAYCHOOSEMZ, 0);
             assert_eq!(g.n_opts, 1, "{}", where_(&g));
-            assert_eq!(g.opts[0].idx, 1, "表向きの Endless Maw だけ");
+            assert_eq!(g.opts[0].idx(), 1, "表向きの Endless Maw だけ");
             only_choice(&mut g);
             assert!(g.p[1].banish.is_down(1));
         } else {
@@ -489,7 +489,7 @@ fn base_of_the_mountain_adds_defenders() {
     pass_until(&mut g, PH_A, 1);
     assert_eq!(g.p[0].hand.as_slice(), &[SUNKEN_TREASURE_BLUE]);
     assert!(g.p[0].banish.is_empty(), "追放から防御へ移る");
-    let d: Vec<u8> = g.chain[1..g.n_chain as usize].iter().map(|c| c.card).collect();
+    let d: Vec<CardId> = g.chain[1..g.n_chain as usize].iter().map(|c| c.card).collect();
     assert_eq!(d.len(), 3);
     assert!(d.contains(&MURDEROUS_RABBLE_BLUE) && d.contains(&AVAST_YE_BLUE));
     let botm = g.chain[1..g.n_chain as usize].iter().find(|c| c.card == BASE_OF_THE_MOUNTAIN).copied().unwrap();
