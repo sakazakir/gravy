@@ -1,0 +1,33 @@
+{
+  "name": "g_a（担当 G の照合用: viserai_g の 4 種×3 と Usurp する Gloomblade・Runechant を作るカード。人間のリストではない）",
+  "hero": "viserai_the_forsaken",
+  "weapons": [
+    "reaping_blade"
+  ],
+  "equip": [
+    "grasp_of_the_arknight",
+    "scabskin_leathers"
+  ],
+  "deck": {
+    "usurp_the_shadow_throne_blue": 3,
+    "dimenxxional_ferryman_blue": 3,
+    "invert_existence_blue": 3,
+    "succumb_to_temptation_yellow": 3,
+    "murmuring_gloomblade_red": 3,
+    "murmuring_gloomblade_blue": 3,
+    "cullingsong_gloomblade_red": 3,
+    "demonbound_gloomblade_red": 3,
+    "demonbound_gloomblade_blue": 3,
+    "bloodfrenzy_gloomblade_red": 3,
+    "bloodfrenzy_gloomblade_blue": 3,
+    "plundersong_gloomblade_red": 3,
+    "bloodsong_gloomblade_red": 3,
+    "mordred_tide_red": 3,
+    "read_the_runes_red": 3,
+    "malefic_incantation_red": 3,
+    "cull_red": 3,
+    "enshrine_sin_red": 3,
+    "spellblade_assault_blue": 3,
+    "revel_in_runeblood_red": 3
+  }
+}

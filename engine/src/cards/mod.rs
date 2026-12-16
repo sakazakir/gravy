@@ -32,6 +32,7 @@ pub mod viserai_k1; // v3 担当 B: Runeblade の攻撃（Gloomblade の Usurp�
 pub mod viserai_k2; // v3 担当 C: Viserai・Arknight・Ursur・Gate の系のカード
 pub mod viserai_k3; // v3 K3: 汎用・Runeblade の汎用・Shadow のカード（Fate Foreseen、Scrap、Pull 赤、Dam、Pummel、Sigil、C&C、Overcrowded）
 pub mod viserai; // v3: Viserai の土台（Runechant・秘術ダメージ・Arcane Barrier・ヒーローの変身・Reaping Blade・Grasp）
+pub mod viserai_g; // v3 担当 G: Usurp the Shadow Throne、Dimenxxional Ferryman、Invert Existence、Succumb to Temptation
 pub mod viserai_k5; // v3 K5: Levia 側の残りのカードと Viserai 側の装備
 pub mod viserai_f; // v3 担当 F: Spellbound Creepers・Machinations・Seven Sin Nebula
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
@@ -97,6 +98,7 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     t[FAM_VISERAI_K4 as usize] = FT_VISERAI;
     // v3 K5: Levia 側の残りのカード。Consuming Strength は K1 の windup、Beckoning は Blasmophet（K2）、Depths は墓地の置き換え
     t[FAM_VISERAI_F as usize] = FT_VISERAI | FT_LEVIA_K2; // v3 担当 F
+    t[FAM_VISERAI_G as usize] = FT_VISERAI | FT_LEVIA_K2; // v3 担当 G: 追放からのプレイ（Usurp・Invert Existence）
     t[FAM_VISERAI_K5 as usize] = FT_VISERAI | viserai_k5::FT_VISERAI_K5 | FT_LEVIA | FT_LEVIA_K1 | FT_LEVIA_K2 | FT_GRAVE_BANISH | FT_BLOOD_DEBT;
     t
 };
@@ -312,6 +314,7 @@ fn hand_playable_v2(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: 
         FAM_VISERAI => viserai_basic::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 担当 A
         FAM_VISERAI_K3 => viserai_k3::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 K3: Pummel（AR）
         FAM_VISERAI_K5 => viserai_k5::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 K5
+        FAM_VISERAI_G => viserai_g::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 担当 G
         _ => None,
     };
     if let Some(r) = r {
@@ -607,6 +610,7 @@ pub fn play_cost(_g: &Game, card: CardId, from: u8, ability: u8) -> i8 {
             if let Some(c) = v11_k1::play_cost(_g, card, from) { return c; } // v1.1 K1
             if let Some(c) = levia_k1::play_cost(card, from, ability) { return c; } // v2 K1
             if let Some(c) = viserai_k2::play_cost(_g, card, from) { return c; } // v3 C: SelfCostModifier
+            if let Some(c) = viserai_g::play_cost(_g, card, from) { return c; } // v3 担当 G: Usurp the Shadow Throne
             ci(card).cost.max(0)
         }
     }
@@ -1026,6 +1030,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_VISERAI_K3 => viserai_k3::play_ability(g, l), // v3 K3
                 FAM_VISERAI_K5 => viserai_k5::play_ability(g, l), // v3 K5
                 FAM_VISERAI_F => viserai_f::play_ability(g, l), // v3 担当 F
+                FAM_VISERAI_G => viserai_g::play_ability(g, l), // v3 担当 G
                 _ => {}
             },
         },
@@ -1129,8 +1134,8 @@ pub fn resolve_card_destination(g: &mut Game, l: Layer) {
     if info.sub == SUB_ALLY || info.sub == SUB_AURA {
         return;
     }
-    if l.card == TIP_THE_BARKEEP_BLUE {
-        return; // GoesWhereAfterResolving "-"（GOESWHERE が置く）
+    if l.card == TIP_THE_BARKEEP_BLUE || viserai_g::no_destination(l.card) {
+        return; // GoesWhereAfterResolving "-"（GOESWHERE が置く。v3 担当 G: Ferryman は SpecificLogic が置く）
     }
     g.add_graveyard(l.card, l.player, false);
 }
@@ -1292,6 +1297,7 @@ pub fn hit_effects(g: &mut Game, hero: bool) {
         viserai_basic::hit_effects(g); // v3: Murmuring Gloomblade（AnyHitTrigger）
         viserai_k2::hit_effects(g, hero); // v3 C: 攻撃のカード自身（Open the Gate は Ally でも）
         viserai_f::hit_effects(g, hero); // v3 担当 F: Seven Sin Nebula
+        viserai_g::hit_effects(g, hero); // v3 担当 G: Usurp the Shadow Throne（HeroHitTrigger）
     }
     if !hero || g.n_chain == 0 {
         return;
@@ -1321,6 +1327,9 @@ pub fn hit_effects(g: &mut Game, hero: bool) {
     }
     if g.feat & FT_LEVIA_K3 != 0 {
         levia_k3::buff_hit_triggers(g, hero); // v2 K3: 攻撃のバフ（Exorcism）の命中時
+    }
+    if g.feat & FT_VISERAI != 0 {
+        viserai_g::effect_hit_triggers(g, hero); // v3 担当 G: Succumb（AddCardEffectHitTrigger、NetworkingLibraries.php:2078-2087）
     }
 }
 
@@ -1486,6 +1495,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             FAM_VISERAI_K3 => viserai_k3::process_trigger(g, l), // v3 K3
             FAM_VISERAI_K5 => viserai_k5::process_trigger(g, l), // v3 K5
             FAM_VISERAI_F => viserai_f::process_trigger(g, l), // v3 担当 F
+            FAM_VISERAI_G => viserai_g::process_trigger(g, l), // v3 担当 G
             _ => {}
         },
     }
@@ -1892,6 +1902,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if viserai_k3::is_my_op(op) => viserai_k3::exec_op(g, f, last), // v3 K3
         op if viserai_k5::is_my_op(op) => viserai_k5::exec_op(g, f, last), // v3 K5
         op if viserai_f::is_my_op(op) => viserai_f::exec_op(g, f, last), // v3 担当 F
+        op if viserai_g::is_my_op(op) => viserai_g::exec_op(g, f, last), // v3 担当 G
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)
@@ -1910,11 +1921,13 @@ pub fn in_transit(g: &Game, p: u8) -> (usize, usize) {
                 && (f.op == OP_C_TIP_GOES
                     || (f.op == crate::flow::OP_GOESWHERE
                         && matches!(dq_from(f.p), F_HAND | F_ARS | F_GY | F_BANISH)
-                        && dq_card(f.p) != TIP_THE_BARKEEP_BLUE))
+                        && dq_card(f.p) != TIP_THE_BARKEEP_BLUE
+                        && !viserai_g::no_destination(dq_card(f.p))))
         })
         .count();
     let gy = ((g.pend_from == F_GY || g.pend_from == F_BANISH) && g.current == p) as usize;
     let tip = tip + v11_k2::in_transit(g, p); // v1.1 K2: OPT で見ている間はデッキから取り除かれている
+    let tip = tip + viserai_g::in_transit(g, p); // v3 担当 G: Ferryman
     (tip, gy)
 }
 

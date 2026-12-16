@@ -70,6 +70,8 @@ impl Game {
             PH_OK => out.push(Action::PASS),
             PH_OPT => cards::v11_k2::legal_opt(self, out), // v1.1 K2
             cards::levia_k2::PH_K2_MULTI => cards::levia_k2::legal_multi(self, out), // v2 K2
+            cards::viserai_g::PH_VG_MULTI => cards::viserai_g::legal_multi(self, out), // v3 担当 G
+            cards::viserai_g::PH_VG_BOTTOM => self.gen_option_moves(out), // v3 担当 G: CHOOSEBOTTOM
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ | PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_CHOOSEDECK | PH_MAYCHOOSEDECK => {
                 self.gen_option_moves(out);
                 if self.phase == PH_MAYCHOOSEMZ || self.phase == PH_MAYCHOOSEHAND || self.phase == PH_MAYCHOOSEDECK {
