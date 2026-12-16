@@ -358,3 +358,15 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
   n3 g96104 #109・g96122 #136、n4 g96200 #114）。Gate の対象の同名カード（n3 g96102 #46）。
   Spellbound Creepers を相手のターンの D で起動した後、エンジンは Deadwood Dirge（A）を Instant として出せるとするが Talishar は出せない
   （n3 g96145 #14。CS_NextNAAInstant の条件。未調査）。
+## v3 4 回目の担当 O（cards/viserai_o.rs、2026-12-16）
+- 実装: Painful Passage（SUPCards.php:2775-2806）。手札の攻撃アクションを MAYCHOOSEMULTIZONE で追放 → BUTTONINPUT buff / go_again →
+  その追放のカードの uid に限った効果（ADDLIMITEDCURRENTEFFECT）。エンジンの追放は uid を持たないので、効果の uid に追放の位置を持たせ
+  （levia_k2::on_banish_remove から詰める）、追放からプレイしたら UID_PLAYED | カード に変え（remove_played_from_banish から）、
+  攻撃が始まるときに追放から出したそのカードなら当てる（+3 は pow_mod、go again は cc_ga）。プレイ以外で離れたら UID_GONE（どれにも当たらない）。
+- legal.php の LegalBanishClass に Painful Passage の効果（buff 1・go_again 2）を足し、エンジンの banish_class も同じ（ビット 27〜28）。
+  同名のカードが追放に 2 枚あり片方に効果があると別の手（A_ALT）になる。
+- 推測のまま: 追放から出したカードの層が攻撃にならなかった（打ち消しなど）ときは UID_PLAYED のまま残り、同じカードを後で追放から
+  攻撃すると当たる（Talishar では uid が変わるので当たらない）。このプールでは起きない。チェインが空の間 IsCombatEffectLimited は
+  偽になる（CardLogic.php:277）ので、Talishar はチェインの無いときに今ターンの効果を見る判定（go again の有無など）で効果を数えうるが、
+  エンジンは見ない。記録では差は出ていない。
+

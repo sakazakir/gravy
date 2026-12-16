@@ -37,6 +37,7 @@ pub mod viserai_k5; // v3 K5: Levia 側の残りのカードと Viserai 側の�
 pub mod viserai_f; // v3 担当 F: Spellbound Creepers・Machinations・Seven Sin Nebula
 pub mod viserai_h; // v3 担当 H: Call for Backup・Deep Recesses・Permanent Interment
 pub mod viserai_i; // v3 担当 I（2 回目）: Spoiled Skull など Levia 側
+pub mod viserai_o; // v3 担当 O（4 回目）: Painful Passage
 pub mod viserai_l; // v3 担当 L（3 回目）: Consuming Appetite・Nourishing Emptiness・Swing Big・Quicken
 pub mod viserai_k; // v3 担当 K（3 回目）: Haunting Rendition・Shelter from the Storm
 pub mod viserai_j; // v3 担当 J（3 回目）: Sonata Fantasmia（X コスト）
@@ -114,6 +115,7 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     t[FAM_VISERAI_K as usize] = FT_VISERAI; // v3 担当 K
     t[FAM_VISERAI_J as usize] = FT_VISERAI | FT_LEVIA_K2; // v3 担当 J（Runechant・追放からのプレイ）
     t[FAM_VISERAI_N as usize] = FT_VISERAI; // v3 担当 N
+    t[FAM_VISERAI_O as usize] = FT_VISERAI | viserai_o::FT_VISERAI_O | FT_LEVIA_K2; // v3 担当 O: Painful Passage（追放からのプレイ）
     t
 };
 
@@ -891,6 +893,9 @@ pub fn on_attack(g: &mut Game, card: CardId, from: u8, _idx: u8) {
         if g.feat & viserai_k5::FT_VISERAI_K5 != 0 {
             viserai_k5::on_attack(g); // v3 K5: Consuming Strength
         }
+        if g.feat & viserai_o::FT_VISERAI_O != 0 {
+            viserai_o::on_attack(g, card, from); // v3 担当 O: Painful Passage
+        }
     }
 }
 
@@ -1089,6 +1094,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_VISERAI_H => viserai_h::play_ability(g, l), // v3 担当 H
                 FAM_VISERAI_L => viserai_l::play_ability(g, l), // v3 担当 L: Swing Big
                 FAM_VISERAI_J => viserai_j::play_ability(g, l), // v3 担当 J
+                FAM_VISERAI_O => viserai_o::play_ability(g, l), // v3 担当 O: Painful Passage
                 _ => {}
             },
         },
@@ -1987,6 +1993,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if viserai_k::is_my_op(op) => viserai_k::exec_op(g, f, last), // v3 担当 K
         op if viserai_j::is_my_op(op) => viserai_j::exec_op(g, f, last), // v3 担当 J
         op if viserai_n::is_my_op(op) => viserai_n::exec_op(g, f, last), // v3 担当 N
+        op if viserai_o::is_my_op(op) => viserai_o::exec_op(g, f, last), // v3 担当 O
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

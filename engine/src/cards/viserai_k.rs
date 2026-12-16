@@ -116,6 +116,9 @@ pub fn add_prepitch_dq(g: &mut Game, card: CardId, from: u8) {
 /// ボタンの名前（Shelter の 2 つ目は "Defense_Reaction"、Sinspeaker の "Search"・"No_search"）。
 #[inline]
 pub fn button_label(g: &Game, b: u16) -> Option<&'static str> {
+    if let Some(l) = super::viserai_o::button_label(g, b) {
+        return Some(l); // v3 担当 O: Painful Passage の "buff"・"go_again"
+    }
     if g.prompt_card == SINSPEAKER_GLOOMBLADE_RED && (b == BTN_SEARCH as u16 || b == BTN_NO_SEARCH as u16) {
         return Some(if b == BTN_SEARCH as u16 { "Search" } else { "No_search" });
     }
