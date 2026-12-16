@@ -1,0 +1,33 @@
+{
+  "name": "viserai_core（V0 の土台の照合用。Viserai・Reaping Blade・Grasp と実装済みの Generic・Shadow のカード。人間のリストではない）",
+  "hero": "viserai_the_forsaken",
+  "weapons": [
+    "reaping_blade"
+  ],
+  "equip": [
+    "grasp_of_the_arknight",
+    "scabskin_leathers"
+  ],
+  "deck": {
+    "engulfing_shadows_yellow": 3,
+    "sink_below_red": 3,
+    "back_alley_breakline_red": 3,
+    "back_alley_breakline_yellow": 3,
+    "back_alley_breakline_blue": 3,
+    "last_ditch_effort_blue": 3,
+    "fearless_confrontation_blue": 3,
+    "sea_legs_yellow": 3,
+    "fallen_herald_yellow": 3,
+    "pull_from_beyond_blue": 3,
+    "prismatic_leyline_yellow": 3,
+    "call_to_the_grave_blue": 3,
+    "rites_of_nightfall_blue": 3,
+    "exorcism_red": 3,
+    "violent_gusto_red": 3,
+    "doomsday_blue": 3,
+    "soul_harvest_blue": 3,
+    "rockyard_rodeo_blue": 3,
+    "dread_screamer_red": 3,
+    "endless_maw_red": 3
+  }
+}

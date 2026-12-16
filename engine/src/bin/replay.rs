@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 const KEYS: [&str; 11] = ["phase", "current", "main", "winner", "ap", "layers", "chain", "chain_owner", "links", "turn", "past_links"];
 const PKEYS: [&str; 13] =
     ["life", "hand", "deck", "grave", "banish", "pitch", "arsenal", "auras", "items", "allies", "resources", "ally_state", "char"];
-const PROMPTS: [&str; 6] = ["CHOOSEHAND", "MAYCHOOSEHAND", "CHOOSEMULTIZONE", "MAYCHOOSEMULTIZONE", "MAYCHOOSEDECK", "BUTTONINPUT"];
+const PROMPTS: [&str; 8] = ["CHOOSEHAND", "MAYCHOOSEHAND", "CHOOSEMULTIZONE", "MAYCHOOSEMULTIZONE", "MAYCHOOSEDECK", "BUTTONINPUT", "CHOOSEARCANE", "CHOOSEHANDCANCEL"];
 
 fn diff_state(e: &Value, t: &Value) -> Vec<String> {
     let mut d = Vec::new();
@@ -65,20 +65,21 @@ fn sync_decks(g: &mut Game, t: &Value, shuffled: [bool; 2]) {
 
 /// 1 局を再生。戻り値: (一致した手数, 止まった理由)
 /// 複数選択の組（エンジンの 1 枚ずつの選び方を最後までたどる）を、記録の正規化入力と同じ文字列にして集める。
-fn multi_sets(g: &Game, path: &mut Vec<gravy_engine::types::CardId>, out: &mut BTreeSet<String>) {
+/// v3 担当 H: 枚数は `viserai_h::multi_total`（Soul Harvest は 6、Call for Backup は 1〜2、Permanent Interment は払った量）。
+fn multi_sets(g: &Game, total: usize, zone: &str, path: &mut Vec<gravy_engine::types::CardId>, out: &mut BTreeSet<String>) {
     let mut l = ActionList::default();
     g.legal(&mut l);
     for &a in l.as_slice() {
         path.push(a.card());
-        if path.len() == 6 {
+        if path.len() == total {
             let mut names: Vec<&str> = path.iter().map(|&c| gravy_engine::cards_gen::CARDS[c as usize].id).collect();
             names.sort();
-            let items: Vec<Value> = names.iter().map(|n| serde_json::json!({"zone": "mygrave", "card": n})).collect();
+            let items: Vec<Value> = names.iter().map(|n| serde_json::json!({"zone": zone, "card": n})).collect();
             out.insert(serde_json::json!({"t": "multi", "items": items}).to_string());
         } else {
             let mut h = g.clone();
             h.step(a);
-            multi_sets(&h, path, out);
+            multi_sets(&h, total, zone, path, out);
         }
         path.pop();
     }
@@ -147,35 +148,55 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
         }
         // v2 K2: 複数選択（MULTICHOOSEDISCARD）。エンジンは 1 枚ずつ 6 手に分けるので、組の集合を比べてから順に与える
         if row["input"]["t"] == "multi" {
+            let total = gravy_engine::cards::viserai_h::multi_total(&g).unwrap_or(6);
+            let (mzone, zname) = if g.phase == gravy_engine::cards::viserai_h::PH_VH_MULTIBAN { (gravy_engine::cards::levia_k2::Z_MYBANISH, "mybanish") } else { (Z_MYGRAVE, "mygrave") };
             let pool = &row["legal"][0];
             if pool["t"] == "multi_pool" {
                 // 記録は選べるカードの一覧と枚数の範囲だけを持つ（legal.php）。エンジンの選択肢（墓地の表向きのカード）と名前の多重集合で比べる
+                // v3 担当 G: Invert Existence（MULTICHOOSETHEIRDISCARD、0〜2 枚）
+                if let Some((cards, max)) = gravy_engine::cards::viserai_g::multi_pool(&g) {
+                    let mut tn: Vec<String> = pool["items"].as_array().map(|a| a.iter().map(|x| x["card"].as_str().unwrap_or("").to_string() + if x["down"] == true { "(down)" } else { "" }).collect()).unwrap_or_default();
+                    let mut en: Vec<String> = cards.iter().map(|&c| gravy_engine::cards_gen::CARDS[c as usize].id.to_string()).collect();
+                    tn.sort();
+                    en.sort();
+                    if tn != en || pool["min"] != 0 || pool["max"] != max {
+                        return (matched, format!("合法手 #{} (複数選択の一覧): engine {:?} max {} / talishar {:?} min {} max {}", row["k"], en, max, tn, pool["min"], pool["max"]));
+                    }
+                } else {
                 let mut tn: Vec<String> = pool["items"].as_array().map(|a| a.iter().map(|x| x["card"].as_str().unwrap_or("").to_string() + if x["down"] == true { "(down)" } else { "" }).collect()).unwrap_or_default();
-                let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == Z_MYGRAVE).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize].id.to_string()).collect();
+                // v3 I: Spoiled Skull（MULTICHOOSEBANISH）は追放領域から 3 枚、v3 担当 H は multi_total のゾーン
+                let (zone, need) = if gravy_engine::cards::viserai_i::is_my_phase(g.phase) { (gravy_engine::cards::levia_k2::Z_MYBANISH, 3) } else { (mzone, total) };
+                let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == zone).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize].id.to_string()).collect();
                 tn.sort();
                 en.sort();
-                if tn != en || pool["min"] != 6 || pool["max"] != 6 {
+                if tn != en || pool["min"] != need || pool["max"] != need {
                     return (matched, format!("合法手 #{} (複数選択の一覧): engine {:?} / talishar {:?} min {} max {}", row["k"], en, tn, pool["min"], pool["max"]));
+                }
                 }
             } else {
                 let tk: BTreeSet<String> = row["legal"].as_array().map(|a| a.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
                 let mut ek = BTreeSet::new();
-                multi_sets(&g, &mut Vec::new(), &mut ek);
+                multi_sets(&g, total, zname, &mut Vec::new(), &mut ek);
                 if ek != tk {
                     return (matched, format!("合法手 #{} (複数選択): engine {} 組 / talishar {} 組", row["k"], ek.len(), tk.len()));
                 }
             }
             let mut ids: Vec<gravy_engine::types::CardId> = row["input"]["items"].as_array().map(|a| a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x["card"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
             ids.sort();
-            if let Some(next) = rows.get(ri + 1) {
-                g.rig = rig_from(&g, &row["log"], &next["state"]);
-            }
             for c in ids {
+                // rig は step の終わりに捨てられるので、1 枚ごとに入れ直す（v3 I: Spoiled Skull は 3 枚目の後に解決まで進む）
+                if let Some(next) = rows.get(ri + 1) {
+                    g.rig = rig_from(&g, &row["log"], &next["state"]);
+                }
                 g.legal(&mut l);
                 let Some(&a) = l.as_slice().iter().find(|a| a.kind() == A_CHOOSE && a.card() == c) else {
                     return (matched, format!("入力が見つからない #{}（複数選択の {}）", row["k"], c));
                 };
                 g.step(a);
+            }
+            // v3 担当 G: 上限まで選ばなかったら、パスで選び終える
+            if g.phase == gravy_engine::cards::viserai_g::PH_VG_MULTI {
+                g.step(Action::PASS);
             }
             matched += 1;
             continue;

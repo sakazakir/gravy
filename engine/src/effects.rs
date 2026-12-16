@@ -7,7 +7,7 @@
 //! - ダメージを防ぐ効果（PROCESSDAMAGEPREVENTION の選択肢、行動 A_EFFECT で選ぶ）の印
 //!
 //! 行の形: `定数名 = ID, "Talishar の名前", 元のカード（cards_gen の定数）, 観測の区間[("観測の名前")] [, prevent];`
-//! - ID は観測と行動番号に効くので、既存の値は変えない。新しい効果は空いている ID を使う（1..=127。効果の観測の表の大きさ。`Game::ctx` は u16 で CTX_EFFECT = 0x1000 なのでカード ID・印とは重ならない）。
+//! - ID は観測と行動番号に効くので、既存の値は変えない。新しい効果は空いている ID を使う（1..=254。`Game::ctx` は u16 で CTX_EFFECT = 0x1000 なのでカード ID・印とは重ならない）。
 //! - 観測の区間: `G`（全体の効果。区間 eff.*）・`V2`（v2.*）・`K1`（k1.*）・`K3`（v2k3.*）は名前を付ける。`K2` は obs.rs の
 //!   v2 K2 の区間が個別に数える（名前なし）。区間の並び（= 観測の並び）はこの表の行の順なので、区間の途中に行を挟まない
 //!   （新しい区間を足すときは obs.rs に区間を足し、OBS_DIM が変わることを学習側に知らせる）。
@@ -208,6 +208,105 @@ effects! {
         /// "blasmophet_the_insatiable_hunger"（追放領域の Blood Debt の A・AA を 1 回プレイできる。IARCards.php:1444-1506）。uid = その Ally の uid
         E_HUNGER = 120, "blasmophet_the_insatiable_hunger", BLASMOPHET_THE_INSATIABLE_HUNGER, K2;
     }
+    /// v3 担当 A（cards/viserai_basic.rs、範囲 121〜127）。観測は K2 の区間（obs.rs が個別に数えないので観測には入らない。攻撃のパワーで見える）
+    mod viserai_basic {
+        /// Murmuring Gloomblade を Usurp してプレイした（+2。IARCards.php:6477-6487）
+        E_GLOOM_R = 121, "murmuring_gloomblade_red", MURMURING_GLOOMBLADE_RED, K2;
+        E_GLOOM_B = 122, "murmuring_gloomblade_blue", MURMURING_GLOOMBLADE_BLUE, K2;
+    }
+    /// v3 担当 B（cards/viserai_k1.rs、範囲 136〜155）。Gloomblade は usurp したら「この攻撃 +2」（効果の名前はカード ID）
+    mod viserai_k1 {
+        E_CULL = 136, "cullingsong_gloomblade_red", CULLINGSONG_GLOOMBLADE_RED, G("eff.cullingsong");
+        E_DEMON_R = 137, "demonbound_gloomblade_red", DEMONBOUND_GLOOMBLADE_RED, G("eff.demonbound_r");
+        E_DEMON_B = 138, "demonbound_gloomblade_blue", DEMONBOUND_GLOOMBLADE_BLUE, G("eff.demonbound_b");
+        E_BFRENZY_R = 139, "bloodfrenzy_gloomblade_red", BLOODFRENZY_GLOOMBLADE_RED, G("eff.bloodfrenzy_r");
+        E_BFRENZY_B = 140, "bloodfrenzy_gloomblade_blue", BLOODFRENZY_GLOOMBLADE_BLUE, G("eff.bloodfrenzy_b");
+        E_BSONG = 141, "bloodsong_gloomblade_red", BLOODSONG_GLOOMBLADE_RED, G("eff.bloodsong");
+        E_PLUNDER = 142, "plundersong_gloomblade_red", PLUNDERSONG_GLOOMBLADE_RED, G("eff.plundersong");
+        E_SINSPEAK = 143, "sinspeaker_gloomblade_red", SINSPEAKER_GLOOMBLADE_RED, G("eff.sinspeaker");
+        /// Swarming Gloomveil のヒット: 受けたプレイヤーへの秘術ダメージは防げない（EVRShared.php:598-600、CoreLogic.php:713-714）
+        E_SWARM = 144, "swarming_gloomveil_red", SWARMING_GLOOMVEIL_RED, G("eff.swarming_gloomveil");
+        /// Mordred Tide: このターン Runechant を作るたびに +1 枚（AuraAbilities.php:93）
+        E_MORDRED = 145, "mordred_tide_red", MORDRED_TIDE_RED, G("eff.mordred_tide");
+        /// Revel in Runeblood: 終了フェイズに Runechant を全部壊す（CurrentEffectAbilities.php:2295-2300）
+        E_REVEL = 146, "revel_in_runeblood_red", REVEL_IN_RUNEBLOOD_RED, G("eff.revel_in_runeblood");
+    }
+    /// v3 担当 C（cards/viserai_k2.rs）
+    mod viserai_k2 {
+        /// Otherworldly Sins: 次の Shadow / Runeblade の攻撃 +3（IARCards.php:2147-2179）
+        E_OTHERWORLDLY = 156, "otherworldly_sins_red", OTHERWORLDLY_SINS_RED, G("eff.otherworldly_sins");
+        /// Embrace Ursur 赤: この攻撃に go again（IARCards.php:4527、4556-4558）
+        E_EMBRACE_RED = 157, "embrace_ursur_red", EMBRACE_URSUR_RED, G("eff.embrace_ursur_red");
+        /// Embrace Ursur 青
+        E_EMBRACE_BLUE = 158, "embrace_ursur_blue", EMBRACE_URSUR_BLUE, G("eff.embrace_ursur_blue");
+        /// Shadow of Ursur: この攻撃に go again（MONCards.php:3484、3492-3494）
+        E_SHADOW_URSUR = 159, "shadow_of_ursur_blue", SHADOW_OF_URSUR_BLUE, G("eff.shadow_of_ursur");
+        /// Corrupt and Conquer（追放から）: 防御リアクション不可（CardDictionary.php:3299）
+        E_CORRUPT = 160, "corrupt_and_conquer_red", CORRUPT_AND_CONQUER_RED, G("eff.corrupt_and_conquer");
+    }
+    /// v3 K3（cards/viserai_k3.rs、範囲 181〜200）
+    mod viserai_k3 {
+        /// Looking for a Scrap「パワー 1 のカードを墓地から追放したら +1 と go again」（OUTShared.php:104,158,416-421）
+        E_SCRAP_R = 181, "looking_for_a_scrap_red", LOOKING_FOR_A_SCRAP_RED, G("eff.scrap_r");
+        E_SCRAP_Y = 182, "looking_for_a_scrap_yellow", LOOKING_FOR_A_SCRAP_YELLOW, G("eff.scrap_y");
+        E_SCRAP_B = 183, "looking_for_a_scrap_blue", LOOKING_FOR_A_SCRAP_BLUE, G("eff.scrap_b");
+        /// Pummel「この攻撃 +4、ヒーローに命中したら相手は 1 枚捨てる」（WTRShared.php:93,143,363-365、CardLogic.php:1431-1438）
+        E_PUMMEL = 184, "pummel_red", PUMMEL_RED, G("eff.pummel");
+    }
+    /// v3 担当 G（cards/viserai_g.rs、範囲 185〜195）
+    mod viserai_g {
+        /// Succumb to Temptation: Runeblade の攻撃アクションがヒーローに当たったら相手の手札を 1 枚選んで捨てさせる（ROSShared.php:226-229、
+        /// CurrentEffectAbilities.php:50-55,1367-1372,2253）
+        E_SUCCUMB = 185, "succumb_to_temptation_yellow", SUCCUMB_TO_TEMPTATION_YELLOW, G("eff.succumb");
+    }
+    /// v3 担当 H（cards/viserai_h.rs、範囲 221〜225。観測は K3 の区間の末尾）
+    mod viserai_h {
+        /// "permanent_interment_blue": 裏向きにした 1 枚ごとに今の攻撃 +1（IARCards.php:8220、CombatEffectActive :8240、EffectPowerModifier :8244）
+        E_PERM_INTERMENT = 221, "permanent_interment_blue", PERMANENT_INTERMENT_BLUE, K3("eff.permanent_interment");
+    }
+    /// v3 K5（cards/viserai_k5.rs、範囲 201〜220。観測は v2 K1 の区間 k1.* の末尾）
+    mod viserai_k5 {
+        /// "consuming_strength_yellow": 次の攻撃 +2（IARCards.php:2357-2367。AddCurrentTurnEffectNextAttack）
+        E_STRENGTH = 201, "consuming_strength_yellow", CONSUMING_STRENGTH_YELLOW, K1("eff.consuming_strength");
+        /// "snapdragon_scalers": 今の攻撃に go again（WTRShared.php:316-318、CombatEffectActive :136、DoesCurrentTurnEffectGrantGoAgain
+        /// CurrentEffectAbilities.php:1753-1770）
+        E_SNAP = 202, "snapdragon_scalers", SNAPDRAGON_SCALERS, K1("eff.snapdragon_scalers");
+    }
+    /// v3 担当 L（cards/viserai_l.rs、範囲 246〜255。観測は v2 K1 の区間 k1.* の末尾）
+    mod viserai_l {
+        /// "consuming_appetite_yellow": Blasmophet, the Insatiable Hunger が攻撃できる（タップ）・その攻撃に go again（IARCards.php:4627-4648、
+        /// AllyAbilities.php:688-721、CardDictionary.php:1176）
+        E_APPETITE = 246, "consuming_appetite_yellow", CONSUMING_APPETITE_YELLOW, K1("eff.consuming_appetite");
+        /// "nourishing_emptiness_red": 知性 +1（MONGeneric.php:78、CurrentEffectAbilities.php:1951）
+        E_NOURISH = 247, "nourishing_emptiness_red", NOURISHING_EMPTINESS_RED, K1("eff.nourishing_emptiness");
+        /// "swing_big_red": チェインが閉じたときにダメージ 0 なら防御側が Quicken を作る（EVRShared.php:187-191、CombatChain.php:1382-1386）
+        E_SWING = 248, "swing_big_red", SWING_BIG_RED, K1("eff.swing_big");
+        /// "quicken": 今の攻撃に go again（WTRCards.php:2073-2089）
+        E_QUICKEN = 249, "quicken", QUICKEN, K1("eff.quicken");
+    }
+    /// v3 担当 F（cards/viserai_f.rs、範囲 161〜170）
+    mod viserai_f {
+        /// Machinations of Dominion: Runeblade の攻撃アクションに、このターンにオーラを出した・作った（CS_NumAuras ≥ 1）なら go again
+        /// （ROSShared.php:57,225-228、CurrentEffectAbilities.php:1842-1844）
+        E_MACH = 161, "machinations_of_dominion_blue", MACHINATIONS_OF_DOMINION_BLUE, G("eff.machinations");
+    }
+    /// v3 担当 K（cards/viserai_k.rs、範囲 236〜245）
+    mod viserai_k {
+        /// Haunting Rendition: 次のダメージを 2 まで防ぐ（残りが 2 のときに使うと Runechant）。uid = 残りの量
+        /// （CardLogic.php:1852-1854、CurrentEffectAbilities.php:1098-1100,1367-1375）。照合の名前は "-<残り>" つき
+        E_HAUNT = 236, "haunting_rendition_red", HAUNTING_RENDITION_RED, G("eff.haunting_rendition"), prevent;
+        /// Shelter from the Storm: ダメージ 1 回ごとに 1 防ぐ、3 回（CardLogic.php:1864-1866、CurrentEffectAbilities.php:1109-1111,
+        /// 1387-1393、CoreLogic.php:885-898）。uid = 名前の数 | NumUses << 8
+        E_SHELTER = 237, "shelter_from_the_storm_red", SHELTER_FROM_THE_STORM_RED, G("eff.shelter_from_the_storm"), prevent;
+    }
+    /// v3 担当 O（cards/viserai_o.rs、範囲 238〜245。観測は v2 K1 の区間 k1.* の末尾）
+    mod viserai_o {
+        /// Painful Passage: 追放したカードを追放から出して攻撃したらその攻撃 +3（SUPCards.php:2789-2795、IsCombatEffectLimited
+        /// CardLogic.php:268-289）。uid = 追放の位置（viserai_o の UID_*）
+        E_PP_BUFF = 238, "painful_passage_red-buff", PAINFUL_PASSAGE_RED, K1("eff.painful_passage_buff");
+        /// Painful Passage: 同じく go again（SUPCards.php:2801-2803）
+        E_PP_GA = 239, "painful_passage_red-go_again", PAINFUL_PASSAGE_RED, K1("eff.painful_passage_go_again");
+    }
 }
 
 // ---------------- 表から作るもの（すべて const。実行時の確保なし） ----------------
@@ -219,7 +318,7 @@ const ROW: [u8; 256] = {
     let mut i = 0;
     while i < EFFECTS.len() {
         let id = EFFECTS[i].id;
-        assert!(id >= 1 && id < 0x80, "効果 ID は 1..=127");
+        assert!(id >= 1 && id < 0xFF, "効果 ID は 1..=254");
         assert!(t[id as usize] == 0xFF, "効果 ID が重複している");
         t[id as usize] = i as u8;
         i += 1;

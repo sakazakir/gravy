@@ -1,0 +1,36 @@
+{
+  "name": "levia_vs_viserai_a（V0 の照合用。levia_basic_husk の装備を Nullrune Gloves（腕）・Spoiled Skull（頭）に替えたもの。Arcane Barrier の照合用。人間のリストではない）",
+  "hero": "levia_shadowborn_abomination",
+  "weapons": [
+    "hexagore_the_death_hydra"
+  ],
+  "equip": [
+    "spoiled_skull",
+    "carrion_husk",
+    "nullrune_gloves",
+    "scabskin_leathers"
+  ],
+  "inventory": [],
+  "deck": {
+    "dread_screamer_red": 3,
+    "dread_screamer_blue": 3,
+    "boneyard_marauder_red": 3,
+    "endless_maw_red": 3,
+    "graveling_growl_red": 3,
+    "graveling_growl_yellow": 3,
+    "diabolic_offering_blue": 3,
+    "wrecker_romp_blue": 3,
+    "bloodrush_bellow_yellow": 3,
+    "rockyard_rodeo_blue": 3,
+    "engulfing_shadows_yellow": 3,
+    "sea_legs_yellow": 3,
+    "fearless_confrontation_blue": 3,
+    "last_ditch_effort_blue": 3,
+    "sink_below_red": 3,
+    "back_alley_breakline_red": 3,
+    "back_alley_breakline_yellow": 3,
+    "back_alley_breakline_blue": 3,
+    "call_to_the_grave_blue": 3,
+    "prismatic_leyline_yellow": 3
+  }
+}

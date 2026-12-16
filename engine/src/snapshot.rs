@@ -51,7 +51,7 @@ impl Game {
     pub fn options_string(&self) -> String {
         let opts = &self.opts[..self.n_opts as usize];
         match self.phase {
-            PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_CHOOSEDECK => {
+            PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_CHOOSEDECK | crate::cards::viserai::PH_CHOOSEHANDCANCEL => {
                 opts.iter().map(|o| o.idx().to_string()).collect::<Vec<_>>().join(",")
             }
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ => opts
@@ -73,9 +73,11 @@ impl Game {
                 })
                 .collect::<Vec<_>>()
                 .join(","),
+            // v3: CHOOSEARCANE の選択肢は量（"0,1"）
+            crate::cards::viserai::PH_CHOOSEARCANE => opts.iter().map(|o| (o.idx() - crate::cards::viserai::BTN_ARC0 as u16).to_string()).collect::<Vec<_>>().join(","),
             PH_BUTTON => {
                 let ability = if self.pend_from == F_HAND { "Ability" } else { "Instant" };
-                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if o.idx() == BTN_INSTANT as u16 { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
+                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if let Some(l) = crate::cards::viserai_k::button_label(self, o.idx()) { l } else if crate::cards::viserai_k2::is_desc_prompt(self) || crate::cards::viserai_h::is_pi_prompt(self) { ["0", "1", "2", "3"][(o.idx() - crate::cards::viserai::BTN_ARC0 as u16) as usize & 3] } else if o.idx() == BTN_INSTANT as u16 { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
             }
             _ => "-".to_string(),
         }
@@ -87,7 +89,7 @@ impl Game {
         let lname: Vec<&str> = layers.iter().map(layer_name).collect();
         // v2: Blood Debt の誘発の層のカードは "BLOODDEBT"（CurrentEffectAbilities.php:2365）
         let lcards: Vec<&str> =
-            layers.iter().take(n.saturating_sub(1)).map(|l| if l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT { "BLOODDEBT" } else if crate::cards::levia_k3::is_cardless_trigger(l) { "INTIMIDATE" } else { id(l.card) }).collect();
+            layers.iter().take(n.saturating_sub(1)).map(|l| if l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT { "BLOODDEBT" } else if crate::cards::levia_k3::is_cardless_trigger(l) { "INTIMIDATE" } else if crate::cards::viserai_n::is_usurped_layer(l) { "USURPED" } else { id(l.card) }).collect();
         let lplayers: Vec<u8> = layers.iter().take(n.saturating_sub(1)).map(|l| l.player + 1).collect();
         let chain: Vec<&str> = self.chain[..self.n_chain as usize].iter().map(|c| id(c.card)).collect();
         // runner.php の Stride(array_slice($combatChain, 1)) も最後の 1 枚を含まない
@@ -133,7 +135,7 @@ impl Game {
             // ORDERTRIGGERS の opts は Opt.idx が並べ替えの鍵（カード ID か v11_k3::ORDER_KEY_*）、BUTTONINPUT・CHOOSETRIGGERS の opts は
             // ゾーンの添字ではないので opt_card を通さない（v1.1: カード ID 24 以上を手札の添字として読んで範囲外になった。g42115 #73）。
             // 照合には使わない表示用
-            "option_cards": if matches!(self.phase, PH_BUTTON | crate::cards::v11_k1::PH_CHOOSETRIG) { Vec::new() } else { self.opts[..self.n_opts as usize].iter().map(|&o| if self.phase == PH_ORDERTRIG { crate::cards::v11_k3::order_key_name(o.idx() as CardId) } else { id(self.opt_card(o)) }).collect::<Vec<_>>() },
+            "option_cards": if matches!(self.phase, PH_BUTTON | crate::cards::v11_k1::PH_CHOOSETRIG | crate::cards::viserai::PH_CHOOSEARCANE) { Vec::new() } else { self.opts[..self.n_opts as usize].iter().map(|&o| if self.phase == PH_ORDERTRIG { crate::cards::v11_k3::order_key_name(o.idx() as CardId) } else { id(self.opt_card(o)) }).collect::<Vec<_>>() },
         });
         for k in 0..2 {
             let p = &self.p[k];
@@ -227,6 +229,13 @@ impl Game {
                     "NumBloodDebtBanished": p.bd_banished.to_string(),
                     "DieRoll": p.die_roll.to_string(),
                     "HighestRoll": p.high_roll.to_string(),
+                    // v3（Viserai）
+                    "NumRunechantsCreated": p.rc_created.to_string(),
+                    "IARGatesMadeorUsed": p.gates.to_string(),
+                    "HealthLost": p.health_lost.to_string(),
+                    "NumBloodDebtAttacksPlayed": p.bd_attacks.to_string(),
+                    "UsurpedThisTurn": p.usurps.to_string(), // v3 担当 G
+                    "OriginalHero": if p.orig_hero == 0 { "-" } else { id(p.orig_hero) },
                 },
                 // v2: 追放の各位置の「このターンにプレイしてよい」（mod "TT"）
                 "banish_tt": (0..p.banish.len()).map(|i| i < 128 && p.ban_tt >> i & 1 != 0).collect::<Vec<_>>(),
@@ -284,6 +293,13 @@ pub fn talishar_x(t: &Value) -> Value {
                 "NumBloodDebtBanished": csv("NumBloodDebtBanished"),
                 "DieRoll": csv("DieRoll"),
                 "HighestRoll": csv("HighestRoll"),
+                "NumRunechantsCreated": csv("NumRunechantsCreated"),
+                "IARGatesMadeorUsed": csv("IARGatesMadeorUsed"),
+                "HealthLost": csv("HealthLost"),
+                "NumBloodDebtAttacksPlayed": csv("NumBloodDebtAttacksPlayed"),
+                "UsurpedThisTurn": csv("UsurpedThisTurn"), // v3 担当 G
+                // 古い記録に無ければ "-"（既定値）
+                "OriginalHero": if cs["OriginalHero"].is_null() || cs["OriginalHero"] == "0" { "-".to_string() } else { s(&cs["OriginalHero"]) },
             },
             "banish_tt": arr("banish").iter().map(|b| b[1].as_str() == Some("TT")).collect::<Vec<_>>(),
         });
@@ -318,7 +334,7 @@ pub fn normalize(&self, a: Action) -> Value {
     let id = |c: CardId| ci(c).id;
     match a.kind() {
         A_PASS => {
-            if g.phase == PH_OK {
+            if g.phase == PH_OK || g.phase == crate::cards::viserai_k::PH_VK_SHOWDECK {
                 json!({"t": "ok"})
             } else {
                 json!({"t": "pass"})
@@ -342,6 +358,7 @@ pub fn normalize(&self, a: Action) -> Value {
         A_ALLY if crate::cards::v11_k3::is_ally_slot_prompt(g) => json!({"t": "choose", "zone": "myally", "card": id(g.p[p].allies[arg as usize].card), "slot": arg}), // v1.1 K3
         A_ALLY => json!({"t": "ally", "slot": arg, "card": id(g.p[p].allies[arg as usize].card)}),
         A_GRAVE => json!({"t": "play", "from": "grave", "card": id(a.card())}),
+        A_ARS_PLAY if g.phase == PH_B => json!({"t": "block", "from": "arsenal", "card": id(g.p[p].arsenal)}), // v3 K3: Ambush
         A_ARS_PLAY => json!({"t": "play", "from": "arsenal", "card": id(g.p[p].arsenal)}),
         A_TO_ARS => json!({"t": "arsenal", "card": id(a.card())}),
         A_PDECK => json!({"t": "bottom", "card": id(a.card())}),
@@ -349,7 +366,10 @@ pub fn normalize(&self, a: Action) -> Value {
         A_NO => json!({"t": "no"}),
         A_CHOOSE => {
             let (z, mut c) = (a.zone(), a.card());
+            if let Some(v) = crate::cards::viserai_j::normalize_choose(z, c) { return v; } // v3 担当 J: DYNPITCH の数
             if let Some(v) = crate::cards::levia_k2::normalize_choose(g, z, c) { return v; } // v2 K2
+            if let Some(v) = crate::cards::viserai_k2::normalize_choose(g, z) { return v; } // v3 C: CARDID-SKIP
+            if let Some(v) = crate::cards::viserai_g::normalize_choose(g, c) { return v; } // v3 担当 G: CHOOSEBOTTOM
             // 裏向きで出る「デッキの上」は行動番号にカードを持たない（legal.rs opt_action_card）。Talishar の入力との照合には
             // 選択肢が指すカードの名前を使う（記録の正規化入力は MYDECK-0 のカード名）
             if let Some(o) = g.opts[..g.n_opts as usize].iter().find(|o| o.zone() == z && g.is_hidden_deck_top(**o)) {
@@ -390,7 +410,11 @@ pub fn normalize(&self, a: Action) -> Value {
         }
         A_EFFECT => {
             // v2 K1: 引数は効果 ID の下 6 ビット。選択肢から元の効果を引く
-            let e = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == Z_EFFECT).map(|o| g.eff[o.idx() as usize].id).find(|&e| crate::effects::action_arg(e) == arg).unwrap_or(arg);
+            let ef = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == Z_EFFECT).map(|o| g.eff[o.idx() as usize]).find(|e| crate::effects::action_arg(e.id) == arg);
+            if let Some(n) = ef.and_then(|e| crate::cards::viserai_k::effect_name(e.id, e.uid)) {
+                return json!({"t": "choose", "zone": "effect", "card": n}); // v3 担当 K: Talishar の効果の名前（量つき）
+            }
+            let e = ef.map_or(arg, |e| e.id);
             json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(e))})
         }
         A_OPT => crate::cards::v11_k2::normalize_opt(g, arg), // v1.1 K2
@@ -401,6 +425,11 @@ pub fn normalize(&self, a: Action) -> Value {
                 (Action::choose(crate::cards::levia_k2::Z_MYBANISH, c), crate::cards::levia_k2::banish_play_pos(g, v, c).map(|x| x as i64))
             } else {
                 match g.alt_opt(v, c) {
+                    // v3 担当 K: 名前が状態ごとに違う効果は組の "i" を付けない（legal.php LegalSplitClasses は名前ごとに組を作る）
+                    Some(o) if o.zone() == Z_EFFECT && crate::cards::viserai_k::is_my_effect(g.eff[o.idx() as usize].id) => {
+                        let e = g.eff[o.idx() as usize];
+                        return json!({"t": "choose", "zone": "effect", "card": crate::cards::viserai_k::effect_name(e.id, e.uid)});
+                    }
                     Some(o) => (g.opt_base_action(o), Some(o.idx() as i64)),
                     None => (a, None),
                 }
@@ -414,8 +443,11 @@ pub fn normalize(&self, a: Action) -> Value {
                 None => json!({"t": "alt", "v": v, "card": id(c)}),
             }
         }
+        A_BUTTON if arg >= crate::cards::viserai::BTN_ARC0 => json!({"t": "button", "label": (arg - crate::cards::viserai::BTN_ARC0).to_string()}), // v3: CHOOSEARCANE
         A_BUTTON => {
-            let label = if arg == BTN_ATTACK {
+            let label = if let Some(l) = crate::cards::viserai_k::button_label(g, arg as u16) {
+                l // v3 担当 K: Shelter の "Defense Reaction"
+            } else if arg == BTN_ATTACK {
                 "Attack"
             } else if arg == crate::cards::v11_k1::BTN_MINE {
                 "Mine" // v1.1 K1: CHOOSETRIGGERS

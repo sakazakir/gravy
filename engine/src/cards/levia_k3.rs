@@ -91,7 +91,10 @@ pub fn zone_name(g: &Game) -> &'static str {
     match g.prompt_card {
         CIRCLET_OF_ETERNAL_END => "theirbanish",
         SCOWLING_FLESH_BAG => "mychar",
-        VIOLENT_GUSTO_RED => "theirauras",
+        VIOLENT_GUSTO_RED | BLOODSONG_GLOOMBLADE_RED => "theirauras", // v3 担当 B: Bloodsong
+        DEADWOOD_DIRGE_RED | RUNEBLOOD_BARRIER_YELLOW | RUNECHANT_OF_LUST_YELLOW => "myauras", // v3 担当 A、担当 J
+        SUCCUMB_TO_TEMPTATION_YELLOW => "theirhand", // v3 担当 G
+        c if super::viserai_k2::is_skip_prompt(c) => "raw", // v3 C: CARDID-SKIP
         _ => "?",
     }
 }
@@ -101,7 +104,10 @@ pub fn mz_string(g: &Game, o: Opt) -> String {
     match g.prompt_card {
         CIRCLET_OF_ETERNAL_END => format!("THEIRBANISH-{}", o.idx() as usize * 3),
         SCOWLING_FLESH_BAG => "MYCHAR-0".to_string(),
-        VIOLENT_GUSTO_RED => format!("THEIRAURAS-{}", o.idx() as usize * 15), // AuraPieces
+        VIOLENT_GUSTO_RED | BLOODSONG_GLOOMBLADE_RED => format!("THEIRAURAS-{}", o.idx() as usize * 15), // AuraPieces
+        DEADWOOD_DIRGE_RED | RUNEBLOOD_BARRIER_YELLOW | RUNECHANT_OF_LUST_YELLOW => format!("MYAURAS-{}", o.idx() as usize * 15), // v3 担当 A、担当 J
+        SUCCUMB_TO_TEMPTATION_YELLOW => format!("THEIRHAND-{}", o.idx()), // v3 担当 G（HandPieces 1）
+        c if super::viserai_k2::is_skip_prompt(c) => "CARDID-SKIP".to_string(), // v3 C
         _ => "?".to_string(),
     }
 }
@@ -112,7 +118,10 @@ pub fn opt_card(g: &Game, o: Opt) -> CardId {
     match g.prompt_card {
         CIRCLET_OF_ETERNAL_END => g.p[th].banish.c[o.idx() as usize],
         SCOWLING_FLESH_BAG => g.p[1 - th].hero(),
-        VIOLENT_GUSTO_RED => g.p[th].auras.c[o.idx() as usize],
+        VIOLENT_GUSTO_RED | BLOODSONG_GLOOMBLADE_RED => g.p[th].auras.c[o.idx() as usize],
+        DEADWOOD_DIRGE_RED | RUNEBLOOD_BARRIER_YELLOW | RUNECHANT_OF_LUST_YELLOW => g.p[1 - th].auras.c[o.idx() as usize], // v3 担当 A、担当 J
+        SUCCUMB_TO_TEMPTATION_YELLOW => g.p[th].hand.c[o.idx() as usize], // v3 担当 G
+        c if super::viserai_k2::is_skip_prompt(c) => c, // v3 C: CARDID-SKIP（行動のカードはプロンプトのカード）
         _ => 0,
     }
 }
@@ -121,7 +130,7 @@ pub fn opt_card(g: &Game, o: Opt) -> CardId {
 /// 追放の i 枚目を裏向き（mod "DOWN"）にする。「このターンにプレイしてよい」の印（mod "TT"）は mod ごと置き換わるので消える。
 /// keep_int: 威圧（mod "INT"）のカードはそのまま（Exorcism は isFaceDownMod のカードを触らない: IARCards.php:4836-4838。
 /// Circlet は SetModifier で必ず "DOWN" にする: IARCards.php:1535）。
-fn banish_turn_down(g: &mut Game, player: u8, i: usize, keep_int: bool) {
+pub fn banish_turn_down(g: &mut Game, player: u8, i: usize, keep_int: bool) {
     let p = &mut g.p[player as usize];
     if i >= p.banish.len() {
         return;
@@ -224,6 +233,7 @@ fn bounce_aura(g: &mut Game, player: u8, i: usize) {
     if i >= g.p[pl].auras.len() {
         return;
     }
+    super::viserai_k1::on_aura_removed(g, player, i); // v3 担当 B: Malefic の状態を詰める
     let c = g.p[pl].auras.remove(i);
     if ci(c).ty != TY_TOKEN {
         g.p[pl].hand.push(c);

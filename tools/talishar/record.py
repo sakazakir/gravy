@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -101,6 +102,8 @@ CARD_WEIGHT = {"compass_of_sunken_depths": 0.3, "gravy_bones_shipwrecked_looter"
 V11 = set(decklib.read_pool("pool_v11.txt")) - set(decklib.read_pool("pool.txt"))
 # v2（Levia）のカードも同じ重みにする（Gravy 対 Levia の記録で、相手のカード・武器・装備の起動が多く出るように）
 V11 |= set(decklib.read_pool("pool_levia.txt")) - set(decklib.read_pool("pool.txt"))
+# v3（Viserai）のカードも同じ
+V11 |= set(decklib.read_pool("pool_viserai.txt")) - set(decklib.read_pool("pool.txt"))
 V11_WEIGHT = 2.0
 V11_EQUIP_BLOCK_WEIGHT = 6.0
 
@@ -206,6 +209,21 @@ def play_game(args_tuple):
                 n, r = legal[i]["n"], legal[i]["r"]
                 size = rng.randint(n["min"], n["max"])
                 js = sorted(rng.sample(range(len(r["pool"])), size))
+                if n.get("distinct"):
+                    # gravy（v3 担当 H）: 名前の違う組だけ（Call for Backup。名前は CardName = 色を除いた ID で比べる）
+                    nm = lambda j: re.sub(r"_(red|yellow|blue)$", "", n["items"][j]["card"])
+                    byname = {}
+                    for j in range(len(r["pool"])):
+                        byname.setdefault(nm(j), j)
+                    js = sorted(rng.sample(sorted(byname.values()), min(size, len(byname))))
+                # v3 I: Spoiled Skull（MULTICHOOSEBANISH）は同じ名前を 2 枚選ぶと Talishar が巻き戻す（DTDCards.php:2541-2545。
+                # 行き止まり）ので、名前（色の接尾辞を除いた ID）が違う組だけを選ぶ
+                if state["phase"] == "MULTICHOOSEBANISH":
+                    nm = lambda j: re.sub(r"_(red|yellow|blue)$", "", n["items"][j]["card"])
+                    for _ in range(200):
+                        if len({nm(j) for j in js}) == len(js):
+                            break
+                        js = sorted(rng.sample(range(len(r["pool"])), size))
                 # 同じ正規化のカードは前のものから使う（エンジンは名前で選び、先頭の同名のカードを取る: levia_k2.rs OP_K2_SH_PICK）
                 key = lambda j: json.dumps(n["items"][j], sort_keys=True)
                 want = sorted(key(j) for j in js)

@@ -9,12 +9,13 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | ファイル | 役割 |
 |---|---|
 | `src/game.rs` | 状態（`Game`・`Player`・`Layer`・`Effect` など）。全部固定長の POD（`Copy`）で、ヒープを持たない。ゾーン操作（墓地・アイテム・効果の出し入れ） |
-| `src/types.rs` | カード表の行（`CardInfo`）・行動（`Action(u32)` = 種類<<16 \| 引数、全カードのビューの `N_ACTIONS` = 2852、`action_table()`）・`ActionList`・固定長の `Zone<N>` |
+| `src/types.rs` | カード表の行（`CardInfo`）・行動（`Action(u32)` = 種類<<16 \| 引数、全カードのビューの `N_ACTIONS` = 4940、`action_table()`）・`ActionList`・固定長の `Zone<N>` |
 | `src/know.rs` | 既知情報の追跡（デッキの上・下の既知、手札・デッキにあると知られているカード）。規則では読まない（観測と determinize 用） |
 | `src/config.rs` | 開始局面（シナリオ JSON・デッキ JSON から。未実装のカードは拒否）と `Game::new`、`determinize` |
 | `src/flow.rs` | 進行の本体。Talishar の決定キュー（`dq`、`OP_*` の継続フレーム）、層（`LK_*`）、優先権、プレイと支払い、チェイン・ダメージ・リンクの終わり・ターンの終わり |
 | `src/legal.rs` | 合法手の列挙（`legal`）、行動の適用（`apply`）、自動処理（`macros` = Talishar の ProcessMacros）。`step` = `apply` + `macros` |
 | `src/cards/mod.rs` | カード固有の部分（直書き）。プレイできるか、能力の種類、プレイ・解決・誘発・ヒット時の効果、カード固有の DQ 操作（`OP_C_*`、100 以上） |
+| `src/cards/viserai.rs` | v3（Viserai）の土台: Runechant（オーラ・誘発・arcane ダメージ）、arcane の経路（DEALARCANE → CHOOSEARCANE（Arcane Barrier）→ PAYRESOURCES → CHOOSEHANDCANCEL → TAKEARCANE。`OP_V_*` = 150..=169、`PH_CHOOSEARCANE` 22・`PH_CHOOSEHANDCANCEL` 23）、Viserai の誘発と Usurper への変身、Usurper の終了フェイズの Forsake、Reaping Blade・Grasp of the Arknight。`FT_VISERAI` のときだけ呼ぶ |
 | `src/effects.rs` | 今ターンの効果の ID（`E_*`）の宣言表。定数・`effect_name`・`effect_card`・観測の区間の並び・ダメージを防ぐ効果の印をここから作る（下の「効果の足し方」） |
 | `src/cards_gen.rs` | カードの静的データ（生成物。`tools/gen_cards.py` が `data/pool.txt`＋`data/pool_v11.txt` と `data/cards.json` から作る） |
 | `src/obs.rs` | 観測の符号化（版 3。方策用と critic 用） |
@@ -124,7 +125,7 @@ E_FOO = 46, "foo_card_red-BUFF", FOO_CARD_RED, K3("eff.foo");
   カードを実装したら `data/cards.json` の `implemented` を true にして生成し直す。
 - カードが作るトークンもプールに入れる（今のプールで作られるのは Gold と Goldkiss Rum。どちらも表にある）。
 
-## 行動番号（CardView::index。全カードのビューで N_ACTIONS = 2852）
+## 行動番号（CardView::index。全カードのビューで N_ACTIONS = 4940）
 
 `Action(u32)` = 種類（16 ビット）<<16 | 引数（16 ビット）。A_CHOOSE の引数は ゾーン(4 ビット)<<12 | カード(12 ビット)、A_ALT は (組の番号 − 1)<<12 | カード（`types::CARD_BITS`）。
 規則の経路（legal・apply）は `Action`（グローバルのカード ID）だけを使い、行動番号（方策の logits の添字）はビュー（`src/view.rs` の `CardView`、
@@ -133,34 +134,34 @@ E_FOO = 46, "foo_card_red-BUFF", FOO_CARD_RED, K3("eff.foo");
 1..=n = ビューのカードを ID 順、ビューが全カードでなければ n+1 = 「その他」）× ゾーンの数・組の数。他の種類の区間は固定（`types::FIXED_BLOCKS`）。
 `Action::index()`・`from_index()`・`types::N_ACTIONS`・`ACTION_START`・`ACTION_BLOCKS` は全カードのビュー（`view::ALL_VIEW`、ローカル番号 = カード ID）のもの。
 **カードを表に足すと全カードのビューの番号は変わる**（学習はビューの番号で、チェックポイントの net_config にビューのカードの名前を残し、train/remap.py が写す）。
-下の表は全カードのビュー（カード ID 0..=110、区間 111）の値。
+下の表は全カードのビュー（カード ID 0..=197、区間 198。v3 の Viserai のプールまで）の値。
 
 | 種類 | 番号 | 区間の大きさ | 引数 |
 |---|---|---|---|
 | `A_PASS` | 0 | 1 | なし |
-| `A_HAND` | 1..=111 | 111 | カード（番号 = 1 + ローカル番号） |
-| `A_EQUIP` | 112..=119 | 8 | 装備スロット（0 ヒーロー、1..5） |
-| `A_ITEM` | 120..=230 | 111 | カード |
-| `A_ALLY` | 231..=262 | 32 | Ally のスロット（`MAX_ALLY` = 24。番号は 32 ぶん空ける） |
-| `A_GRAVE` | 263..=373 | 111 | カード |
-| `A_ARS_PLAY` | 374 | 1 | なし |
-| `A_TO_ARS` | 375..=485 | 111 | カード |
-| `A_PDECK` | 486..=596 | 111 | カード |
-| `A_YES` / `A_NO` | 597 / 598 | 1 / 1 | なし |
-| `A_CHOOSE` | 599..=2374 | 16×111 | ゾーン（`Z_*`、4 ビット）×111 + カード。裏向きで出る「デッキの上を破壊」（Jittery 系・Blood in the Water の MYDECK-0）だけはカード 0（`Game::opt_action_card`。カードを番号に入れるとマスクから自分のデッキの上が分かる）。v2: ゾーン 11 = 自分の追放（優先権のある判断点では追放からのプレイ mode 14、選択では MYBANISH）、13 = 追放からプレイする許可のボタン（カードの欄が `levia_k2::MODE_*`）、15 = K3 の選択（THEIRBANISH・THEIRAURAS など）。16 個のゾーンは全部埋まった |
-| `A_TARGET` | 2375..=2406 | 32 | 0 ヒーロー、1+相手の Ally スロット |
-| `A_BUTTON` | 2407..=2414 | 8 | ボタン（`BTN_*`） |
-| `A_ORDER` | 2415..=2446 | 32 | 誘発の並びの番号 |
-| `A_EFFECT` | 2447..=2510 | 64 | 今ターンの効果 ID（`E_*`） |
-| `A_OPT` | 2511..=2518 | 8 | OPT（Eye of Ophidia）の並べ方: 並びの番号×3 + 上に置く枚数 |
-| `A_ALT` | 2519..=2851 | 3×111 | v2: 同じ名前で状態の違う選択肢の 2〜4 組目。(組の番号 − 1)×111 + カード（効果の選択では効果のカード）。対象は追放からのプレイ・追放のカードの選択（MYBANISH・Circlet の THEIRBANISH）・今ターンの効果の選択。1 組目は今までの `A_CHOOSE`・`A_EFFECT`。正規化入力は 1 組目の形に `"i"`（その組の最初の追放の位置・効果の添字）を足したもの（legal.php `LegalSplitClasses`） |
+| `A_HAND` | 1..=198 | 198 | カード（番号 = 1 + ローカル番号） |
+| `A_EQUIP` | 199..=206 | 8 | 装備スロット（0 ヒーロー、1..5） |
+| `A_ITEM` | 207..=404 | 198 | カード |
+| `A_ALLY` | 405..=436 | 32 | Ally のスロット（`MAX_ALLY` = 24。番号は 32 ぶん空ける） |
+| `A_GRAVE` | 437..=634 | 198 | カード |
+| `A_ARS_PLAY` | 635 | 1 | なし |
+| `A_TO_ARS` | 636..=833 | 198 | カード |
+| `A_PDECK` | 834..=1031 | 198 | カード |
+| `A_YES` / `A_NO` | 1032 / 1033 | 1 / 1 | なし |
+| `A_CHOOSE` | 1034..=4201 | 16×198 | ゾーン（`Z_*`、4 ビット）×198 + カード。裏向きで出る「デッキの上を破壊」（Jittery 系・Blood in the Water の MYDECK-0）だけはカード 0（`Game::opt_action_card`。カードを番号に入れるとマスクから自分のデッキの上が分かる）。v2: ゾーン 11 = 自分の追放（優先権のある判断点では追放からのプレイ mode 14、選択では MYBANISH）、13 = 追放からプレイする許可のボタン（カードの欄が `levia_k2::MODE_*`）、15 = K3 の選択（THEIRBANISH・THEIRAURAS など）。16 個のゾーンは全部埋まった |
+| `A_TARGET` | 4202..=4233 | 32 | 0 ヒーロー、1+相手の Ally スロット |
+| `A_BUTTON` | 4234..=4241 | 8 | ボタン（`BTN_*`）。v3: 4..=6 は CHOOSEARCANE の選択肢の添字（`viserai::BTN_ARC0`、正規化入力は防ぐ量） |
+| `A_ORDER` | 4242..=4273 | 32 | 誘発の並びの番号 |
+| `A_EFFECT` | 4274..=4337 | 64 | 今ターンの効果 ID（`E_*`） |
+| `A_OPT` | 4338..=4345 | 8 | OPT（Eye of Ophidia）の並べ方: 並びの番号×3 + 上に置く枚数 |
+| `A_ALT` | 4346..=4939 | 3×198 | v2: 同じ名前で状態の違う選択肢の 2〜4 組目。(組の番号 − 1)×198 + カード（効果の選択では効果のカード）。対象は追放からのプレイ・追放のカードの選択（MYBANISH・Circlet の THEIRBANISH）・今ターンの効果の選択。1 組目は今までの `A_CHOOSE`・`A_EFFECT`。正規化入力は 1 組目の形に `"i"`（その組の最初の追放の位置・効果の添字）を足したもの（legal.php `LegalSplitClasses`） |
 
 `view.action_table()` は全番号の（種類、ゾーン or -1、カードのローカル番号 or -1、その他の引数 or -1）を返す（方策の頭をカードの埋め込みで共有するため。
 全カードのビューではローカル番号 = カード ID）。`Action::new(kind, arg)`（引数 8 ビット）・`Action::with_card(kind, card)`・`Action::choose(zone, card)`・`Action::alt(v, card)`・`a.kind()`・`a.arg()`（u16）・`a.zone()`・`a.card()`。
 合法手のバッファ `ActionList` は 128 手まで（選択肢は (ゾーン, カード) で重ならないので、70 種類のプールの両方の墓地でも足りる見込み。溢れたら debug で止まる）。
 
 ゾーンの上限: 手札 24、デッキ 80（CC のデッキ 60〜80 枚）、墓地 96、選択肢 192、ピッチ 16、追放 96（v2 で 16 から。Levia はデッキの大半を
-追放するので自分のデッキ全部＋装備＋余裕。位置ごとの印 `ban_tt`・`ban_int` は u128 の bitset なので 128 まで）、アイテム 40、オーラ 6、Ally 24
+追放するので自分のデッキ全部＋装備＋余裕。位置ごとの印 `ban_tt`・`ban_int` は u128 の bitset なので 128 まで）、アイテム 40、オーラ 24（v3 で 6 から。Runechant を積むため）、Ally 24
 （1 人の Ally のカードが 24 枚を超えるデッキ・シナリオは `Config` が拒否する。溢れは `Game::overflowed` に残る）。
 
 ## 既知情報（know.rs）と determinize
@@ -203,11 +204,11 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
   使わなかった値は `step` の終わりに捨てる）。
 - **大きさ**: `Game` は 2696 → 2960 バイト（v2: 追放 16 → 96 枚、印の bitset 2 つ、class state 7 つ、`Rig`）、PR #30 で 3024、PR #31（カード ID を u16）で 4192 バイト（clone 約 28 ns）。
 - **`Game.feat`**（前の `Game.v2`）: 局で働きうる処理のビット（`game::FT_*`: `FT_LEVIA`・`FT_GRAVE_BANISH`・`FT_BLOOD_DEBT`・
-  `FT_LEVIA_K1`〜`K3`）。開始局面（Config）の全カードの family から `cards::FAM_FEAT` で立てる（`Config` の `SideConfig::feat`、
+  `FT_LEVIA_K1`〜`K3`・v3 の `FT_VISERAI`）。開始局面（Config）の全カードの family から `cards::FAM_FEAT` で立てる（`Config` の `SideConfig::feat`、
   pyenv の席の入れ替えは `DeckPool.feat` の和）。ビットの無い処理は呼ばない（ミラーは 0。Gravy 側が K3 のカードだけの局は
   `FT_LEVIA_K3` だけ）。カードやトークンは局の途中で増えるが、作るカードのモジュールに作られる側のビットも立てる（K1 → K2 の Gate・Hunger）。
 
-## 観測の版（obs.rs、OBS_VERSION = 6）
+## 観測の版（obs.rs、OBS_VERSION = 7）
 
 - 版 2: カードの種類の次元を表の枚数 `NC`（= 69）に、Ally・装備の one-hot を表の Ally（11 種）・ヒーローと装備（15 種）に。
   **相手のデッキリストは知らない前提**: 版 1 の `op.cards.unseen`（相手の手札＋デッキ＋裏向きアーセナルの合計の内訳）を外し、
@@ -230,6 +231,12 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
   全カードのビューの観測は版 5 と同じ（OBS_DIM 5808、COBS_DIM 1218。selfplay のハッシュが同じ）。ミラーのプール
   （data/decks/mirror_1207、トークン込み 53 枚）のビューは OBS_DIM 3568、COBS_DIM 602、行動 1508
   （`cargo test --release --test obs -- --ignored --nocapture bench_encode_view`）。
+- 版 7（v3: Viserai）: カードの表が 197 種（`data/pool_viserai.txt` の 84 枚と Runechant・Viserai, Usurper・Quicken）。末尾に v3 の区間
+  （席ごとに `v3.{me,op}.`: Runechant の数、今ターンに作った Runechant の数（CS_NumRunechantsCreated）、Gate を作った/使った数
+  （CS_IARGatesMadeorUsed）、今ターンに失ったライフ（CS_HealthLost）、Blood Debt の攻撃の数（CS_NumBloodDebtAttacksPlayed）、Usurper か、
+  Runechant の誘発の層の数。全体に `v3.arcane_damage`（解決中の arcane ダメージ）。15）。全カードのビューで OBS_DIM 9198。
+  ミラーのビューでもこの区間が足される（次元が 15 増える）ので版を上げた。版 6 の並びは `data/obs_layouts/v6.json`（main 22a1dd5 から書き出し）。
+  ビューに Viserai, the Forsaken があれば Usurper も足す（`from_ids_other`。対局中に変わる先のヒーロー）。
 - カードを表に足すと `NC` が増えて全カードのビューの後ろの区間の位置がずれ、`OBS_DIM` が変わる（ID 順なので、新しいカードは各カードの区間の末尾に入る）。
   学習済みのネットを引き継ぐときは `obs_layout()` の区間の名前と ID 順で重みを写す。区間の種類・意味を変えたときは版を上げる。
 

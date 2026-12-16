@@ -1,0 +1,35 @@
+{
+  "name": "viserai_basic_b（V0 の照合用。v3 の基本のカード 8 種 ×3 ＋ 実装済みの Generic・Shadow 12 種 ×3（Gate・Doomsday・Soul Harvest を含む）。人間のリストではない）",
+  "hero": "viserai_the_forsaken",
+  "weapons": [
+    "reaping_blade"
+  ],
+  "equip": [
+    "face_purgatory",
+    "fyendals_spring_tunic",
+    "grasp_of_the_arknight",
+    "spellbound_creepers"
+  ],
+  "deck": {
+    "widespread_destruction_yellow": 3,
+    "widespread_annihilation_blue": 3,
+    "widespread_ruin_red": 3,
+    "cull_red": 3,
+    "deadwood_dirge_red": 3,
+    "murmuring_gloomblade_red": 3,
+    "murmuring_gloomblade_blue": 3,
+    "vantom_wraith_red": 3,
+    "engulfing_shadows_yellow": 3,
+    "sink_below_red": 3,
+    "back_alley_breakline_red": 3,
+    "back_alley_breakline_blue": 3,
+    "fallen_herald_yellow": 3,
+    "pull_from_beyond_blue": 3,
+    "rites_of_nightfall_blue": 3,
+    "doomsday_blue": 3,
+    "soul_harvest_blue": 3,
+    "violent_gusto_red": 3,
+    "exorcism_red": 3,
+    "rockyard_rodeo_blue": 3
+  }
+}

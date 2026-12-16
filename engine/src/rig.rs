@@ -107,6 +107,15 @@ pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
             }
         }
     }
+    // v3 I: Spoiled Skull の無作為の 1 枚（DTDCards.php:2500-2508 の WriteLog「You may play <名前> this turn」）
+    for l in log.as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+        let t = strip_tags(l);
+        if let Some(n) = t.trim().strip_prefix("You may play ").and_then(|x| x.strip_suffix(" this turn")) {
+            if let Some(i) = crate::cards_gen::CARDS.iter().position(|c| c.name == n) {
+                r.pick = i as crate::types::CardId;
+            }
+        }
+    }
     for (k, p) in ["p1", "p2"].iter().enumerate() {
         let pl = &g.p[k];
         let grave_now: Vec<crate::types::CardId> = pl.grave.as_slice().iter().map(|&c| c).collect();
@@ -162,6 +171,41 @@ pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
                 let int = ids_of(&next[*p]["banish"]).get(kept + j).map_or(false, |s| s.ends_with(":int"));
                 if (!down && (rl.was_discarded(c) || rl.was_banished(c))) || (int && rl.face_down > 0) {
                     push_hand(c, filt, &mut r);
+                }
+            }
+        }
+        // 切り混ぜの直後にデッキの上から追放された（BanishTop）カード: ログで「Player N deck was shuffled」の後に出た「<名前> was banished.」。
+        // 色は次の追放・手札に増えたカードから決める（Beast Within は 6 以上のパワーのカードを追放から手札へ移す）
+        {
+            let mut after = false;
+            let mut names: Vec<String> = Vec::new();
+            for l in log.as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+                let t = strip_tags(l);
+                let t = t.trim();
+                if t.contains(&format!("Player {} deck was shuffled", k + 1)) {
+                    after = true;
+                    names.clear();
+                } else if after {
+                    if let Some(n) = t.strip_suffix(" was banished.") {
+                        names.push(n.to_string());
+                    }
+                }
+            }
+            if !names.is_empty() {
+                let mut cands: Vec<crate::types::CardId> = new_ban.iter().map(|&(c, _)| c).collect();
+                for &c in &hand_next {
+                    if hand_next.iter().filter(|&&x| x == c).count() > pl.hand.count(c) + cands.iter().filter(|&&x| x == c).count() {
+                        cands.push(c);
+                    }
+                }
+                r.top_player = k as u8;
+                for n in &names {
+                    if let Some(pos) = cands.iter().position(|&c| crate::cards_gen::CARDS[c as usize].name == n.as_str()) {
+                        if (r.n_top as usize) < r.top.len() {
+                            r.top[r.n_top as usize] = cands.remove(pos);
+                            r.n_top += 1;
+                        }
+                    }
                 }
             }
         }

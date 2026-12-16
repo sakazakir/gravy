@@ -1,0 +1,35 @@
+{
+  "name": "d_a（担当 D のカードの照合用。人間のリストではない）",
+  "hero": "viserai_the_forsaken",
+  "weapons": [
+    "reaping_blade"
+  ],
+  "equip": [
+    "grasp_of_the_arknight",
+    "scabskin_leathers"
+  ],
+  "deck": {
+    "fate_foreseen_red": 3,
+    "looking_for_a_scrap_red": 3,
+    "looking_for_a_scrap_yellow": 3,
+    "looking_for_a_scrap_blue": 3,
+    "pull_from_beyond_red": 3,
+    "dam_the_shadowake_red": 3,
+    "dam_the_shadowake_yellow": 3,
+    "pummel_red": 3,
+    "sigil_of_suffering_red": 3,
+    "command_and_conquer_red": 3,
+    "overcrowded_blue": 3,
+    "endless_maw_red": 3,
+    "dread_screamer_red": 3,
+    "rockyard_rodeo_blue": 3,
+    "sink_below_red": 3,
+    "fearless_confrontation_blue": 3,
+    "rites_of_nightfall_blue": 3,
+    "pull_from_beyond_blue": 3,
+    "engulfing_shadows_yellow": 3,
+    "doomsday_blue": 3,
+    "last_ditch_effort_blue": 3,
+    "soul_harvest_blue": 3
+  }
+}

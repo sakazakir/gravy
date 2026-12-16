@@ -1,0 +1,40 @@
+{
+ "name": "Levia 人間リスト l99（Talishar 12-07〜12-12、Viserai 対 Levia で使用 1 回、0 勝 1 敗、メイン 64 枚。そのまま使う。学習の教師にはしない）",
+ "hero": "levia_shadowborn_abomination",
+ "weapons": [
+  "hexagore_the_death_hydra"
+ ],
+ "equip": [
+  "boneseer_skullcap",
+  "savage_sash",
+  "nullrune_gloves",
+  "scabskin_leathers"
+ ],
+ "deck": {
+  "blood_harvest": 3,
+  "bloodrush_bellow_yellow": 3,
+  "call_to_the_grave_blue": 3,
+  "cleave_the_heavens_blue": 3,
+  "cleave_the_heavens_red": 3,
+  "deadwood_rumbler_blue": 3,
+  "diabolic_offering_blue": 3,
+  "dread_screamer_red": 3,
+  "endless_maw_red": 3,
+  "engulfing_shadows_yellow": 3,
+  "fallen_herald_yellow": 3,
+  "feeding_frenzy_red": 3,
+  "pull_from_beyond_blue": 3,
+  "rites_of_nightfall_blue": 3,
+  "rockyard_rodeo_blue": 3,
+  "rumbling_hunger_red": 3,
+  "shadowrealm_horror_red": 3,
+  "wrecker_romp_blue": 3,
+  "beast_within_yellow": 2,
+  "dread_screamer_blue": 2,
+  "graveling_growl_red": 2,
+  "dam_the_shadowake_yellow": 1,
+  "doomsday_blue": 1,
+  "goremass_summoning_blue": 1,
+  "soul_harvest_blue": 1
+ }
+}

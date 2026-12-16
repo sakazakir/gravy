@@ -42,7 +42,9 @@ pub fn is_my_effect(id: u8) -> bool {
 /// 照合用の効果の鍵（snapshot.rs）: `名前/プレイヤー`。回数を持つ効果（Give No Quarter）だけ `/残り回数` を足して比べる
 /// （Talishar の currentTurnEffects の 4 番目。他の効果は回数 1 で比べない）。
 pub fn effect_key(name: &str, player: u8, id: u8, uid: u16) -> String {
-    if id == E_GNQ {
+    if let Some(n) = super::viserai_k::effect_name(id, uid) {
+        format!("{n}/{player}") // v3 担当 K: 名前に量・回数が付く
+    } else if id == E_GNQ {
         format!("{name}/{player}/{uid}")
     } else {
         format!("{name}/{player}")

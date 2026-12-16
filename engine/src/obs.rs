@@ -34,7 +34,10 @@ use crate::view::{CardView, ALL, DROP};
 /// 版 6（案 2・6）: カードの区間（枚数・one-hot）と Ally・装備の one-hot をビュー（view.rs `CardView`、その学習のカードの集合）だけで作る。
 /// 全カードのビューの観測は版 5 と 1 バイトも同じ（名前・並び・OBS_DIM 5808）。行動番号もビューの関数になり、全カードのビューでも
 /// カードの区間が 128 → 111（カード ID 0..=110）に縮んだ（N_ACTIONS 3260 → 2852）。版 5 のチェックポイントは train/remap.py が写す。
-pub const OBS_VERSION: u32 = 6;
+/// 版 7（v3: Viserai）: カードの表が 197 種（Viserai のプール・Runechant・Usurper・Quicken）、末尾に v3 の区間（席ごとに Runechant の数・
+/// 今ターンに作った数・Gate を作った/使った数・失ったライフ・Blood Debt の攻撃の数・Usurper か・Runechant の誘発の層、全体に
+/// 解決中の arcane ダメージ。15）。ミラーのビューでもこの区間が足されるので次元が 15 増える。版 6 の並びは data/obs_layouts/v6.json。
+pub const OBS_VERSION: u32 = 7;
 
 /// カードの種類の数（ID 1..N_CARDS-1。0 は「なし」なので入れない）。
 pub const NC: usize = N_CARDS - 1;
@@ -48,7 +51,7 @@ pub const OBS_ALLIES: usize = MAX_ALLY;
 pub const OBS_EQUIP: usize = 6;
 /// フェイズの one-hot の長さ（PH_M(0)..=PH_OPT(24)。21 = CHOOSETRIGGERS、22・23 は空き）。新しいフェイズを足したら広げる
 /// （`uncovered` が範囲外を見つける）。
-const N_PHASES: usize = PH_OPT as usize + 1;
+const N_PHASES: usize = crate::cards::viserai_k::PH_VK_SHOWDECK as usize + 1; // v3: 38 MULTISHOWCARDSDECK まで（36 DYNPITCH・33..=35 の複数選択も覆う。PR 32 のレビュー: 38 が one-hot から落ちていた）
 const N_LK: usize = 13; // 層の種類 0..=12
 const N_FROM: usize = 7; // F_NONE..=F_DECK
 /// 観測に入れる今ターンの効果の ID（この並びが区間の並び。名前は EFF_NAMES）。宣言表 src/effects.rs の区間 G の行の順
@@ -74,7 +77,7 @@ const OPT_SEEN: usize = 2;
 // ---------------- 長さ（手で数えた値。tests/obs.rs で obs_layout() の合計と一致を確かめる） ----------------
 // カードの区間の幅 nc（ビューの width）、装備・Ally の one-hot の長さ（ビューの equip_len・ally_len）の関数。
 const fn equip_slot_dim(v: &CardView) -> usize {
-    v.equip_len() + 3 + 2 + 3 // カード(なし・種類・その他)、状態、防御±、uses・on_chain・tapped
+    v.equip_len() + 3 + 2 + 3 + 1 // カード(なし・種類・その他)、状態、防御±、uses・on_chain・tapped、counters（v3）
 }
 const fn ally_slot_dim(v: &CardView) -> usize {
     v.ally_len() + 7 // カード(Ally の種類・その他)、life・power・used・tapped・chum・attacking・targeted
@@ -120,10 +123,14 @@ const K2_DIM: usize = 2 * 8 + 4;
 /// 全体に Exorcism の数（このリンク）
 const V2K3_DIM: usize = 2 * (crate::effects::OBS_K3_IDS.len() + 3) + 1;
 
+/// v3 の区間（V2K3 の後ろ。cards/viserai.rs）: 席ごとに Runechant の数・作った数・Gate の数・失ったライフ・Blood Debt の攻撃の数・
+/// Usurper か・Runechant の誘発の数（7）、全体に解決中の秘術ダメージ（1）
+const V3_DIM: usize = 2 * 15 + 1; // 席ごとに 7 + オーラ 8（PR 32 のレビュー）
+
 /// ビュー v での方策の観測の長さ。
 pub const fn obs_dim(v: &CardView) -> usize {
     let nc = v.width();
-    global_dim(nc) + 2 * player_dim(v) + chain_dim(nc) + layer_dim(nc) + cardvec_dim(nc) + know_dim(nc) + V2_DIM + K1_DIM + K2_DIM + V2K3_DIM
+    global_dim(nc) + 2 * player_dim(v) + chain_dim(nc) + layer_dim(nc) + cardvec_dim(nc) + know_dim(nc) + V2_DIM + K1_DIM + K2_DIM + V2K3_DIM + V3_DIM
 }
 /// ビュー v での critic 用の追加の長さ。
 pub const fn cobs_dim(v: &CardView) -> usize {
@@ -339,6 +346,8 @@ fn encode_player<S: Sink>(g: &Game, p: u8, pre: &'static str, s: &mut S) {
         s.s(pre, "equip.uses", if present { e.uses as i32 } else { 0 }, 1);
         s.s(pre, "equip.on_chain", (present && e.on_chain) as i32, 1);
         s.s(pre, "equip.tapped", (present && e.tapped) as i32, 1);
+        // v3: カウンター（Fyendal's Spring Tunic のエネルギー、Spellbound Creepers の数。公開）
+        s.s(pre, "equip.counters", if present { e.counters as i32 } else { 0 }, 3);
     }
     // Ally（スロットごと。スロット番号は行動 A_ALLY の引数と同じ）
     let attacking_slot = if g.n_chain > 0 && g.chain[0].player == p && g.chain[0].from == F_PLAY {
@@ -664,11 +673,12 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
             s.s(pre, "eff.soul_harvest", eff[3], 6);
             s.s(pre, "eff.gate", eff[4], 2);
             s.s(pre, "eff.hunger", eff[5], 2);
-            let n = if g.n_eff == 0 && g.p[who as usize].ban_tt == 0 { 0 } else { (0..g.p[who as usize].banish.len()).filter(|&i| k2::banish_modes(g, who, i) != 0).count() };
+            let n = if g.n_eff == 0 && g.p[who as usize].ban_tt == 0 && g.feat & crate::game::FT_VISERAI == 0 { 0 } else { (0..g.p[who as usize].banish.len()).filter(|&i| k2::banish_modes(g, who, i) != 0).count() };
             s.s(pre, "banish_playable", n as i32, 3);
             s.s(pre, "aura.gate", g.p[who as usize].auras.count(crate::cards_gen::GATE_TO_IARATHAEL) as i32, 3);
         }
-        let multi = g.phase == k2::PH_K2_MULTI || g.turn2 == k2::PH_K2_MULTI;
+        let mph = |x: u8| x == k2::PH_K2_MULTI || x == crate::cards::viserai_h::PH_VH_MULTIDISC || x == crate::cards::viserai_h::PH_VH_MULTIBAN || crate::cards::viserai_i::is_my_phase(x); // v3 担当 H も
+        let multi = mph(g.phase) || mph(g.turn2);
         s.s("k2.", "phase_multi", multi as i32, 1);
         let picked = if multi { g.opts[..g.n_opts as usize].iter().filter(|x| x.zone() >= 16).count() } else { 0 };
         s.s("k2.", "multi_picked", picked as i32, 6);
@@ -686,12 +696,51 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
         s.s(pre, "vigor", pl.auras.count(crate::cards_gen::VIGOR) as i32, 3);
     }
     s.s("v2k3.", "exorcism_link", (g.cc_k3 & crate::cards::levia_k3::CC_EXOR_MASK) as i32, 3);
+    // ---------------- v3（Viserai の土台。どれも公開情報）----------------
+    for (who, pre) in [(v, "v3.me."), (o, "v3.op.")] {
+        let pl = &g.p[who as usize];
+        s.s(pre, "runechants", pl.auras.count(RUNECHANT) as i32, 8);
+        s.s(pre, "rc_created", pl.rc_created as i32, 3);
+        s.s(pre, "gates_made_used", pl.gates as i32, 2);
+        s.s(pre, "health_lost", pl.health_lost as i32, 10);
+        s.s(pre, "bd_attacks", pl.bd_attacks as i32, 2);
+        s.s(pre, "usurper", (pl.chr[0].card == VISERAI_USURPER) as i32, 1);
+        let trig = g.layers().iter().filter(|l| l.player == who && l.card == RUNECHANT && matches!(l.kind, LK_TRIGGER | LK_PRETRIGGER)).count();
+        s.s(pre, "runechant_triggers", trig as i32, 6);
+        // 場のオーラ（公開。PR 32 のレビュー: Malefic・Runeblood Barrier・Runechant of Lust・Quicken が見えていなかった）
+        let mut mal = [0i32; 2];
+        for &c in pl.auras.as_slice().iter().filter(|&&c| c == MALEFIC_INCANTATION_RED || c == MALEFIC_INCANTATION_YELLOW) {
+            mal[(c == MALEFIC_INCANTATION_YELLOW) as usize] += 1;
+        }
+        let mal_ctr: i32 = pl.vk1.mal[..(mal[0] + mal[1]).min(4) as usize].iter().map(|&m| (m & !crate::cards::viserai_k1::MAL_USED) as i32).sum();
+        let mal_used = pl.vk1.mal[..(mal[0] + mal[1]).min(4) as usize].iter().filter(|&&m| m & crate::cards::viserai_k1::MAL_USED != 0).count();
+        s.s(pre, "aura.malefic_red", mal[0], 3);
+        s.s(pre, "aura.malefic_yellow", mal[1], 3);
+        s.s(pre, "aura.malefic_counters", mal_ctr, 9);
+        s.s(pre, "aura.malefic_used", mal_used as i32, 3);
+        s.s(pre, "aura.runeblood_barrier", pl.auras.count(RUNEBLOOD_BARRIER_YELLOW) as i32, 3);
+        s.s(pre, "aura.runechant_of_lust", pl.auras.count(RUNECHANT_OF_LUST_YELLOW) as i32, 3);
+        s.s(pre, "aura.quicken", pl.auras.count(QUICKEN) as i32, 3);
+        s.s(pre, "aura.other", pl.auras.as_slice().iter().filter(|&&c| !OBS_AURAS.contains(&c)).count() as i32, 3);
+    }
+    // 秘術ダメージの解決中なら、そのダメージ（TAKEARCANE の量。CHOOSEARCANE・支払いのピッチで読む）
+    let arc = g.dq[..g.n_dq as usize].iter().find(|f| f.op == crate::cards::viserai::OP_V_TAKEARCANE).map_or(0, |f| f.p as i32);
+    s.s("v3.", "arcane_damage", arc, 3);
 }
+
+/// 観測に名前で入るオーラ（v3.*.aura.*・runechants・aura.gate・loan_shark・vigor）。これ以外は aura.other に数え、uncovered が知らせる。
+const OBS_AURAS: [CardId; 9] = [RUNECHANT, MALEFIC_INCANTATION_RED, MALEFIC_INCANTATION_YELLOW, RUNEBLOOD_BARRIER_YELLOW, RUNECHANT_OF_LUST_YELLOW, QUICKEN, GATE_TO_IARATHAEL, LOAN_SHARK_YELLOW, VIGOR];
 
 /// 観測の表に入らない値が局面にあれば、その説明を返す（フェイズ・効果 ID・Ally の数。one-hot は範囲外を黙って落とすので、
 /// 新しいフェイズ・効果を足したときに観測へ足し忘れたことを selfplay の不変量とテストで見つける）。対局の経路の外。
 pub fn uncovered(g: &Game) -> Option<String> {
-    let k2ph = |p: u8| p == crate::cards::levia_k2::PH_K2_MULTI; // v2 K2: 末尾の k2. の区間にある
+    // v2 K2: 末尾の k2. の区間にある（v3 担当 H の複数選択も同じ印 k2.phase_multi）
+    let k2ph = |p: u8| p == crate::cards::levia_k2::PH_K2_MULTI || p == crate::cards::viserai_h::PH_VH_MULTIDISC || p == crate::cards::viserai_h::PH_VH_MULTIBAN || crate::cards::viserai_i::is_my_phase(p); // v3 I も（K の 38 は N_PHASES の中）
+    for p in &g.p {
+        if let Some(&c) = p.auras.as_slice().iter().find(|c| !OBS_AURAS.contains(c)) {
+            return Some(format!("オーラ {} が観測に名前で入っていない（aura.other）", crate::cards_gen::CARDS[c as usize].id));
+        }
+    }
     if (g.phase as usize >= N_PHASES && !k2ph(g.phase)) || (g.turn2 as usize >= N_PHASES && !k2ph(g.turn2)) {
         return Some(format!("phase {} / turn2 {} が N_PHASES {} の外", g.phase, g.turn2, N_PHASES));
     }

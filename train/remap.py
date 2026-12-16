@@ -119,6 +119,10 @@ def _seg_keys(name: str, n: int, occ: int, info: dict, kind: str | None = None) 
     return [b + ("i", i) for i in range(n)]
 
 
+# 添字の意味を変えずに末尾へ伸びてよい添字の区間（obs.rs の名前）。phase・turn2: PH_* の one-hot で、PH_* は追記だけ（v3 Viserai で 25 → 37）
+GROWABLE_INDEX_SEGS = frozenset({"phase", "turn2"})
+
+
 def element_keys(info: dict) -> list:
     """観測＋critic の追加（価値の入力の並び）の要素ごとの鍵。"""
     out, occ = [], {}
@@ -151,7 +155,10 @@ def input_map(old: dict, new: dict):
         if a != b:
             raise ValueError(f"区間 {seg} の種類が新旧で違う（{a} / {b}）")
         if a == "index" and len(so[seg]) != len(sn[seg]):
-            raise ValueError(f"カードの区間でない {seg} の長さが変わった（{len(so[seg])} → {len(sn[seg])}）: 写し方が決められない")
+            # 添字の意味が新旧で同じまま末尾に伸びた区間（フェイズの one-hot: PH_* の番号は追記だけ）は、共通の先頭を写し、
+            # 伸びた分は新しい入力（重み 0）として扱う。縮んだ・名前の無い区間は今までどおり止める
+            if not (seg[0] in GROWABLE_INDEX_SEGS and len(sn[seg]) > len(so[seg])):
+                raise ValueError(f"カードの区間でない {seg} の長さが変わった（{len(so[seg])} → {len(sn[seg])}）: 写し方が決められない")
     pos = {k: j for j, k in enumerate(kn)}
     oi, ni, lost = [], [], []
     for i, k in enumerate(ko):
@@ -174,10 +181,16 @@ def _mode_zones() -> frozenset:
     return frozenset(int(z) for z in gp.GRAVY_CHOOSE_MODE_ZONES), int(gp.GRAVY_CHOOSE_MODE_ARGS)  # 古い .so なら止める
 
 
+def mode_args_of(info: dict) -> int:
+    """その表で番号そのもののゾーンが使う番号の数。版 6 以前は 5（view.rs の N_MODE_ARGS。版 7 で Sonata Fantasmia の X/2 のために 16 に
+    広げた）。古い表の 5..15 の行は合法にならないので写さない（新しい DYNPITCH の行へ学習されていない行を写さない。PR 32 のレビュー）。"""
+    return 5 if int(info.get("obs_version", 7)) < 7 else _mode_zones()[1]
+
+
 def _action_keys(info: dict) -> list:
     cards = info["cards"]
     out = []
-    mz, n_mode = _mode_zones()
+    mz, n_mode = _mode_zones()[0], mode_args_of(info)
     for kind, zone, card, arg in (list(r[:3]) + [r[3] if len(r) > 3 else -1] for r in info["action_table"]):
         if zone in mz and card >= 0 and arg < 0:
             # 古い表（PR #30 より前・ビューの前）はこのゾーンの番号をカードの欄に入れていた → 今の形（カード -1、番号は引数）にそろえる

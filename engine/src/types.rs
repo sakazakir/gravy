@@ -11,6 +11,7 @@ pub const TY_BLOCK: u8 = 7; // "B"
 pub const TY_RESOURCE: u8 = 8; // "R"
 pub const TY_WEAPON: u8 = 9; // "W"（v2: Hexagore。キャラクターの配列の 2 番目 = chr[1]）
 pub const TY_INSTANT: u8 = 10; // "I"（v2: Doomsday）
+pub const TY_AR: u8 = 11; // "AR"（v3: 攻撃の反応。Pummel）
 
 pub const SUB_NONE: u8 = 0;
 pub const SUB_HEAD: u8 = 1;
@@ -23,12 +24,14 @@ pub const SUB_ALLY: u8 = 7;
 pub const SUB_AURA: u8 = 8;
 pub const SUB_GEM: u8 = 9; // Eye of Ophidia など（資源カードの Gem）
 pub const SUB_FLAIL: u8 = 10; // v2: 武器の Flail（Hexagore）
+pub const SUB_SWORD: u8 = 11; // v3: 武器の Sword（Reaping Blade・Seven Sin Nebula）
 
 /// クラス（CardInfo.class のビット）。
 pub const CL_PIRATE: u8 = 1;
 pub const CL_NECRO: u8 = 2;
 pub const CL_GENERIC: u8 = 4;
 pub const CL_BRUTE: u8 = 8; // v2（Levia）
+pub const CL_RUNEBLADE: u8 = 16; // v3（Viserai）
 
 /// タレント（CardInfo.talent のビット、Talishar の CardTalent）。
 pub const TL_SHADOW: u8 = 1;
@@ -39,7 +42,7 @@ pub type CardId = u16;
 /// 0xFFC..=0xFFE は誘発の順番の鍵（`ORDER_KEY_*`。`Opt` の添字に入る）に取ってある。裏向きの印などはカード ID に入れない
 /// （墓地・追放の裏向きは `DZone` の bitset、効果の元 `Game::ctx` はカードと重ならない値、決定キューのカードは `game::dq_card(Frame::p)`（下 12 ビット））。
 /// 行動番号・観測のカードの区間はビュー（view.rs `CardView`）のカードの数で決まる（案 2）。tools/gen_cards.py の上限と同じ。
-pub const MAX_CARD_ID: usize = 0xFFB;
+pub const MAX_CARD_ID: usize = 0xFFA; // v3 担当 N: 0xFFB は誘発の順番の鍵 "USURPED"
 /// 状態（ゾーン・層・効果の元など）が持てるカード ID の上限（= MAX_CARD_ID）。
 pub const MAX_STATE_CARD_ID: usize = MAX_CARD_ID;
 /// 行動の引数・選択肢の添字のカードのビット数と、そのマスク。
@@ -630,6 +633,7 @@ const _: () = assert!(crate::cards::levia_k3::ORDER_KEY_INT as usize > MAX_STATE
 const _: () = assert!(crate::cards::v11_k3::ORDER_KEY_WG as u32 <= CARD_MASK);
 const _: () = assert!(crate::cards::levia::ORDER_KEY_BD as u32 <= CARD_MASK);
 const _: () = assert!(crate::cards::levia_k3::ORDER_KEY_INT as u32 <= CARD_MASK);
+const _: () = assert!(crate::cards::viserai_n::ORDER_KEY_USURPED as usize > MAX_STATE_CARD_ID);
 const _: () = assert!(crate::cards_gen::N_CARDS <= MAX_STATE_CARD_ID + 1);
 
 const CARD_SET_WORDS: usize = ID_TBL.div_ceil(64);

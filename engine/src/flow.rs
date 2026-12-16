@@ -348,6 +348,11 @@ impl Game {
                 // DEALDAMAGE → DealDamageAsync（CoreLogic.php:735-790）: FINALIZEDAMAGE を前に積み、ダメージが残っていれば
                 // その前に「防ぐ効果の選択」（AddDamagePreventionSelection、:807-813）を積む。f.p = ダメージ
                 let dmg = f.p as i16;
+                // v4 担当 M: CheckShadowResist（GameLogic.php:1679-1681、IARShared.php:204-211）が dqVars["may"] を立てる
+                // （このプールに Shadow Resist の対象は無く、選択は出ない）。読むのは Runeblood Barrier だけ（viserai_j.rs OP_J_RC_OPTS）
+                if self.feat & FT_VISERAI != 0 && dmg > 0 && ci(self.p[1 - f.player as usize].hero()).talent == TL_SHADOW {
+                    self.vkm_may = true;
+                }
                 self.dqvar[1] = Lr::Num(dmg);
                 self.prepend_dq(OP_FINALIZEDAMAGE, f.player, 0, false);
                 if dmg > 0 {
@@ -358,9 +363,17 @@ impl Game {
             OP_DMGPREV_OPTS => self.dmgprev_opts(f),
             OP_DMGPREV_DO => self.dmgprev_do(f, last),
             OP_FINALIZEDAMAGE => {
+                self.p[f.player as usize].vkj_barrier_used = 0; // v3 担当 J: ResetAuraStatus（GameLogic.php:2478）
                 let dmg = self.dqvar_damage();
                 if dmg > 0 {
-                    self.p[f.player as usize].life -= dmg;
+                    self.lose_life(f.player, dmg);
+                    // v3 担当 B: CS_DamageDealtToOpponent（CoreLogic.php:853）。このプールのダメージは相手から（戦闘・秘術）だけとみなす（推測）
+                    let o = 1 - f.player as usize;
+                    self.p[o].vk1.dealt_opp = self.p[o].vk1.dealt_opp.saturating_add(dmg.clamp(0, 255) as u8);
+                }
+                // v3 担当 K: Shelter の「このダメージで使った」を戻す（CoreLogic.php:885-898。ダメージ 0 でも通る）
+                if self.feat & FT_VISERAI != 0 {
+                    cards::viserai_k::finalize_damage(self, f.player);
                 }
                 Ret::Static(Lr::Num(dmg))
             }
@@ -470,6 +483,14 @@ impl Game {
                 self.n_opts += 1;
             }
         }
+        // TriggerOrderIrrelevant（CoreLogic.php:3141-3171、GameLogic.php:3590・3600）: 順番が結果を変えない組だけなら聞かない。
+        // このプールで出る組は BLOODDEBT と INTIMIDATE だけ（同じ種類の重なりは uniq に数えない）。記録 v3 rec_c4 g3314 #19
+        if uniq == 2 && self.opts[..self.n_opts as usize].iter().all(|o| {
+            let k = o.idx() as CardId;
+            k == cards::levia::ORDER_KEY_BD || k == cards::levia_k3::ORDER_KEY_INT
+        }) {
+            uniq = 1;
+        }
         if uniq > 1 {
             self.prepend_dq(OP_APPLYORDER, p, 0, false);
             self.phase = PH_ORDERTRIG;
@@ -490,16 +511,18 @@ impl Game {
         self.n_opts = 0;
         for i in 0..self.n_eff as usize {
             let e = self.eff[i];
-            if crate::effects::is_prevent(e.id) && e.player == f.player {
+            if crate::effects::is_prevent(e.id) && e.player == f.player && cards::viserai_k::usable(&e) {
                 self.opts[self.n_opts as usize] = Opt::new(Z_EFFECT, i as u16);
                 self.n_opts += 1;
             }
         }
+        // v3 担当 J: Runeblood Barrier（MYAURAS が CURRENTTURNEFFECTS より先。CoreLogic.php:3459-3464）
+        let barrier = self.feat & FT_VISERAI != 0 && cards::viserai_j::dmgprev_auras(self, f.player);
         if self.n_opts == 0 {
             return Ret::Static(Lr::Pass);
         }
         self.phase = PH_CHOOSEMZ;
-        self.prompt_card = cards::effect_card(self.eff[self.opts[0].idx() as usize].id);
+        self.prompt_card = if barrier { RUNEBLOOD_BARRIER_YELLOW } else { cards::effect_card(self.eff[self.opts[0].idx() as usize].id) };
         Ret::Prompt
     }
 
@@ -510,7 +533,9 @@ impl Game {
         let mut dmg = f.p as i16;
         if let Lr::Mz(Z_EFFECT, i) = last {
             if (i as usize) < self.n_eff as usize {
-                if cards::levia_k1::is_prevention(self.eff[i as usize].id) {
+                if cards::viserai_k::is_my_effect(self.eff[i as usize].id) {
+                    dmg -= cards::viserai_k::prevent(self, i as usize, dmg); // v3 担当 K: Haunting Rendition・Shelter
+                } else if cards::levia_k1::is_prevention(self.eff[i as usize].id) {
                     dmg -= cards::levia_k1::prevent(self, i as usize, dmg); // v2 K1: Fallen Herald（残りの量まで）
                 } else {
                     self.remove_effect_at(i as usize);
@@ -518,10 +543,16 @@ impl Game {
                 }
             }
         }
+        // v3 担当 J: Runeblood Barrier（AuraTakeDamageAbility → PermDamagePreventionAmount、CRUCards.php:1937-1944）
+        let barrier = if let Lr::Mz(cards::levia_k3::Z_K3, i) = last { cards::viserai_j::barrier_prevent(self, f.player, i as usize, dmg) } else { 0 };
+        dmg -= barrier as i16;
         let dmg = dmg.max(0);
         self.dqvar[1] = Lr::Num(dmg);
         if dmg > 0 {
             self.add_damage_prevention_selection(f.player, dmg);
+        }
+        if barrier > 0 {
+            cards::viserai_j::barrier_pay(self, f.player, barrier); // PayDamagePreventionCost（次の選択より先、GameLogic.php:3196-3198）
         }
         Ret::Static(last)
     }
@@ -580,7 +611,7 @@ impl Game {
     /// ProcessInput mode 99 → PassInput
     pub fn pass_input(&mut self) {
         match self.phase {
-            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK | PH_STARTTURN | PH_ENDPHASE | PH_OPT => {
+            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK | PH_STARTTURN | PH_ENDPHASE | PH_OPT | crate::cards::viserai_g::PH_VG_MULTI | crate::cards::viserai_k::PH_VK_SHOWDECK => {
                 self.continue_dq(Lr::Pass);
             }
             PH_YESNO => self.continue_dq(Lr::No),
@@ -732,6 +763,10 @@ impl Game {
                 self.process_dq();
             }
             LK_STARTTURN => {
+                // StartActionPhaseAbilities（CardLogic.php:693-694 → CoreLogic.php:430-434）
+                if self.feat & FT_VISERAI != 0 {
+                    cards::viserai_j::start_action_phase(self); // v3 担当 J: Runeblood Barrier
+                }
                 self.process_dq();
             }
             LK_ABILITY => {
@@ -842,8 +877,12 @@ impl Game {
         let cur = self.current as usize;
         let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
         if playing {
+            // v3: Rune Gate（IsAlternativeCostPaid、CoreLogic.php:3688-3693）は許可を消す前に読む
+            let runegate = self.feat & FT_VISERAI != 0
+                && self.pend_from == F_BANISH
+                && cards::viserai_basic::runegate_free(self, self.current, self.pend_card, self.k2_ban_mode);
             if self.feat & FT_LEVIA_K2 != 0 && self.pend_from == F_BANISH { cards::levia_k2::apply_banish_mode(self); } // v2 K2
-            let cost = cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability);
+            let cost = if runegate { 0 } else { cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability) };
             self.p[cur].need += cost;
             self.p[cur].need += cards::v11_k4::cost_modifier(self, self.pend_card, self.pend_from); // v1.1 K4: Give No Quarter
             if self.feat & FT_LEVIA != 0 {
@@ -1340,17 +1379,38 @@ impl Game {
 
     /// ResetCombatChainState: チェインを閉じる（残っているカードを墓地へ、装備をチェインから外す）。
     pub fn reset_combat_chain_state(&mut self) {
+        // CombatChainCloseAbilities（Constants.php:625-637）: リンクの順に各カードの「チェインが閉じたとき」（v3 K5: Reach of the Abyss）
+        cards::combat_chain_closing(self);
         // 攻撃中のリンクが残っていれば先に解決済みへ
         // 先に装備（Blade Break の破壊・Battleworn）、その後でカードを墓地へ（照合で確認した順）
+        // v3: CombatChainClosedTriggers（Widespread。CombatChain.php:1648、装備の処理より先）が決定キューを積んだら、残ったカードを墓地へ
+        // 置くのは その後の Await ClearCombatChain（Constants.php:641、CombatChain.php:1599）、装備の「チェインにある」印を消すのは
+        // Await CloseCombatChain（CombatChain.php:1629-1636）。それまで解決済みのリンクは残る
+        let deferred = self.feat & FT_VISERAI != 0 && cards::viserai_basic::chain_closed_triggers(self);
         for i in 0..self.n_past as usize {
             let c = self.past[i];
             if c.still_on_chain && c.from == F_EQUIP {
                 if let Some(k) = self.p[c.player as usize].chr_slot(c.card) {
-                    self.p[c.player as usize].chr[k].on_chain = false;
+                    // Temper の装備は CombatChainClosedCharacterEffects がすぐに外す（CoreLogic.php:1720-1723。記録 g1403 #69）
+                    if !deferred || ci(c.card).temper {
+                        self.p[c.player as usize].chr[k].on_chain = false;
+                    }
                     cards::equip_leaves_chain(self, c);
                 }
             }
         }
+        if deferred {
+            self.add_dq(cards::viserai_basic::OP_V_CLEARCHAIN, self.main, 0, false);
+        } else {
+            self.clear_past_to_grave();
+        }
+        self.n_chain = 0;
+        self.attack_target_ally = 0;
+        cards::combat_chain_closed(self);
+    }
+
+    /// 解決済みのリンクに残ったカードを墓地へ（ClearCombatChainAwait、CombatChain.php:1599-1627）。
+    pub fn clear_past_to_grave(&mut self) {
         for i in 0..self.n_past as usize {
             let c = self.past[i];
             if c.still_on_chain && c.from != F_EQUIP && c.from != F_PLAY {
@@ -1359,9 +1419,6 @@ impl Game {
         }
         self.n_past = 0;
         self.links = 0;
-        self.n_chain = 0;
-        self.attack_target_ally = 0;
-        cards::combat_chain_closed(self);
     }
 
     // ======================= ターンの終わり =======================
@@ -1495,7 +1552,9 @@ impl Game {
                 self.draw(d as u8, false);
             }
         }
-        let nm = 4usize.saturating_sub(self.p[m].hand.len());
+        // v3 担当 L: CurrentEffectIntellectModifier（Nourishing Emptiness。NetworkingLibraries.php:2552）
+        let im = if self.feat & cards::viserai_l::FT_VISERAI_L != 0 { cards::viserai_l::intellect_mod(self) } else { 0 };
+        let nm = (4 + im).saturating_sub(self.p[m].hand.len());
         for _ in 0..nm {
             self.draw(m as u8, false);
         }
@@ -1518,6 +1577,7 @@ impl Game {
             p.cards_played = 0;
             p.drawn = 0; // v1.1 K4: CS_NumCardsDrawn
             cards::levia::reset_turn(p); // v2: 追放・無作為の class state
+            cards::viserai::reset_turn(p); // v3: Runechant・Gate・失ったライフの数
             for i in 0..p.n_allies as usize {
                 p.allies[i].status = 2;
             }
@@ -1544,6 +1604,9 @@ impl Game {
             }
             if self.feat & FT_LEVIA_K3 != 0 {
                 cards::levia_k3::start_turn(self); // v2 K3: AuraStartTurnAbilities（Vigor）
+            }
+            if self.feat & FT_VISERAI != 0 {
+                cards::viserai_basic::start_turn(self); // v3: Fyendal's Spring Tunic（CharacterStartTurnAbility）
             }
         }
         self.add_layer(Layer { kind: LK_STARTTURN, player: self.main, ..Default::default() });

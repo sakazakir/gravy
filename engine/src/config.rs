@@ -24,6 +24,8 @@ pub struct SideConfig {
     pub allies: Vec<CardId>,
     /// v2: 追放（置く順。`(カード, 裏向き)`。runner.php は BanishCardForPlayer(…, "DECK", "DOWN" か "-") で置く）
     pub banish: Vec<(CardId, bool)>,
+    /// v3: オーラ（置く順。runner.php は PlayAura で置き、その誘発（Viserai の Runechant）と今ターンの数を捨てる）
+    pub auras: Vec<CardId>,
 }
 
 impl SideConfig {
@@ -31,7 +33,7 @@ impl SideConfig {
     pub fn feat(&self) -> u32 {
         let f = crate::cards::feat_of_card;
         let mut x = f(self.hero);
-        for z in [&self.weapons, &self.equip, &self.deck, &self.hand, &self.grave, &self.arsenal, &self.allies] {
+        for z in [&self.weapons, &self.equip, &self.deck, &self.hand, &self.grave, &self.arsenal, &self.allies, &self.auras] {
             x |= z.iter().fold(0, |a, &c| a | f(c));
         }
         self.banish.iter().fold(x, |a, &(c, _)| a | f(c))
@@ -126,7 +128,8 @@ impl Config {
                 return Err("scenario 'inventory' is not supported by the engine yet".to_string());
             }
             // runner.php は読むがエンジンがまだ置けないゾーン。黙って無視すると両者が違う局面から始まるのでエラーにする
-            for key in ["auras", "items"] {
+            c.p[k].auras = ids(&d["auras"])?; // v3
+            for key in ["items"] {
                 if d[key].as_array().map(|a| !a.is_empty()).unwrap_or(false) {
                     return Err(format!("scenario zone '{key}' is not supported by the engine yet"));
                 }
@@ -203,6 +206,7 @@ impl Game {
             dq_saved_phase: 0,
             dq_saved_turn2: 0,
             dqvar: [Lr::Empty; 2],
+            vkm_may: false,
             opts: [Opt::default(); MAX_OPTS],
             n_opts: 0,
             prompt_card: 0,
@@ -251,10 +255,12 @@ impl Game {
             let s = &c.p[k];
             let pl = &mut g.p[k];
             pl.life = s.life.unwrap_or(ci(s.hero).ally_health as i16);
-            pl.chr[0] = Equip { card: s.hero, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false };
+            pl.chr[0] = Equip { card: s.hero, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false, counters: 0 };
             // キャラクターの配列: [hero, 武器…, 装備…]（runner.php:48）。合わせて 6 まで
             for (i, &e) in s.weapons.iter().chain(s.equip.iter()).enumerate().take(5) {
-                pl.chr[i + 1] = Equip { card: e, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false };
+                // v3: Fyendal's Spring Tunic は最初のターンの StartTurnAbilities（CharacterAbilities.php:45-51）でカウンター 1（先手だけ）
+                let counters = (e == FYENDALS_SPRING_TUNIC && k as u8 == c.first) as u8;
+                pl.chr[i + 1] = Equip { card: e, status: 2, def_counters: 0, uses: 1, on_chain: false, tapped: false, counters };
             }
             pl.n_chr = 1 + (s.weapons.len() + s.equip.len()).min(5) as u8;
             for &x in &s.hand {
@@ -273,10 +279,15 @@ impl Game {
                 g.banish_card(x, k as u8, F_DECK, if down { BM_DOWN } else { BM_NONE }, k as u8, crate::cards::levia::modified_power(&g, x, k as u8));
             }
             crate::cards::levia::reset_turn(&mut g.p[k]);
+            crate::cards::viserai::reset_turn(&mut g.p[k]);
             for &x in &s.grave {
                 g.add_graveyard(x, k as u8, false);
             }
             g.p[k].allies_to_grave = 0;
+            // v3: オーラ（runner は置いた後に層と今ターンの数を戻すので、ここでも誘発・数は起こさない）
+            for &x in &s.auras {
+                g.p[k].auras.push(x);
+            }
             for &x in &s.arsenal {
                 g.p[k].arsenal = x;
                 g.p[k].arsenal_up = true;
@@ -284,6 +295,10 @@ impl Game {
             for &x in &s.allies {
                 let uid = g.new_uid();
                 g.p[k].add_ally(Ally { card: x, status: 2, life: ci(x).ally_health, tapped: false, uid, power: 0 });
+                // v3 担当 L: runner の PlayAlly は EntersArenaAbility を呼ぶ（Hunger は自分の uid の効果。IARCards.php:1499-1501）
+                if x == BLASMOPHET_THE_INSATIABLE_HUNGER {
+                    g.add_effect(crate::cards::levia_k2::E_HUNGER, k as u8, uid);
+                }
             }
         }
         g.n_layers = 0;
@@ -300,6 +315,16 @@ impl Game {
             let j = self.rng.below(i + 1);
             d.c.swap(i, j);
         }
+        // 照合用（rig::rig_from）: Talishar の切り混ぜの結果の上のカードに合わせる。学習の対局では rig は空
+        if self.rig.n_top > 0 && self.rig.top_player == p {
+            let d = &mut self.p[p as usize].deck;
+            for k in 0..(self.rig.n_top as usize).min(n) {
+                if let Some(j) = (k..n).find(|&j| d.c[j] == self.rig.top[k]) {
+                    d.c.swap(k, j);
+                }
+            }
+            self.rig.n_top = 0;
+        }
     }
 
     /// 切り混ぜの後のデッキ順を外から上書きする（Talishar の記録の再生・照合用）。枚数が違えば false。
@@ -315,7 +340,25 @@ impl Game {
         if a != b {
             return false;
         }
+        let old: [CardId; 80] = { let mut t = [0 as CardId; 80]; let n = d.len().min(80); t[..n].copy_from_slice(&d.c[..n]); t };
         d.c[..order.len()].copy_from_slice(order);
+        // v3 C: 切り混ぜの直後に同じ手の中でデッキのカードを選ばせている（Become the Arknight: SHUFFLEDECK → MYDECK の選択）なら、
+        // 選択肢（デッキの添字）を新しい並びに付け直す。選択肢はカードで決まる検索の結果なので、同じカードの位置を昇順に取り直す
+        if self.current == p && self.n_opts > 0 && self.opts[..self.n_opts as usize].iter().all(|o| o.zone() == Z_MYDECK) {
+            let mut want = [0u8; crate::cards_gen::N_CARDS + 1];
+            for o in &self.opts[..self.n_opts as usize] {
+                want[old[o.idx() as usize] as usize] += 1;
+            }
+            let mut k = 0;
+            for i in 0..order.len() {
+                let c = order[i] as usize;
+                if want[c] > 0 && k < self.n_opts as usize {
+                    want[c] -= 1;
+                    self.opts[k] = Opt::new(Z_MYDECK, i as u16);
+                    k += 1;
+                }
+            }
+        }
         true
     }
 

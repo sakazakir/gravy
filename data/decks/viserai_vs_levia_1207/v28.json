@@ -1,0 +1,41 @@
+{
+ "name": "Viserai 人間リスト v28（Talishar 12-07〜12-12、Viserai 対 Levia で使用 1 回、1 勝 0 敗、メイン 69 枚。そのまま使う。学習の教師にはしない）",
+ "hero": "viserai_the_forsaken",
+ "weapons": [
+  "reaping_blade"
+ ],
+ "equip": [
+  "face_purgatory",
+  "fyendals_spring_tunic",
+  "grasp_of_the_arknight",
+  "quickdodge_flexors"
+ ],
+ "deck": {
+  "become_the_arknight_blue": 3,
+  "bloodfrenzy_gloomblade_blue": 3,
+  "call_for_backup_red": 3,
+  "cull_red": 3,
+  "cullingsong_gloomblade_red": 3,
+  "deadwood_dirge_red": 3,
+  "demonbound_gloomblade_blue": 3,
+  "fate_foreseen_red": 3,
+  "invert_existence_blue": 3,
+  "looking_for_a_scrap_blue": 3,
+  "looking_for_a_scrap_red": 3,
+  "looking_for_a_scrap_yellow": 3,
+  "pull_from_beyond_blue": 3,
+  "sink_below_red": 3,
+  "succumb_to_temptation_yellow": 3,
+  "usurp_the_shadow_throne_blue": 3,
+  "widespread_annihilation_blue": 3,
+  "widespread_destruction_yellow": 3,
+  "demonbound_gloomblade_red": 2,
+  "dimenxxional_ferryman_blue": 2,
+  "murmuring_gloomblade_blue": 2,
+  "murmuring_gloomblade_red": 2,
+  "plundersong_gloomblade_red": 2,
+  "sonata_fantasmia_blue": 2,
+  "spellblade_assault_blue": 2,
+  "arknight_shard_blue": 1
+ }
+}

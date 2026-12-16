@@ -19,6 +19,9 @@ pub const MAX_OPTS: usize = 2 * MAX_GRAVE; // 両方の墓地（各 MAX_GRAVE）
 /// 自分のデッキ全部（MAX_DECK）＋装備（Carrion Husk など）＋余裕。並びの添字が bitset（u128）に収まること
 pub const MAX_BANISH: usize = 96;
 const _: () = assert!(MAX_BANISH <= 128);
+/// v3（Viserai）: オーラの上限。Runechant は 1 ターンに何枚も作られて場に残る（v2 までは 6）。
+/// 推測: 24 枚を超える Runechant はこのプールの無作為対局では出ない（超えたら `Zone::over` が立ち、Game::overflowed で分かる）
+pub const MAX_AURAS: usize = 24;
 
 
 /// どこからプレイ・ブロックしたか（Talishar の $from）。
@@ -40,6 +43,8 @@ pub struct Equip {
     pub uses: u8,
     pub on_chain: bool,
     pub tapped: bool,
+    /// v3: カウンター（char の piece 2。Fyendal's Spring Tunic のエネルギーカウンター）
+    pub counters: u8,
 }
 
 /// Ally 1 体。Talishar の AllyPieces の一部。
@@ -242,6 +247,15 @@ pub fn phase_name(p: u8) -> &'static str {
         crate::cards::v11_k1::PH_CHOOSETRIG => "CHOOSETRIGGERS", // v1.1 K1
         PH_OPT => "OPT",
         crate::cards::levia_k2::PH_K2_MULTI => "MULTICHOOSEDISCARD", // v2 K2
+        crate::cards::viserai_h::PH_VH_MULTIDISC => "MULTICHOOSEDISCARD", // v3 担当 H
+        crate::cards::viserai_h::PH_VH_MULTIBAN => "MULTICHOOSEBANISH", // v3 担当 H
+        crate::cards::viserai::PH_CHOOSEARCANE => "CHOOSEARCANE", // v3
+        crate::cards::viserai::PH_CHOOSEHANDCANCEL => "CHOOSEHANDCANCEL", // v3
+        crate::cards::viserai_g::PH_VG_BOTTOM => "CHOOSEBOTTOM", // v3 担当 G
+        crate::cards::viserai_g::PH_VG_MULTI => "MULTICHOOSETHEIRDISCARD", // v3 担当 G
+        crate::cards::viserai_i::PH_I_MULTIBAN => "MULTICHOOSEBANISH", // v3 I: Spoiled Skull
+        crate::cards::viserai_k::PH_VK_SHOWDECK => "MULTISHOWCARDSDECK", // v3 担当 K: Sinspeaker
+        crate::cards::viserai_j::PH_J_DYNPITCH => "DYNPITCH", // v3 担当 J: Sonata Fantasmia
         _ => "?",
     }
 }
@@ -269,7 +283,7 @@ pub struct Player {
     pub chr: [Equip; 6],
     pub n_chr: u8,
     pub items: Zone<40>,
-    pub auras: Zone<6>,
+    pub auras: Zone<MAX_AURAS>,
     pub allies: [Ally; MAX_ALLY],
     pub n_allies: u8,
     pub res: i8,  // resources[0]（浮いている資源）
@@ -290,6 +304,25 @@ pub struct Player {
     pub bd_banished: u8, // CS_NumBloodDebtBanished（Blood Debt のカードを追放した数。banisher 側）
     pub die_roll: u8,   // CS_DieRoll（最後のダイスの目）
     pub high_roll: u8,  // CS_HighestRoll
+    // v3（Viserai）: class state（cards/viserai.rs）
+    pub rc_created: u8, // CS_NumRunechantsCreated（このターンに作った Runechant の数。AuraAbilities.php:168-169）
+    pub gates: u8,      // CS_IARGatesMadeorUsed（Gate to i'Arathael を作った・使った数。AuraAbilities.php:174、NetworkingLibraries.php:3103）
+    pub health_lost: u8, // CS_HealthLost（このターンに失ったライフ。PlayerLoseHealth、CoreLogic.php:1224-1232）
+    pub bd_attacks: u8, // CS_NumBloodDebtAttacksPlayed（NetworkingLibraries.php:3102）
+    /// CS_AdditionalCosts = USURPED（Usurp した。プレイの解決で読む。cards/viserai_basic.rs）
+    pub usurped: bool,
+    /// CS_UsurpedThisTurn（このターンに Usurp した回数。UsurpAwait、IARShared.php:75。v3 担当 G: Usurp the Shadow Throne が読む）
+    pub usurps: u8,
+    pub arc_dealt: u8, // CS_ArcaneDamageDealt（このターンに与えた秘術ダメージ。ARCANEHITEFFECT、GameLogic.php:1867-1869。v3 K3: Sigil of Suffering が読む）
+    /// CS_OriginalHero（変身する前のヒーロー。0 = "-"。ターンをまたいで残る: ResetMainClassState が戻さない）
+    pub orig_hero: CardId,
+    /// v3 担当 B（cards/viserai_k1.rs）: CS_NumAuras・CS_NumNonAttackCards・CS_NumAttackCards・CS_DamageDealtToOpponent と Malefic の状態
+    pub vk1: crate::cards::viserai_k1::State,
+    /// v3 担当 F（cards/viserai_f.rs）: CS_NextNAAInstant・CS_NumAttackCardsAttacked/Blocked・CS_NumPlayedFromBanish
+    pub vkf: crate::cards::viserai_f::State,
+    /// v3 担当 J（cards/viserai_j.rs）: このダメージで防ぐのに使った Runeblood Barrier の数（オーラの Status 1。FINALIZEDAMAGE の
+    /// ResetAuraStatus で 0 に戻す。CoreLogic.php:797-809、GameLogic.php:2478）
+    pub vkj_barrier_used: u8,
     /// Talishar の挙動で増えた（+）・消えた（-）カードの枚数（不変量の確認用。対象の無いブロックが両者の墓地に入る・
     /// Tip the Barkeep は行き先 "-" で消える: flow.rs play_card_effect）
     pub card_adj: i8,
@@ -324,6 +357,11 @@ pub struct Game {
     pub dq_saved_phase: u8,
     pub dq_saved_turn2: u8,
     pub dqvar: [Lr; 2],
+    /// v4 担当 M: Talishar の $dqVars["may"] が今の入力（リクエスト）の中で真か。CheckShadowResist（IARShared.php:204-211）が
+    /// Shadow のヒーローからのダメージで may を立て、同じリクエストの次の ChooseMultiZone（Runeblood Barrier の Runechant を壊す選択）が
+    /// MAYCHOOSEMULTIZONE になる（AwaitEffects.php:158-175）。dqVars はキー無しで保存される（WriteGamestate.php:67、ParseGamestate.php:138）ので
+    /// 次の入力では消える（apply の頭で戻す）。
+    pub vkm_may: bool,
     pub opts: [Opt; MAX_OPTS],
     pub n_opts: u8,
     pub prompt_card: CardId, // 選択の文脈になっているカード（自動選択の判定と照合用）
@@ -402,6 +440,9 @@ pub const FT_LEVIA_K2: u32 = 1 << 4;
 /// levia_k3.rs の処理: Battle Clearing Bellow・Exorcism の効果、防御したときの誘発、Base of the Mountain・Flexors の防御、
 /// Violent Gusto のヒット、威圧を戻す誘発、Flexors の破壊、Vigor
 pub const FT_LEVIA_K3: u32 = 1 << 5;
+/// viserai.rs の処理（v3: Viserai の土台）: Runechant の誘発と秘術ダメージ（Arcane Barrier の支払い）、ヒーローの誘発と変身、
+/// Usurper の終了フェイズ・go again、Reaping Blade のライフ回復の禁止、Grasp of the Arknight
+pub const FT_VISERAI: u32 = 1 << 6;
 
 /// 無作為の処理の結果を外から決める入口（replay.rs が記録の次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方）。
 /// 入れた値は先頭から使い、使わなかった値は次の `step` の終わりに捨てる（`Game::step`）。値が使えない（そのカードが手札に無い、
@@ -418,12 +459,19 @@ pub struct Rig {
     pub n_grave: u8,
     pub die: [u8; 2],
     pub n_die: u8,
+    /// v3 I: Spoiled Skull の無作為の 1 枚（その名前のカードのどれか。0 なら無し。rig::rig_from がログから読む）
+    pub pick: CardId,
+    /// 切り混ぜの直後にデッキの上から追放された（BanishTop）カード（上から順）。`top_player` のデッキを切り混ぜたとき、
+    /// その結果の上にこの順で置く（Call to the Grave で Beast Within を探して切り混ぜ → Beast Within の誘発が上を追放。fuzz で見つけた）
+    pub top: [CardId; 4],
+    pub n_top: u8,
+    pub top_player: u8,
 }
 
 impl Rig {
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.n_hand == 0 && self.n_grave == 0 && self.n_die == 0
+        self.n_hand == 0 && self.n_grave == 0 && self.n_die == 0 && self.pick == 0 && self.n_top == 0
     }
 }
 
@@ -636,7 +684,9 @@ impl Game {
         if mode == BM_DOWN || mode == BM_INT {
             return;
         }
-        let _ = from;
+        if self.feat & FT_VISERAI != 0 {
+            crate::cards::viserai_k2::on_banished(self, c, player, from); // v3 C: GetBanishedEffect（CardSetters.php:116-117）
+        }
         let bl = banisher as usize & 1;
         if pow >= 6 {
             self.p[bl].num6_ban = self.p[bl].num6_ban.saturating_add(1);
@@ -736,7 +786,28 @@ impl Game {
     /// 上限なし（40 を超えてよい）。回復を止める効果（dread_scythe など）はプールに無い。class state の HealthGained は
     /// 規則で読まない（照合もしない）ので持たない（K2 が確認。K3 はこの関数を呼ぶだけにする）。
     pub fn gain_life(&mut self, player: u8, n: i16) {
+        // v3: Reaping Blade（CoreLogic.php:1168）: どちらかが持っていて、得る側のライフが相手より多ければ得ない
+        if self.feat & FT_VISERAI != 0 && crate::cards::viserai::life_gain_prevented(self, player) {
+            return;
+        }
         self.p[player as usize].life += n;
+    }
+
+    /// Gate to i'Arathael を作る（PlayAura、AuraAbilities.php:174-175: CS_IARGatesMadeorUsed も数える。Viserai, Usurper が読む）。
+    #[inline]
+    pub fn create_gate(&mut self, player: u8) {
+        let p = &mut self.p[player as usize];
+        p.auras.push(GATE_TO_IARATHAEL);
+        p.gates = p.gates.saturating_add(1);
+        p.vk1.num_auras = p.vk1.num_auras.saturating_add(1); // v3 担当 B: CS_NumAuras（AuraAbilities.php:164）
+    }
+
+    /// ライフを失う（PlayerLoseHealth、CoreLogic.php:1224-1232）: CS_HealthLost も数える。ダメージ（FINALIZEDAMAGE）もこれを通る。
+    #[inline]
+    pub fn lose_life(&mut self, player: u8, n: i16) {
+        let p = &mut self.p[player as usize];
+        p.life -= n;
+        p.health_lost = p.health_lost.saturating_add(n.clamp(0, 255) as u8);
     }
 
     /// デッキの上から 1 枚引く（Talishar の Draw）。引けなければ何もしない。

@@ -359,7 +359,11 @@ function LegalPrompt($p)
           $items[] = $it;
           $keys[] = strval($j);
         }
-        $out[] = ["n" => ["t" => "multi_pool", "items" => $items, "min" => $min, "max" => min($max, count($items))],
+        // gravy（v3 担当 H）: 次が VALIDATEALLDIFFERENTNAME（Call for Backup）なら名前の同じ組は巻き戻し（GameLogic.php:2350-2366）なので、
+        // record.py が名前の違う組だけを選ぶよう印を付ける
+        global $decisionQueue;
+        $nx = ($decisionQueue[0] ?? "") == "VALIDATEALLDIFFERENTNAME" ? ["distinct" => true] : [];
+        $out[] = ["n" => ["t" => "multi_pool", "items" => $items, "min" => $min, "max" => min($max, count($items))] + $nx,
           "r" => ["p" => $p, "mode" => 19, "pool" => $keys, "min" => $min, "max" => min($max, count($items))]];
         break;
       }
@@ -480,7 +484,10 @@ function LegalBanishClass($owner, $off)
   $uid = $b[$off + 2] ?? "-";
   $gate = $CurrentTurnEffects->FindSpecificEffect("gate_to_iarathael", $uid, $owner)->Index() != -1 ? 1 : 0;
   $horror = $CurrentTurnEffects->FindSpecificEffect("shadowrealm_horror_red-PLAY", $uid, $owner)->Index();
-  return "k" . ($b[$off] ?? "") . "|" . ($mod == "TT" ? 1 : 0) . "|" . ($mod == "INT" ? 1 : 0) . "|" . (isFaceDownMod($mod) ? 1 : 0) . "|$gate|$horror";
+  // Painful Passage の効果が結び付いたカード（SUPCards.php:2789。追放から出して攻撃すると +3 か go again）は別の手
+  $pp = ($CurrentTurnEffects->FindSpecificEffect("painful_passage_red-buff", $uid, $owner)->Index() != -1 ? 1 : 0)
+    | ($CurrentTurnEffects->FindSpecificEffect("painful_passage_red-go_again", $uid, $owner)->Index() != -1 ? 2 : 0);
+  return "k" . ($b[$off] ?? "") . "|" . ($mod == "TT" ? 1 : 0) . "|" . ($mod == "INT" ? 1 : 0) . "|" . (isFaceDownMod($mod) ? 1 : 0) . "|$gate|$horror" . ($pp ? "|pp$pp" : "");
 }
 
 // 今の判断点の合法な入力の一覧。Talishar が受け付ける入力のうち、その後どう答えても対局が進まなくなる

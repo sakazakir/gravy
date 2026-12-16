@@ -1,0 +1,34 @@
+{
+  "name": "f_a（担当 F の照合用: b_runes から Seven Sin Nebula・Spellbound Creepers・Vantom Wraith 青・Machinations を入れたもの。人間のリストではない）",
+  "hero": "viserai_the_forsaken",
+  "weapons": [
+    "seven_sin_nebula"
+  ],
+  "equip": [
+    "grasp_of_the_arknight",
+    "scabskin_leathers",
+    "spellbound_creepers"
+  ],
+  "deck": {
+    "cullingsong_gloomblade_red": 3,
+    "demonbound_gloomblade_blue": 3,
+    "demonbound_gloomblade_red": 3,
+    "bloodfrenzy_gloomblade_blue": 3,
+    "bloodfrenzy_gloomblade_red": 3,
+    "bloodsong_gloomblade_red": 3,
+    "plundersong_gloomblade_red": 3,
+    "swarming_gloomveil_red": 3,
+    "mordred_tide_red": 3,
+    "read_the_runes_red": 3,
+    "revel_in_runeblood_red": 3,
+    "malefic_incantation_red": 3,
+    "malefic_incantation_yellow": 3,
+    "spellblade_assault_blue": 3,
+    "pull_from_beyond_blue": 3,
+    "rites_of_nightfall_blue": 3,
+    "vantom_wraith_blue": 3,
+    "vantom_wraith_red": 3,
+    "machinations_of_dominion_blue": 3,
+    "murmuring_gloomblade_red": 3
+  }
+}

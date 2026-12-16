@@ -1,8 +1,9 @@
 """record.py のデッキの選び方: 複数のデッキから局ごと・席ごとに選ぶ、入れ替えデッキを作る、合法性を確かめる。
 
-- プール: data/pool.txt ∪ data/pool_v11.txt（入れ替えの候補。v2 の Levia のプール data/pool_levia.txt は check_deck だけが見る）。
+- プール: data/pool.txt ∪ data/pool_v11.txt（入れ替えの候補。v2 の Levia のプール data/pool_levia.txt と v3 の Viserai のプール
+  data/pool_viserai.txt は check_deck だけが見る）。
   カードの種類・部位・Legendary・クラス・タレントは tools/talishar/pool_meta.json
-  （`cat data/pool.txt data/pool_v11.txt data/pool_levia.txt | php tools/talishar/dump_cards.php /tmp/Talishar > tools/talishar/pool_meta.json`）。
+  （`cat data/pool.txt data/pool_v11.txt data/pool_levia.txt data/pool_viserai.txt | php tools/talishar/dump_cards.php /tmp/Talishar > tools/talishar/pool_meta.json`）。
 - 入れ替えデッキ: 基本のリストから k 枚（0〜swap_max の一様）を抜き、プールの他のメインのカードを足す（同名 3 枚まで、
   Legendary は 1 枚）。メインは 60 枚にそろえる（基本が 60 枚を超えるときは無作為に抜く）。装備は部位ごとに候補から一様に選ぶ（部位の重複なし）。
 - runner.php はデッキの合法性を確かめないので、ここで守る（check_deck）。
@@ -69,10 +70,13 @@ def meta():
 
 
 def pool_ids(which="all"):
-    """which: v1（pool.txt）、v11（pool_v11.txt）、all（両方）、またはカード ID のカンマ区切り（プールの中のものだけ）。"""
+    """which: v1（pool.txt）、v11（pool_v11.txt）、all（両方）、v2（pool_levia.txt）、v3（pool_viserai.txt）、
+    またはカード ID のカンマ区切り（プールの中のものだけ）。"""
     if which == "v2":
         return read_pool("pool_levia.txt")
-    if "," in which or (which not in ("v1", "v11", "all", "v2")):
+    if which == "v3":
+        return read_pool("pool_viserai.txt")
+    if "," in which or (which not in ("v1", "v11", "all", "v2", "v3")):
         allp = pool_ids("all")
         return [c for c in which.split(",") if c in allp]
     if which == "v1":
@@ -149,7 +153,7 @@ def check_deck(d, sizes=(MAIN_SIZE,), pool=None):
     m = meta()
     R = rules()
     banned = set(R["banned"])
-    pool = set(pool or (pool_ids("all") + pool_ids("v2"))) - banned
+    pool = set(pool or (pool_ids("all") + pool_ids("v2") + pool_ids("v3"))) - banned
     bad = []
     h = d.get("hero")
     if h in banned or h not in pool or h not in m or m[h]["type"] != "C":

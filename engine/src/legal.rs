@@ -68,8 +68,14 @@ impl Game {
                 out.push(Action::new(A_NO, 0));
             }
             PH_OK => out.push(Action::PASS),
+            cards::viserai_k::PH_VK_SHOWDECK => out.push(Action::PASS), // v3 担当 K: MULTISHOWCARDSDECK
             PH_OPT => cards::v11_k2::legal_opt(self, out), // v1.1 K2
             cards::levia_k2::PH_K2_MULTI => cards::levia_k2::legal_multi(self, out), // v2 K2
+            cards::viserai_g::PH_VG_MULTI => cards::viserai_g::legal_multi(self, out), // v3 担当 G
+            cards::viserai_g::PH_VG_BOTTOM => self.gen_option_moves(out), // v3 担当 G: CHOOSEBOTTOM
+            cards::viserai_h::PH_VH_MULTIDISC | cards::viserai_h::PH_VH_MULTIBAN => cards::viserai_h::legal_multi(self, out), // v3 担当 H
+            cards::viserai_i::PH_I_MULTIBAN => cards::viserai_i::legal_multi(self, out), // v3 I: Spoiled Skull
+            cards::viserai_j::PH_J_DYNPITCH => cards::viserai_j::legal_dyn(self, out), // v3 担当 J: DYNPITCH
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ | PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_CHOOSEDECK | PH_MAYCHOOSEDECK => {
                 self.gen_option_moves(out);
                 if self.phase == PH_MAYCHOOSEMZ || self.phase == PH_MAYCHOOSEHAND || self.phase == PH_MAYCHOOSEDECK {
@@ -77,8 +83,18 @@ impl Game {
                 }
             }
             PH_BUTTON if cards::levia_k2::legal_modes(self, out) => {} // v2 K2: 追放からプレイする許可
+            // v3: CHOOSEARCANE（Arcane Barrier の量。払える量だけが選択肢に入っている）
+            cards::viserai::PH_CHOOSEARCANE => {
+                for i in 0..self.n_opts as usize {
+                    out.push(Action::new(A_BUTTON, self.opts[i].idx() as u8));
+                }
+            }
+            cards::viserai::PH_CHOOSEHANDCANCEL => self.gen_option_moves(out), // v3: 支払いのピッチ
             PH_BUTTON => {
                 for i in 0..self.n_opts as usize {
+                    if cards::viserai_h::pi_unaffordable(self, self.opts[i].idx()) {
+                        continue; // v3 担当 H: Permanent Interment の払えない量
+                    }
                     if self.opts[i].idx() == BTN_ATTACK as u16 && !cards::button_attack_affordable(self) {
                         continue;
                     }
@@ -150,6 +166,9 @@ impl Game {
             }
             Z_EFFECT => {
                 let e = self.eff[o.idx() as usize];
+                if cards::viserai_k::is_my_effect(e.id) {
+                    return Some(cards::viserai_k::class_key(&e)); // v3 担当 K
+                }
                 let uses = if cards::levia_k1::is_prevention(e.id) { e.uid as u32 } else { 0 };
                 Some(e.id as u32 | uses << 8)
             }
@@ -271,11 +290,25 @@ impl Game {
             PH_B => {
                 // 対象が Ally の B は普通は自動パスされるが、自動処理の 10 回の上限（unsettled、TALISHAR_PROTOCOL.md §3.4）で
                 // 止まったときは IsPlayable がブロックを出せるとする（対象を見ない）ので、ここでも対象は見ない。
+                // v3 担当 F: Overpower（Machinations of Dominion）で攻撃・アクションのカードが 1 枚ブロックしていれば、もうアクションで防げない
+                let op = self.feat & FT_VISERAI != 0 && cards::viserai_f::overpower_blocks(self);
+                // v3 担当 L: Dominate（Nourishing Emptiness）で手札から 1 枚防御していれば、もう手札から防げない（CardDictionary.php:1680-1684）
+                let dom = self.feat & cards::viserai_l::FT_VISERAI_L != 0 && cards::viserai_l::dominate_blocks(self);
                 for &c in me.hand.as_slice() {
                     let info = ci(c);
+                    if dom {
+                        break;
+                    }
+                    if op && matches!(info.ty, TY_ACTION | TY_ATTACK) {
+                        continue;
+                    }
                     if info.block >= 0 && info.ty != TY_DR {
                         out.push(Action::with_card(A_HAND, c));
                     }
+                }
+                // v3 K3: Ambush（アーセナルから防御できる。CardDictionary.php:1849、GeneratedHasAmbush: このプールでは Overcrowded だけ）
+                if me.arsenal != 0 && cards::viserai_k3::has_ambush(me.arsenal) && !(op && matches!(ci(me.arsenal).ty, TY_ACTION | TY_ATTACK)) {
+                    out.push(Action::new(A_ARS_PLAY, 0));
                 }
                 for i in 0..me.n_chr as usize {
                     let e = me.chr[i];
@@ -291,12 +324,12 @@ impl Game {
                 let shortcut = strict && self.is_resolution_step(); // legal.php LegalIsResolutionShortcut（P・B 以外）
                 // 手札
                 for &c in me.hand.as_slice() {
-                    if cards::hand_playable(self, p, c, phase, main_ok, F_HAND, strict) && !(shortcut && cards::is_shortcut_action(c, F_HAND)) {
+                    if cards::hand_playable(self, p, c, phase, main_ok, F_HAND, strict) && !(shortcut && cards::is_shortcut_action_g(self, c, F_HAND)) {
                         out.push(Action::with_card(A_HAND, c));
                     }
                 }
                 // アーセナル
-                if me.arsenal != 0 && cards::hand_playable(self, p, me.arsenal, phase, main_ok, F_ARS, strict) && !(shortcut && cards::is_shortcut_action(me.arsenal, F_ARS)) {
+                if me.arsenal != 0 && cards::hand_playable(self, p, me.arsenal, phase, main_ok, F_ARS, strict) && !(shortcut && cards::is_shortcut_action_g(self, me.arsenal, F_ARS)) {
                     out.push(Action::new(A_ARS_PLAY, 0));
                 }
                 // strict = false（has_playable）は空かどうかだけを見るので、1 つ見つかれば残りを数えない
@@ -364,11 +397,20 @@ impl Game {
         // HasPlayableCard は戦闘連鎖の今のリンクのカードも IsPlayable("CC") で見る（AI/PlayerMacros.php:556-561）。
         // 防御リアクションは CanPlayAsInstant が場所を問わず真になるので、連鎖上の Blood in the Water でも
         // 防御側は「出せるカードがある」扱いになり、自動パスされない（合法手はパスだけ）。
-        if p == self.def() && self.is_hero_attack_target() && cards::dr_window(self, phase) {
+        if p == self.def() && self.is_hero_attack_target() && cards::dr_window(self, phase) && !(self.feat & FT_VISERAI != 0 && cards::viserai_k3::dr_blocked(self)) {
             for c in &self.chain[..self.n_chain as usize] {
-                if c.card != 0 && crate::cards_gen::CARDS[c.card as usize].ty == TY_DR {
+                // v3 K5: IsPlayable("CC") の IsPlayRestricted（Reckless Swing は手札 0 枚なら出せない: WTRCards.php:2227-2232）
+                if c.card != 0 && crate::cards_gen::CARDS[c.card as usize].ty == TY_DR && !cards::viserai_k5::chain_dr_restricted(self, p, c.card) {
                     return true;
                 }
+            }
+        }
+        // v3 K3: 攻撃の反応（Pummel）も同じく CanPlayAsInstant が場所と制限を問わず真（CoreLogic.php:2150。反応フェイズで手番側）なので、
+        // 防御に出た連鎖上の Pummel があると、Pummel の制限（IsPlayRestricted）を満たす攻撃なら攻撃側は自動パスされない
+        // （記録 d b/g4105 #39 は攻撃のコスト 2 で止まる、a/g4012 #40 はコスト 1 で自動パス）
+        if self.feat & FT_VISERAI != 0 && p == self.main && (phase == PH_A || (matches!(phase, PH_M | PH_D | PH_INSTANT) && self.is_reaction_phase())) {
+            if cards::viserai_k3::chain_ar_playable(self) {
+                return true;
             }
         }
         // 連鎖上の装備（ブロックに出た Compass / Dead Threads）も IsPlayable("CC", $i) で Instant の能力として数える
@@ -388,6 +430,20 @@ impl Game {
                     _ => {}
                 }
             }
+        }
+        // v3: 連鎖の今のリンクの Cull も IsPlayable("CC") で見る（AI/PlayerMacros.php:565-570）。CanPlayAsInstant は $from に THEIR が
+        // 無ければ（"CC"）どちらかが失ったライフで真になる（CoreLogic.php:2062-2064）ので、持ち主を問わず自動パスされない（記録 g1221 #9）
+        if self.feat & FT_VISERAI != 0
+            && matches!(phase, PH_INSTANT | PH_M | PH_A | PH_D)
+            && (self.p[0].health_lost > 0 || self.p[1].health_lost > 0)
+            && self.chain[..self.n_chain as usize].iter().any(|c| c.card == crate::cards_gen::CULL_RED)
+        {
+            return true;
+        }
+        // v3 担当 F: 連鎖の今のリンクの Spellbound Creepers（ブロックに出た）も IsPlayable("CC") で Instant の能力として数える。
+        // 制限（CardDictionary.php:2672-2673）は判断するプレイヤーの CS_NumAttackCardsAttacked/Blocked だけ（持ち主・使用回数を問わない）
+        if self.feat & FT_VISERAI != 0 && cards::viserai_f::chain_playable(self, p, phase) {
+            return true;
         }
         if cards::v11_k4::chain_equip_playable(self, p, phase) {
             return true; // v1.1 K4: 連鎖上の Balance of Justice
@@ -460,6 +516,7 @@ impl Game {
     /// 入力を 1 つ処理する（ProcessInput）。自動処理（macros）は回さない。step は apply + macros。
     /// 単体テストで「自動処理の 10 回の上限で止まった判断点（unsettled）」を作るのにも使う。
     pub fn apply(&mut self, a: Action) {
+        self.vkm_may = false; // v4 担当 M: dqVars のキーはリクエストをまたがない（game.rs vkm_may）
         let p = self.current;
         let pl = p as usize;
         // カードを引数に持つ種類（A_HAND・A_ITEM・A_GRAVE・A_TO_ARS・A_PDECK）は carg（12 ビット）、それ以外は arg（8 ビット）
@@ -626,7 +683,7 @@ impl Game {
                     // 効果の元（$EffectContext）が Gravy Bones（ヒーロー、または同じ名前の今ターンの効果）で、選択肢が全部同じカードなら
                     // 先頭を自動で選ぶ（AI/PlayerMacros.php:351-380。$EffectContext は古い値が残る: trace g1030 #485）
                     let gravy_ctx = self.phase == PH_CHOOSEMZ
-                        && (self.ctx == GRAVY_BONES_SHIPWRECKED_LOOTER as u16 || self.ctx == CTX_EFFECT | E_GRAVY as u16)
+                        && (self.ctx == GRAVY_BONES_SHIPWRECKED_LOOTER as u16 || self.ctx == CTX_EFFECT | E_GRAVY as u16 || self.ctx == DEADWOOD_DIRGE_RED as u16)
                         && self.n_opts > 1
                         && {
                             let c0 = self.opt_card(self.opts[0]);
@@ -640,6 +697,15 @@ impl Game {
                         changed = true;
                         let o = self.opts[0];
                         self.continue_dq(Lr::Mz(o.zone(), o.idx()));
+                    }
+                }
+                cards::viserai::PH_CHOOSEARCANE | cards::viserai::PH_CHOOSEHANDCANCEL => {
+                    // AutopassPhaseWithOneOption（AI/PlayerMacros.php:489-505）: CHOOSEARCANE・CHOOSEHAND* は選択肢 1 つなら自動
+                    if self.n_opts == 1 {
+                        changed = true;
+                        let o = self.opts[0];
+                        let r = if self.phase == cards::viserai::PH_CHOOSEARCANE { Lr::Num(o.idx() as i16) } else { Lr::Mz(o.zone(), o.idx()) };
+                        self.continue_dq(r);
                     }
                 }
                 PH_BUTTON => {

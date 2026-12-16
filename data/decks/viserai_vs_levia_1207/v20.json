@@ -1,0 +1,40 @@
+{
+ "name": "Viserai 人間リスト v20（Talishar 12-07〜12-12、Viserai 対 Levia で使用 1 回、1 勝 0 敗、メイン 62 枚。そのまま使う。学習の教師にはしない）",
+ "hero": "viserai_the_forsaken",
+ "weapons": [
+  "reaping_blade"
+ ],
+ "equip": [
+  "circlet_of_eternal_end",
+  "fyendals_spring_tunic",
+  "grasp_of_the_arknight",
+  "quickdodge_flexors"
+ ],
+ "deck": {
+  "become_the_arknight_blue": 3,
+  "become_the_shadow_lord_blue": 3,
+  "corrupt_and_conquer_red": 3,
+  "cull_red": 3,
+  "cullingsong_gloomblade_red": 3,
+  "deadwood_dirge_red": 3,
+  "dimenxxional_ferryman_blue": 3,
+  "murmuring_gloomblade_red": 3,
+  "pummel_red": 3,
+  "rites_of_nightfall_blue": 3,
+  "sink_below_red": 3,
+  "sonata_fantasmia_blue": 3,
+  "spellblade_assault_blue": 3,
+  "vantom_wraith_red": 3,
+  "violent_gusto_red": 3,
+  "widespread_destruction_yellow": 3,
+  "widespread_ruin_red": 3,
+  "call_for_backup_red": 2,
+  "fate_foreseen_red": 2,
+  "usurp_the_shadow_throne_blue": 2,
+  "arknight_shard_blue": 1,
+  "demonbound_gloomblade_blue": 1,
+  "demonbound_gloomblade_red": 1,
+  "overcrowded_blue": 1,
+  "plundersong_gloomblade_red": 1
+ }
+}

@@ -1,0 +1,44 @@
+{
+ "name": "Levia 人間リスト l111（Talishar 12-07〜12-12、Viserai 対 Levia で使用 1 回、0 勝 1 敗、メイン 61 枚。そのまま使う。学習の教師にはしない）",
+ "hero": "levia_shadowborn_abomination",
+ "weapons": [
+  "hexagore_the_death_hydra"
+ ],
+ "equip": [
+  "scowling_flesh_bag",
+  "carrion_husk",
+  "gauntlets_of_tyrannical_rex",
+  "scabskin_leathers"
+ ],
+ "deck": {
+  "beast_within_yellow": 3,
+  "blood_harvest": 3,
+  "bloodrush_bellow_yellow": 3,
+  "cleave_the_heavens_red": 3,
+  "deadwood_rumbler_blue": 3,
+  "diabolic_offering_blue": 3,
+  "dread_screamer_red": 3,
+  "endless_maw_red": 3,
+  "engulfing_shadows_yellow": 3,
+  "fallen_herald_yellow": 3,
+  "feeding_frenzy_red": 3,
+  "rockyard_rodeo_blue": 3,
+  "shadowrealm_horror_red": 3,
+  "wrecker_romp_blue": 3,
+  "beckoning_hunger_red": 2,
+  "call_to_the_grave_blue": 2,
+  "cleave_the_heavens_blue": 2,
+  "rumbling_hunger_red": 2,
+  "boneyard_marauder_red": 1,
+  "consuming_appetite_yellow": 1,
+  "consuming_lash_yellow": 1,
+  "doomsday_blue": 1,
+  "feasting_shadowbeast_red": 1,
+  "goremass_summoning_blue": 1,
+  "graveling_growl_red": 1,
+  "graveling_growl_yellow": 1,
+  "mark_of_the_beast_yellow": 1,
+  "soul_harvest_blue": 1,
+  "soul_of_existence_purple": 1
+ }
+}

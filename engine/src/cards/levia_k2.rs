@@ -61,7 +61,11 @@ pub const MODE_GATE: u8 = 0;
 pub const MODE_HORROR: u8 = 1;
 pub const MODE_HUNGER: u8 = 2;
 pub const MODE_PAY: u8 = 3;
-pub const MODE_NAMES: [&str; 4] = ["Gate_to_iArathael", "Shadowrealm_Horror", "Blasmophet_the_Insatiable_Hunger", "Pay_resources"];
+/// v3: Rune Gate（Runechant の数 ≥ コストなら無料。NetworkingLibraries.php:2631）。ボタンの並びは Hunger と Pay の間（MODE_ORDER）
+pub const MODE_RUNEGATE: u8 = 4;
+pub const MODE_NAMES: [&str; 5] = ["Gate_to_iArathael", "Shadowrealm_Horror", "Blasmophet_the_Insatiable_Hunger", "Pay_resources", "Runegate"];
+/// GetBanishPlayModes の並び（ボタンの順）
+pub const MODE_ORDER: [u8; 5] = [MODE_GATE, MODE_HORROR, MODE_HUNGER, MODE_RUNEGATE, MODE_PAY];
 
 // ---- フェイズ（28〜33）----
 /// MULTICHOOSEDISCARD（Soul Harvest）。Talishar は 6 枚の組を 1 回の入力（mode 19）で選ぶ。エンジンは行動の表を
@@ -133,7 +137,8 @@ pub fn is_my_op(op: u8) -> bool {
 /// 攻撃だけの Ally（能力の種類 AA、コスト 0。MONShared.php:18,45）。v11_k3::attack_only から呼ぶ。
 #[inline]
 pub fn ally_attack_only(c: CardId) -> bool {
-    c == BLASMOPHET_THE_SOUL_HARVESTER
+    // v3 担当 L: Hunger も（Consuming Appetite の効果があるときだけ起動できる。ally_playable が見る）
+    c == BLASMOPHET_THE_SOUL_HARVESTER || c == BLASMOPHET_THE_INSATIABLE_HUNGER
 }
 
 /// カードの種類が Instant（"I"）。CanPlayInstant の段階ならいつでも出せ、アクションポイントを使わない（CardDictionary.php:1936）。
@@ -254,6 +259,12 @@ fn window(uid: u16) -> (usize, usize) {
 /// 展開されると前置きが重くなる。展開しない。
 #[inline(never)]
 pub fn on_banish_remove(g: &mut Game, player: u8, i: usize) {
+    if g.feat & super::viserai_i::FT_VISERAI_I != 0 {
+        super::viserai_i::on_banish_remove(g, player, i); // v3 I: Spoiled Skull の対象の位置
+    }
+    if g.feat & super::viserai_o::FT_VISERAI_O != 0 {
+        super::viserai_o::on_banish_remove(g, player, i); // v3 担当 O: Painful Passage の効果の位置
+    }
     // 層にある Gate to i'Arathael の対象（追放の位置 + 1）も詰める（PR #22 レビュー 軽微7）。Talishar は対象を固有 ID で持つ
     // （IARCards.php:922-930 の PlayAbility は target の uid で効果を足す）ので、位置がずれても同じカードを指す。対象のカード自身が
     // 追放から離れたら、効果は足すがどのカードにも当たらない（GATE_TARGET_GONE。推測: Talishar は消えた uid のまま効果を足す）
@@ -310,8 +321,13 @@ pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
             m |= 1 << MODE_HUNGER;
         }
     }
-    if pos < 128 && me.ban_tt >> pos & 1 != 0 {
-        m |= 1 << MODE_PAY;
+    if (pos < 128 && me.ban_tt >> pos & 1 != 0)
+        || (g.feat & FT_VISERAI != 0 && (super::viserai_k1::playable_from_banish(c) || super::viserai_k2::playable_from_banish(c) || super::viserai_g::playable_from_banish(g, p, c)))
+    {
+        m |= 1 << MODE_PAY; // v3 担当 B: Gloomblade の PlayableFromBanish（常に真）。担当 C: Shadow of Ursur・Enshrine Sin
+    }
+    if g.feat & FT_VISERAI != 0 {
+        m |= super::viserai_basic::banish_modes(g, p, c); // v3: Rune Gate・追放からプレイできるカード
     }
     m
 }
@@ -329,15 +345,17 @@ pub fn banish_class(g: &Game, owner: u8, pos: usize) -> u32 {
     } else {
         (window_effect(g, owner, E_GATE, pos).is_some() as u32, window_effect(g, owner, E_HORROR_PLAY, pos).map_or(0, |k| k as u32 + 1))
     };
+    // v3 担当 O: Painful Passage の効果（legal.php の LegalBanishClass の $pp）。horror は効果の添字 + 1 で 7 ビットまで
+    let pp = if g.feat & super::viserai_o::FT_VISERAI_O != 0 && g.n_eff > 0 { super::viserai_o::banish_class_bits(g, owner, pos) } else { 0 };
     // カード ID は 16 ビットまで、印はその上
-    c | bit(me.ban_tt) << 16 | bit(me.ban_int) << 17 | gate << 18 | horror << 19
+    c | bit(me.ban_tt) << 16 | bit(me.ban_int) << 17 | gate << 18 | horror << 19 | pp << 27
 }
 
 /// 優先権のある判断点（M・A・D・INSTANT）で、追放領域からプレイできるカードを足す（mode 14。NetworkingLibraries.php:213-226）。
 /// 同じ名前のカードは状態の鍵（banish_class）ごとに 1 手: 1 組目は A_CHOOSE(Z_MYBANISH)、2 組目以降は A_ALT（PR #22 レビュー 重大3）。
 pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, shortcut: bool, out: &mut ActionList) {
     let me = &g.p[p as usize];
-    if g.n_eff == 0 && me.ban_tt == 0 {
+    if g.n_eff == 0 && me.ban_tt == 0 && g.feat & FT_VISERAI == 0 {
         return;
     }
     let mut checked = CardSet::default(); // カードごとにプレイできるかを 1 回だけ調べる
@@ -350,7 +368,12 @@ pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, sho
         }
         if !checked.has(c) {
             checked.insert(c);
-            if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict) && !(shortcut && super::is_shortcut_action(c, F_BANISH)) {
+            // 解決ステップの近道（§3.3）は legal.php が追放の分には当てない（手札・アーセナルだけ）。Talishar の PlayCard は追放からの
+            // アクションを出さずにパスする（NetworkingLibraries.php:2731-2747 の switch は HAND・ARS だけ戻し、追放のカードはそのまま残る）。
+            // エンジンの play_card も同じ（v3 C: Enshrine Sin の記録 g3006 #137）
+            // そのときは支払わないので、払えるかは見ない（行き止まりにならない。記録 g3046 #91: 資源も手札も無い）
+            let sc = shortcut && super::is_shortcut_action_g(g, c, F_BANISH);
+            if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict && !sc) {
                 ok.insert(c);
             }
         }
@@ -404,16 +427,17 @@ pub fn apply_choose(g: &mut Game, zone: u8, v: u8, card: CardId) -> bool {
 pub fn normalize_choose(g: &Game, zone: u8, card: CardId) -> Option<serde_json::Value> {
     match zone {
         // 決定キューの選択（Gate の対象）
-        Z_MYBANISH if matches!(g.phase, PH_CHOOSEMZ | PH_MAYCHOOSEMZ) => Some(serde_json::json!({"t": "choose", "zone": "mybanish", "card": ci(card).id})),
+        // v3: 複数選択（Spoiled Skull の MULTICHOOSEBANISH、Permanent Interment の追放）の 1 枚ずつの選択も choose
+        Z_MYBANISH if matches!(g.phase, PH_CHOOSEMZ | PH_MAYCHOOSEMZ) || crate::cards::viserai_i::is_my_phase(g.phase) || g.phase == crate::cards::viserai_h::PH_VH_MULTIBAN => Some(serde_json::json!({"t": "choose", "zone": "mybanish", "card": ci(card).id})),
         Z_MYBANISH => Some(serde_json::json!({"t": "play", "from": "banish", "card": ci(card).id})),
-        Z_K2_MISC if card < 4 => Some(serde_json::json!({"t": "button", "label": MODE_NAMES[card as usize]})),
+        Z_K2_MISC if (card as usize) < MODE_NAMES.len() => Some(serde_json::json!({"t": "button", "label": MODE_NAMES[card as usize]})),
         _ => None,
     }
 }
 
 /// 許可のボタンの名前（snapshot の options_string）。
 pub fn button_label(o: Opt) -> Option<&'static str> {
-    (o.zone() == Z_K2_MISC && o.idx() < 4).then(|| MODE_NAMES[o.idx() as usize])
+    (o.zone() == Z_K2_MISC && (o.idx() as usize) < MODE_NAMES.len()).then(|| MODE_NAMES[o.idx() as usize])
 }
 
 /// AddPrePitchDecisionQueue の追放の分（NetworkingLibraries.php:3487-3497）: 許可が 1 つならそれに決め、2 つ以上ならボタンで選ぶ。
@@ -445,7 +469,8 @@ pub fn apply_banish_mode(g: &mut Game) {
     if let Some(k) = k {
         g.remove_effect_at(k);
     }
-    g.k2_ban_mode = 0xff;
+    // v3 C: Gate でプレイしたかを残す（Enshrine Sin の SelfCostModifier が CS_PlayedFromGateUID を読む。次の追放からのプレイで戻る）
+    g.k2_ban_mode = if g.k2_ban_mode == MODE_GATE { super::viserai_k2::BAN_MODE_GATE_USED } else { 0xff };
 }
 
 /// 支払いの後、追放領域からプレイしたカードを取り除く（NetworkingLibraries.php:3139-3141）。
@@ -455,6 +480,9 @@ pub fn remove_played_from_banish(g: &mut Game, card: CardId, idx: u8) {
     let i = idx as usize;
     let pos = if i < me.banish.len() && me.banish.c[i] == card && !me.banish.is_down(i) { Some(i) } else { me.banish.find_up(card) };
     if let Some(i) = pos {
+        if g.feat & super::viserai_o::FT_VISERAI_O != 0 {
+            super::viserai_o::on_play_from_banish(g, p, i, card); // v3 担当 O: Painful Passage の効果を攻撃へ
+        }
         g.banish_remove(p, i);
     }
 }
@@ -464,7 +492,16 @@ pub fn legal_modes(g: &Game, out: &mut ActionList) -> bool {
     if g.n_opts == 0 || g.opts[0].zone() != Z_K2_MISC {
         return false;
     }
+    // 払えない許可は行き止まり（Rune Gate 以外は印刷のコストを払う。v3: Rune Gate があると払えなくても追放から出せる。記録 g1311 #158）
+    let (p, c) = (g.current, g.pend_card);
+    let cost = ci(c).cost - if g.feat & FT_LEVIA != 0 { levia::cost_reduction(g, p, c, F_BANISH) } else { 0 };
     for o in &g.opts[..g.n_opts as usize] {
+        // v3 C: Pay_resources で払えないなら行き止まり（Enshrine Sin は Gate でなければコスト +1。記録 g3200 #78）
+        if (o.idx() as u8 != MODE_RUNEGATE && !super::affordable(g, p, cost, 0))
+            || (o.idx() == MODE_PAY as u16 && g.feat & FT_VISERAI != 0 && !super::viserai_k2::pay_mode_affordable(g))
+        {
+            continue;
+        }
         out.push(Action::choose(Z_K2_MISC, o.idx() as CardId));
     }
     true
@@ -536,7 +573,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
             g.add_dq(OP_K2_PULL, p, 0, true);
         }
         // IARCards.php:6873-6876
-        (_, RITES_OF_NIGHTFALL_BLUE) => g.p[p as usize].auras.push(GATE_TO_IARATHAEL),
+        (_, RITES_OF_NIGHTFALL_BLUE) => g.create_gate(p),
         // IARCards.php:7274-7280: このターンに 6 以上のパワーのカードを追放していれば Blasmophet, the Insatiable Hunger
         (_, GOREMASS_SUMMONING_BLUE) => {
             if g.p[p as usize].num6_ban > 0 {
@@ -775,11 +812,11 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             // 勝敗を見ない（PlayerLoseHealth はライフを減らすだけ: CoreLogic.php:1224-1232）ので、1 つの操作で最後まで回す。
             loop {
                 if g.p[pl].deck.is_empty() {
-                    g.p[pl].life -= 1;
+                    g.lose_life(p, 1);
                     break;
                 }
                 let c = banish_top(g, p);
-                g.p[pl].life -= 1;
+                g.lose_life(p, 1);
                 if levia::modified_power(g, c, p) >= 6 {
                     let n = g.p[pl].banish.len();
                     g.banish_remove(p, n - 1);
@@ -815,9 +852,9 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         },
         OP_K2_MODE_PROMPT => {
             g.n_opts = 0;
-            for m in 0..4 {
+            for m in MODE_ORDER {
                 if f.p >> m & 1 != 0 {
-                    g.opts[g.n_opts as usize] = Opt::new(Z_K2_MISC, m);
+                    g.opts[g.n_opts as usize] = Opt::new(Z_K2_MISC, m as u16);
                     g.n_opts += 1;
                 }
             }
@@ -840,13 +877,9 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             match g.n_opts {
                 // 6 枚に足りない: Talishar は VALIDATECOUNT で巻き戻す。合法手で外してあるので来ない
                 0..=5 => Ret::Static(Lr::Pass),
-                // ちょうど 6 枚: 選ぶ余地が無く、自動で全部（AI/PlayerMacros.php の複数選択の近道。記録に判断点が出ない）
-                6 => {
-                    for o in g.opts[..6].iter_mut() {
-                        *o = Opt::new(ZM_PICKED, o.idx());
-                    }
-                    Ret::Static(Lr::Num(6))
-                }
+                // ちょうど 6 枚でも聞く（v3 で記録 core0 g6000 #61 に判断点が出た）。FINDINDICES GY は Discard::TotalCards（配列の要素数 =
+                // 枚数 × DiscardPieces）まで回すので、選択肢の数が枚数の 3 倍になり（GameLogic.php:319-327、Classes/Discard.php:40-42）、
+                // 複数選択の近道（選択肢の数 == 最小の数、AI/PlayerMacros.php:430-437）が働かない
                 _ => prompt(g, PH_K2_MULTI, SOUL_HARVEST_BLUE),
             }
         }
@@ -887,16 +920,20 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         OP_K2_PULL => {
             let c = banish_top(g, p);
             if c != 0 && ci(c).pitch == 3 {
-                g.p[pl].auras.push(GATE_TO_IARATHAEL);
+                g.create_gate(p);
             }
             Ret::Static(Lr::Card(c))
         }
         OP_K2_OPT_PROMPT => prompt(g, PH_OPT, PULL_FROM_BEYOND_BLUE),
         OP_K2_GATE_OPTS => {
             g.n_opts = 0;
-            for i in 0..g.p[pl].banish.len() {
-                if gate_target_ok(g.p[pl].banish.c[i], g.p[pl].banish.is_down(i)) {
-                    push_opt(g, Z_MYBANISH, i);
+            // TargetSearch（IARCards.php:914-915）は "type=A" の検索、続けて "type=AA" の検索の順（v3 の Cull が A。記録 g1516 #120）
+            for ty in [TY_ACTION, TY_ATTACK] {
+                for i in 0..g.p[pl].banish.len() {
+                    let c = g.p[pl].banish.c[i];
+                    if ci(c).ty == ty && gate_target_ok(c, g.p[pl].banish.is_down(i)) {
+                        push_opt(g, Z_MYBANISH, i);
+                    }
                 }
             }
             if g.n_opts == 0 {
