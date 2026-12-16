@@ -206,6 +206,7 @@ impl Game {
             dq_saved_phase: 0,
             dq_saved_turn2: 0,
             dqvar: [Lr::Empty; 2],
+            vkm_may: false,
             opts: [Opt::default(); MAX_OPTS],
             n_opts: 0,
             prompt_card: 0,

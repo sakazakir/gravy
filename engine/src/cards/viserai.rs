@@ -83,6 +83,9 @@ pub fn reset_turn(p: &mut Player) {
 /// PlayAura("runechant", player, n)（AuraAbilities.php:31-198）。このプールで数を変える効果（Mordred Tide・Verdant Tide・Ripple Away・
 /// Peaceful Sanctuary など）は無い。CS_NumRunechantsCreated を増やし、ヒーローが使える Viserai, the Forsaken なら誘発を積む（:168-173）。
 pub fn play_runechant(g: &mut Game, p: u8, n: u8) {
+    if n == 0 {
+        return; // v4 担当 M: PlayAura は数 0 なら Mordred Tide を足す前に戻る（AuraAbilities.php:34。Sonata Fantasmia の X = 0）
+    }
     let n = n + viserai_k1::runechant_bonus(g, p); // v3 担当 B: Mordred Tide（AuraAbilities.php:93）
     if n == 0 {
         return;

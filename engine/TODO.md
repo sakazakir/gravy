@@ -72,12 +72,23 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
     X は支払い中の層の target に持つ（$resourcesPaid = CS_DynCostResolved、NetworkingLibraries.php:2903）。CS_LastDynCost・CS_DynCostResolved の
     class state は持たない（このプールで読むのは Sonata だけ）。記録 96 局（j_a 対 levia_all_a、席の入れ替え込み、seed 9100〜9147・9150〜9197）で
     94 局一致（g9159 は既知の Gate の対象の自動選択、g9195 は A_ORDER の上限）。X は 2〜8 まで出た（12 以上の 3 枚捨ては単体テストだけ）。
-  - 未実装（implemented = false）: Runeblood Barrier。コードは入れた（場に出たら Runechant 4、行動フェイズの始めの DESTROY の誘発、
-    防ぐ選択に MYAURAS（Z_K3、prompt_card = Barrier）、使った数 Player.vkj_barrier_used を FINALIZEDAMAGE で戻す）が、記録
-    （/tmp/vk/rec_j2・rec_j3、j_b デッキ）で合わない: Talishar では Runechant を壊す選択（PayDamagePreventionCost、CRUCards.php:1952-1958）が
-    MAYCHOOSEMULTIZONE（パスあり。dqVars の may が前の Await から残る？）で、ダメージの確定（FINALIZEDAMAGE）の後に出て、1 回選ぶと全部壊れる
-    （rec_j2/g9274 #25）。エンジンは確定の前に CHOOSEMZ を n 回（1 択なので自動）。原因は切り分けていない。
+  - Runeblood Barrier は 4 回目の担当 M が照合して implemented = true（下の「v3 担当 M」）。
   - 未実装: Runechant of Lust（担当 F の項のとおり。IsRunechant で数え方が全部変わる）。
+- **v3 担当 M（4 回目、cards/viserai_j.rs の Runeblood Barrier を照合）**:
+  - 実装: Runeblood Barrier（J のコードに足した）。J の記録で合わなかった「Runechant を壊す選択が MAYCHOOSEMULTIZONE で、1 回選ぶと全部壊れる」の原因:
+    Shadow のヒーローからのダメージでは DEALDAMAGE の CheckShadowResist（GameLogic.php:1679-1681、IARShared.php:204-211）が
+    Await の may を dqVars["may"] に書き（対象が無く選択は出ない）、同じリクエストの Barrier の ChooseMultiZone（AwaitEffects.php:158-175）が
+    それを読んで MAYCHOOSEMULTIZONE（1 択でも聞く）になる。dqVars はキー無しで保存される（WriteGamestate.php:67・ParseGamestate.php:138）ので
+    次の入力ではキーが消え、残りは CHOOSEMULTIZONE の 1 択で自動。パスすると MZDestroy（subsequent）だけ飛ぶので壊す数が 1 減る。
+    ダメージの確定（FINALIZEDAMAGE）はこれらの後（記録の "took N damage" の行が選択の後の入力に付くのでそう見えただけ）。
+    エンジン: `Game.vkm_may`（apply の頭で false、OP_DEALDAMAGE で相手のヒーローが Shadow かつダメージ > 0 なら true）、OP_J_RC_OPTS が読む。
+    秘術ダメージの CheckShadowResist（GameLogic.php:1835）は立てていない（Barrier の持ち主が Shadow の秘術ダメージを受けるのは Viserai 同士だけ）。
+    他のカードの Await(may:…) が同じリクエストで may を書き換える場合も見ていない（このプールの Levia 戦のダメージの道には無い）。
+  - 土台: viserai::play_runechant は数 0 なら Mordred Tide を足さずに戻る（PlayAura、AuraAbilities.php:34。Sonata Fantasmia X = 0、rec_j3/g9367）。
+  - 記録: rec_m・rec_m2（m_a 対 levia_all_a、席の入れ替え込み 96 局、seed 9500〜9547・9550〜9597、開始の手札に Barrier）で 93 局一致、
+    J の rec_j2・rec_j3 144 局で 138 局一致。残りは全部 ORDERTRIGGERS の上限（下の A_ORDER: 9 個以上の誘発か 24 通りを超える並び。
+    Barrier で Runechant が増えるので Malefic 2 種＋Runechant 4 個以上で出やすい。人間のリスト 41 でも出る）。
+    Barrier は 123 回プレイ、77 回防ぎ（壊す選択で選ぶ 47・パス 30）。
 - **v3 K3（担当 D、cards/viserai_k3.rs）の残り**:
   - 未実装（implemented = false。**担当 H が Call for Backup・Permanent Interment・Deep Recesses を実装**、下の「v3 担当 H」）: Call for Backup（防御時の誘発で墓地の攻撃 1〜2 枚を MULTICHOOSEDISCARD、相手が 1 枚を選んで追放・残りを
     デッキの上。CardLogic.php:4066-4092。複数選択の判断点の作りが要る）、Permanent Interment（攻撃時に払う量の BUTTONINPUT →

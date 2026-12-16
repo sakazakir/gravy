@@ -357,6 +357,11 @@ pub struct Game {
     pub dq_saved_phase: u8,
     pub dq_saved_turn2: u8,
     pub dqvar: [Lr; 2],
+    /// v4 担当 M: Talishar の $dqVars["may"] が今の入力（リクエスト）の中で真か。CheckShadowResist（IARShared.php:204-211）が
+    /// Shadow のヒーローからのダメージで may を立て、同じリクエストの次の ChooseMultiZone（Runeblood Barrier の Runechant を壊す選択）が
+    /// MAYCHOOSEMULTIZONE になる（AwaitEffects.php:158-175）。dqVars はキー無しで保存される（WriteGamestate.php:67、ParseGamestate.php:138）ので
+    /// 次の入力では消える（apply の頭で戻す）。
+    pub vkm_may: bool,
     pub opts: [Opt; MAX_OPTS],
     pub n_opts: u8,
     pub prompt_card: CardId, // 選択の文脈になっているカード（自動選択の判定と照合用）

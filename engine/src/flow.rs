@@ -348,6 +348,11 @@ impl Game {
                 // DEALDAMAGE → DealDamageAsync（CoreLogic.php:735-790）: FINALIZEDAMAGE を前に積み、ダメージが残っていれば
                 // その前に「防ぐ効果の選択」（AddDamagePreventionSelection、:807-813）を積む。f.p = ダメージ
                 let dmg = f.p as i16;
+                // v4 担当 M: CheckShadowResist（GameLogic.php:1679-1681、IARShared.php:204-211）が dqVars["may"] を立てる
+                // （このプールに Shadow Resist の対象は無く、選択は出ない）。読むのは Runeblood Barrier だけ（viserai_j.rs OP_J_RC_OPTS）
+                if self.feat & FT_VISERAI != 0 && dmg > 0 && ci(self.p[1 - f.player as usize].hero()).talent == TL_SHADOW {
+                    self.vkm_may = true;
+                }
                 self.dqvar[1] = Lr::Num(dmg);
                 self.prepend_dq(OP_FINALIZEDAMAGE, f.player, 0, false);
                 if dmg > 0 {

@@ -84,6 +84,19 @@ fn sonata_zero() {
     assert_eq!(g.p[0].rc_created, 0);
 }
 
+/// X = 0 で Mordred Tide の効果があっても Runechant は作らない（PlayAura は数 0 なら Mordred Tide を足す前に戻る、AuraAbilities.php:34・93。
+/// 記録 rec_j3/g9367 #3）。
+#[test]
+fn sonata_zero_with_mordred() {
+    let mut g = setup(viserai_side(&[SONATA_FANTASMIA_BLUE], &[]), levia_side(&[]));
+    g.add_effect(gravy_engine::effects::viserai_k1::E_MORDRED, 0, 0);
+    g.step(Action::with_card(A_HAND, SONATA_FANTASMIA_BLUE));
+    let a = legal(&g)[0];
+    g.step(a);
+    pass_until_resolved(&mut g);
+    assert_eq!(num_runechants(&g, 0), 0);
+}
+
 /// X ≥ 12（X/2 ≥ 6）: Runechant 6 個と、相手の手札を無作為に 3 枚捨てる（PlayAbilities.php:806-810）。
 #[test]
 fn sonata_twelve_discards_three() {
@@ -117,18 +130,27 @@ fn barrier_enters_with_four_runechants() {
 /// ダメージを防ぐ選択（GetDamagePreventionIndices の MYAURAS、CoreLogic.php:3459-3464）: 選択肢が Barrier だけなら自動で選ばれ
 /// （AutopassPhaseWithOneOption）、min(Runechant の数, ダメージ) を防いで同じ数の Runechant を壊す（CRUCards.php:1937-1958）。
 /// 同じダメージでは 2 回使えない（Status 1、FINALIZEDAMAGE の ResetAuraStatus で戻る: GameLogic.php:2478）。
-/// 未照合（Runeblood Barrier は implemented = false）: 記録では壊す選択が MAYCHOOSEMULTIZONE（パスあり）で、ダメージの確定の後に出る
-/// （rec_j2/g9274 #25）。エンジンの順番・自動選択と合わないので ignore（engine/TODO.md「v3 担当 J」）。
+/// 壊す選択（PayDamagePreventionCost の ChooseMultiZone）は、Shadow のヒーロー（Levia）からのダメージでは同じリクエストの
+/// CheckShadowResist（GameLogic.php:1679-1681、IARShared.php:204-211）が立てた dqVars["may"] が残っていて MAYCHOOSEMULTIZONE
+/// （パスあり、1 択でも聞く）。選ぶと入力が切れて dqVars のキーが消え（WriteGamestate.php:67）、残りは CHOOSEMULTIZONE の 1 択で自動
+/// （記録 rec_j2/g9274 #25: 1 回選ぶと 4 個とも壊れる）。
 #[test]
-#[ignore]
 fn barrier_prevents_by_destroying_runechants() {
     let mut g = setup(viserai_side(&[], &[RUNEBLOOD_BARRIER_YELLOW, RUNECHANT, RUNECHANT]), levia_side(&[]));
     let life = g.p[0].life;
+    g.current = 0;
     g.prepend_dq(OP_DEALDAMAGE, 0, 5, false);
     g.process_dq();
     g.macros();
+    assert_eq!(g.phase, PH_MAYCHOOSEMZ, "may が残る");
+    assert_eq!(g.prompt_card, RUNEBLOOD_BARRIER_YELLOW);
+    assert_eq!(g.p[0].life, life, "ダメージの確定は壊す選択の後");
+    let l = legal(&g);
+    assert_eq!(l.len(), 2, "Runechant 1 つとパス");
+    let ch = *l.iter().find(|&&a| a != Action::PASS).unwrap();
+    g.step(ch);
     assert_eq!(g.p[0].life, life - 3, "2 を防ぐ");
-    assert_eq!(num_runechants(&g, 0), 0, "Runechant 2 個を壊した");
+    assert_eq!(num_runechants(&g, 0), 0, "残りの 1 個は自動で壊れる");
     assert!(g.p[0].auras.as_slice().contains(&RUNEBLOOD_BARRIER_YELLOW), "Barrier は残る");
     assert_eq!(g.p[0].vkj_barrier_used, 0, "FINALIZEDAMAGE で戻る");
     // Runechant が無ければ選択肢に出ない（防がない）
@@ -136,6 +158,22 @@ fn barrier_prevents_by_destroying_runechants() {
     g.process_dq();
     g.macros();
     assert_eq!(g.p[0].life, life - 4);
+}
+
+/// MAYCHOOSEMULTIZONE でパスすると MZDestroy（subsequent）が飛び、次の RunechantIndices（subsequent:false、CRUCards.php:1952-1958）から
+/// 続くので壊す数が 1 つ減る（防ぐ量は変わらない）。記録 rec_j2/g9286 #102（4 個を壊すところでパス → 3 個壊れる）。
+#[test]
+fn barrier_pass_destroys_one_fewer() {
+    let mut g = setup(viserai_side(&[], &[RUNEBLOOD_BARRIER_YELLOW, RUNECHANT, RUNECHANT, RUNECHANT, RUNECHANT]), levia_side(&[]));
+    let life = g.p[0].life;
+    g.current = 0;
+    g.prepend_dq(OP_DEALDAMAGE, 0, 3, false);
+    g.process_dq();
+    g.macros();
+    assert_eq!(g.phase, PH_MAYCHOOSEMZ);
+    g.step(Action::PASS);
+    assert_eq!(g.p[0].life, life, "3 を防ぐ");
+    assert_eq!(num_runechants(&g, 0), 2, "3 個のうち 2 個だけ壊れる");
 }
 
 /// 行動フェイズの始め（StartActionPhaseAbilities、CardLogic.php:693-694 → AuraAbilities.php:910-925）に DESTROY の誘発で壊れて墓地へ

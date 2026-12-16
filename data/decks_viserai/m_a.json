@@ -1,0 +1,34 @@
+{
+  "name": "m_a（担当 M の照合用: j_a の Vantom Wraith 青を Runeblood Barrier に替えたもの。rec_j2 の j_b と同じ中身。人間のリスト 41 に近い Barrier・Sonata 入り。人間のリストではない）",
+  "hero": "viserai_the_forsaken",
+  "weapons": [
+    "seven_sin_nebula"
+  ],
+  "equip": [
+    "grasp_of_the_arknight",
+    "scabskin_leathers",
+    "spellbound_creepers"
+  ],
+  "deck": {
+    "bloodfrenzy_gloomblade_blue": 3,
+    "bloodfrenzy_gloomblade_red": 3,
+    "bloodsong_gloomblade_red": 3,
+    "cullingsong_gloomblade_red": 3,
+    "demonbound_gloomblade_blue": 3,
+    "demonbound_gloomblade_red": 3,
+    "malefic_incantation_red": 3,
+    "malefic_incantation_yellow": 3,
+    "mordred_tide_red": 3,
+    "murmuring_gloomblade_red": 3,
+    "plundersong_gloomblade_red": 3,
+    "pull_from_beyond_blue": 3,
+    "read_the_runes_red": 3,
+    "revel_in_runeblood_red": 3,
+    "rites_of_nightfall_blue": 3,
+    "runeblood_barrier_yellow": 3,
+    "sonata_fantasmia_blue": 3,
+    "spellblade_assault_blue": 3,
+    "swarming_gloomveil_red": 3,
+    "vantom_wraith_red": 3
+  }
+}

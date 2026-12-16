@@ -516,6 +516,7 @@ impl Game {
     /// 入力を 1 つ処理する（ProcessInput）。自動処理（macros）は回さない。step は apply + macros。
     /// 単体テストで「自動処理の 10 回の上限で止まった判断点（unsettled）」を作るのにも使う。
     pub fn apply(&mut self, a: Action) {
+        self.vkm_may = false; // v4 担当 M: dqVars のキーはリクエストをまたがない（game.rs vkm_may）
         let p = self.current;
         let pl = p as usize;
         // カードを引数に持つ種類（A_HAND・A_ITEM・A_GRAVE・A_TO_ARS・A_PDECK）は carg（12 ビット）、それ以外は arg（8 ビット）

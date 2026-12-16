@@ -1,8 +1,8 @@
 //! v3 担当 J（3 回目）: Viserai のカード（family は FAM_VISERAI_J）。
 //!
 //! カード: Sonata Fantasmia（X コスト = DYNPITCH の判断点。X/2 個の Runechant、X/2 が 6 以上なら相手の手札を無作為に 3 枚捨てる）、
-//! Runeblood Barrier（オーラ。場に出たとき Runechant 4 個、行動フェイズの始めに壊れる、ダメージを防ぐ選択で Runechant を壊して防ぐ）は
-//! コードだけで未照合（implemented = false。壊す選択の順番が記録と合わない: engine/TODO.md）。
+//! Runeblood Barrier（オーラ。場に出たとき Runechant 4 個、行動フェイズの始めに壊れる、ダメージを防ぐ選択で Runechant を壊して防ぐ）。
+//! 壊す選択の MAYCHOOSEMULTIZONE は 4 回目の担当 M が照合（Game.vkm_may、engine/TODO.md「v3 担当 M」）。
 //! 未実装（implemented = false のまま）は engine/TODO.md の「v3 担当 J」。
 //!
 //! 根拠（Talishar、コミット b34ad12b）は各関数のコメントに ファイル:行 で書く。
@@ -219,7 +219,10 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if g.n_opts == 0 {
                 return Ret::Static(Lr::Pass);
             }
-            g.phase = PH_CHOOSEMZ;
+            // v4 担当 M: 同じリクエストで CheckShadowResist が may を立てていれば MAYCHOOSEMULTIZONE（パスあり。AwaitEffects.php:158-175）。
+            // パスすると MZDestroy（subsequent）が飛び、壊す数が 1 つ減る（次の RunechantIndices は subsequent:false、CRUCards.php:1952-1958）。
+            // 1 つ目の選択で入力が切れると dqVars のキーが消え、残りは CHOOSEMULTIZONE の 1 択で自動（rec_j2/g9274 #25）
+            g.phase = if g.vkm_may { PH_MAYCHOOSEMZ } else { PH_CHOOSEMZ };
             g.prompt_card = RUNEBLOOD_BARRIER_YELLOW;
             Ret::Prompt
         }
