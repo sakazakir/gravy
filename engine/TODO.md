@@ -44,6 +44,18 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
   - policy_fuzz（serve の並走）は無作為の結果の上書き（`Game.rig`）を使っていない。Levia を相手にする並走では捨てる・墓地から追放・
     ダイスで食い違う（replay だけが合わせる）。
 
+- **v3 担当 A（Viserai の基本のカード、2026-12-16、cards/viserai_basic.rs）**:
+  - 記録 144 局（a_basic_a/b 対 a_levia・levia_all_a、席の入れ替え込み、seed 1000〜1523）で 141 局が最後まで一致。残り 3 局:
+    g1305・g1315 は上の「Gate の対象（同名・mod の違い）」、g1309 #7 は Levia 側の Fearless Confrontation（攻撃の層が一番下にあるのに
+    手札の 2 枚目を Ability で出せる。CardDictionary.php:1543 の BottomLayer の読みと合わない。原因は切り分けていない）。
+  - 未実装: Spellbound Creepers・Spoiled Skull・Runeblood Barrier（implemented false）。
+  - Usurp（IARShared.php:22-76）の選択肢は自分と相手の Runechant 1 つずつ。このプールの相手は Runechant を作らないので選ばずに自分の
+    最初の Runechant を壊す（両方にあるときの CHOOSEMULTIZONE は未実装）。誘発の層は Runechant の uid でなく「自分の Runechant の誘発を 1 つ」消す。
+  - Widespread Ruin のデッキの上の追放で Back Alley Breakline の誘発を出すかは $EffectContext（ctx）が A・AA かで決めた（推測。記録では未確認）。
+  - Widespread が決定キューを積んだときだけ、チェインに残ったカードの墓地行き・リンク数・装備の「チェインにある」印を後の
+    OP_V_CLEARCHAIN（ClearCombatChain・CloseCombatChain の Await）まで残す。積まないときは今までどおりすぐ（ミラーの道は変わらない）。
+  - 定数: COMMON の範囲 OP 170..=181 のうち 170..=172 は v11_k2 の OPT（OP_C_OPT_*）が使っていたので 173..=178 を使った。効果 ID は 1..=127 までなので 121・122。
+
 ## 簡略化（意図した違い）
 
 - **払えない手を合法手から外す**: Talishar の IsPlayable は資源を見ないが、エンジンは払えないプレイを出さない

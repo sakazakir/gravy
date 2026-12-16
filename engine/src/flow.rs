@@ -1354,7 +1354,8 @@ impl Game {
             let c = self.past[i];
             if c.still_on_chain && c.from == F_EQUIP {
                 if let Some(k) = self.p[c.player as usize].chr_slot(c.card) {
-                    if !deferred {
+                    // Temper の装備は CombatChainClosedCharacterEffects がすぐに外す（CoreLogic.php:1720-1723。記録 g1403 #69）
+                    if !deferred || ci(c.card).temper {
                         self.p[c.player as usize].chr[k].on_chain = false;
                     }
                     cards::equip_leaves_chain(self, c);

@@ -903,9 +903,13 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         OP_K2_OPT_PROMPT => prompt(g, PH_OPT, PULL_FROM_BEYOND_BLUE),
         OP_K2_GATE_OPTS => {
             g.n_opts = 0;
-            for i in 0..g.p[pl].banish.len() {
-                if gate_target_ok(g.p[pl].banish.c[i], g.p[pl].banish.is_down(i)) {
-                    push_opt(g, Z_MYBANISH, i);
+            // TargetSearch（IARCards.php:914-915）は "type=A" の検索、続けて "type=AA" の検索の順（v3 の Cull が A。記録 g1516 #120）
+            for ty in [TY_ACTION, TY_ATTACK] {
+                for i in 0..g.p[pl].banish.len() {
+                    let c = g.p[pl].banish.c[i];
+                    if ci(c).ty == ty && gate_target_ok(c, g.p[pl].banish.is_down(i)) {
+                        push_opt(g, Z_MYBANISH, i);
+                    }
                 }
             }
             if g.n_opts == 0 {
