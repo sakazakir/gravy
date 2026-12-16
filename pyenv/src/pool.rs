@@ -516,7 +516,7 @@ pub mod py {
 
     /// 先読みの試し打ちの道の溜まり（lookahead/pool.py の PoolSearcher が使う）。使い方は pyenv/src/pool.rs の冒頭。
     /// RolloutPool(capacity, n_threads=1, seed=0, **kw)。kw は GravyVecEnv と同じ（decks, max_decisions, max_rounds, life_win）。
-    #[pyclass(name = "RolloutPool", module = "gravy_py", unsendable)]
+    #[pyclass(name = "RolloutPool", module = "gravy_py")]
     pub struct RolloutPool {
         core: LanePool,
         n_threads: usize,
@@ -775,7 +775,7 @@ mod tests {
         assert!((d[0].1[0] - m).abs() < 1e-9);
     }
 
-    /// 葉の符号: 価値ネットが常に +1 を返すとき、葉（owner と違う席が判断）の値は、owner == me なら −1、owner != me なら … 席 == me なら +1。
+    /// 葉の符号: 価値ネットが常に +1 を返すとき、owner == me の根の葉（owner と違う席 = me でない席が判断）の値は −1。
     /// max_steps = 1 なら全部の道が 1 手で終わる（終局・葉・打ち切りのどれか）。
     #[test]
     fn leaf_sign_and_max_steps() {

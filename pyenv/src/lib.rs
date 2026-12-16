@@ -6,6 +6,7 @@
 //! - `GravyVecEnv`   : 本物のエンジン（engine/。観測は engine/src/obs.rs、行動は Action::index()）。
 //!   追加の引数 `decks`（デッキ JSON のパス 1 つか 2 つ）、`max_decisions`（判断の数の上限。超えたら引き分けで打ち切り）、
 //!   `max_rounds`（ラウンドの上限。0 = なし）、`life_win`（打ち切りの局をライフの多い席の勝ちにする）
+//! - `RolloutPool`   : 先読みの試し打ちの道の溜まり（pool.rs。lookahead の PoolSearcher が使う）
 //!
 //! 使い方は `pyenv/README.md`。
 
