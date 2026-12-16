@@ -233,8 +233,9 @@ pub const FAM_VISERAI_I: u8 = 18;
 pub const FAM_VISERAI_L: u8 = 19;
 pub const FAM_VISERAI_K: u8 = 20;
 pub const FAM_VISERAI_J: u8 = 21;
-pub const N_FAM: usize = 22;
-pub const FAM_NAMES: [&str; N_FAM] = ["base", "v11_k1", "v11_k2", "v11_k3", "v11_k4", "levia", "levia_k1", "levia_k2", "levia_k3", "viserai", "viserai_k1", "viserai_k2", "viserai_k3", "viserai_k4", "viserai_k5", "viserai_f", "viserai_g", "viserai_h", "viserai_i", "viserai_l", "viserai_k", "viserai_j"];
+pub const FAM_VISERAI_O: u8 = 22;
+pub const N_FAM: usize = 23;
+pub const FAM_NAMES: [&str; N_FAM] = ["base", "v11_k1", "v11_k2", "v11_k3", "v11_k4", "levia", "levia_k1", "levia_k2", "levia_k3", "viserai", "viserai_k1", "viserai_k2", "viserai_k3", "viserai_k4", "viserai_k5", "viserai_f", "viserai_g", "viserai_h", "viserai_i", "viserai_l", "viserai_k", "viserai_j", "viserai_o"];
 
 pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
@@ -406,7 +407,7 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "shelter_from_the_storm_red", name: "Shelter from the Storm", ty: TY_DR, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "sigil_of_suffering_red", name: "Sigil of Suffering", ty: TY_DR, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "deep_recesses_of_existence_blue", name: "Deep Recesses of Existence", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 4, pitch: 3, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
-    CardInfo { id: "painful_passage_red", name: "Painful Passage", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "painful_passage_red", name: "Painful Passage", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "snapdragon_scalers", name: "Snapdragon Scalers", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "seven_sin_nebula", name: "Seven Sin Nebula", ty: TY_WEAPON, sub: SUB_SWORD, pirate: false, necro: false, cost: -1, pitch: 0, power: 3, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "haunting_rendition_red", name: "Haunting Rendition", ty: TY_BLOCK, sub: SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
@@ -461,7 +462,7 @@ pub static FAMILY: [u8; ID_TBL] = [
     FAM_VISERAI_K1, FAM_VISERAI_K2, FAM_VISERAI_J, FAM_VISERAI_K3, FAM_VISERAI_K1, FAM_VISERAI_K2, FAM_VISERAI_H, FAM_VISERAI_K1,
     FAM_VISERAI_K3, FAM_VISERAI_K1, FAM_VISERAI_K1, FAM_VISERAI_K3, FAM_VISERAI_F, FAM_VISERAI_K3, FAM_VISERAI_K5, FAM_VISERAI_K1,
     FAM_VISERAI_K1, FAM_VISERAI_K2, FAM_VISERAI_K2, FAM_VISERAI_J, FAM_VISERAI_K3, FAM_VISERAI_K1, FAM_VISERAI_K, FAM_VISERAI_K3,
-    FAM_VISERAI_H, FAM_VISERAI_H, FAM_VISERAI_K5, FAM_VISERAI_F, FAM_VISERAI_K, FAM_VISERAI_K2, FAM_VISERAI_K5, FAM_VISERAI_K3,
+    FAM_VISERAI_H, FAM_VISERAI_O, FAM_VISERAI_K5, FAM_VISERAI_F, FAM_VISERAI_K, FAM_VISERAI_K2, FAM_VISERAI_K5, FAM_VISERAI_K3,
     FAM_VISERAI_K1, FAM_VISERAI_K3, FAM_VISERAI_H, FAM_VISERAI_K1, FAM_VISERAI_K1, FAM_VISERAI_I, FAM_VISERAI, FAM_VISERAI_K3,
     FAM_VISERAI_K5, FAM_VISERAI_K3, FAM_VISERAI_L, FAM_VISERAI_K5, FAM_VISERAI_L, FAM_VISERAI_K5, FAM_VISERAI_K5, FAM_VISERAI_K5,
     FAM_VISERAI_K5, FAM_VISERAI_K5, FAM_VISERAI_L, FAM_VISERAI, FAM_VISERAI, FAM_VISERAI_L, FAM_BASE,

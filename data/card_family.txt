@@ -194,7 +194,6 @@ succumb_to_temptation_yellow
 call_for_backup_red
 deep_recesses_of_existence_blue
 permanent_interment_blue
-painful_passage_red
 
 [viserai_i]
 spoiled_skull
@@ -213,3 +212,6 @@ shelter_from_the_storm_red
 sonata_fantasmia_blue
 runechant_of_lust_yellow
 runeblood_barrier_yellow
+
+[viserai_o]
+painful_passage_red

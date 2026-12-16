@@ -262,6 +262,9 @@ pub fn on_banish_remove(g: &mut Game, player: u8, i: usize) {
     if g.feat & super::viserai_i::FT_VISERAI_I != 0 {
         super::viserai_i::on_banish_remove(g, player, i); // v3 I: Spoiled Skull の対象の位置
     }
+    if g.feat & super::viserai_o::FT_VISERAI_O != 0 {
+        super::viserai_o::on_banish_remove(g, player, i); // v3 担当 O: Painful Passage の効果の位置
+    }
     // 層にある Gate to i'Arathael の対象（追放の位置 + 1）も詰める（PR #22 レビュー 軽微7）。Talishar は対象を固有 ID で持つ
     // （IARCards.php:922-930 の PlayAbility は target の uid で効果を足す）ので、位置がずれても同じカードを指す。対象のカード自身が
     // 追放から離れたら、効果は足すがどのカードにも当たらない（GATE_TARGET_GONE。推測: Talishar は消えた uid のまま効果を足す）
@@ -342,8 +345,10 @@ pub fn banish_class(g: &Game, owner: u8, pos: usize) -> u32 {
     } else {
         (window_effect(g, owner, E_GATE, pos).is_some() as u32, window_effect(g, owner, E_HORROR_PLAY, pos).map_or(0, |k| k as u32 + 1))
     };
+    // v3 担当 O: Painful Passage の効果（legal.php の LegalBanishClass の $pp）。horror は効果の添字 + 1 で 7 ビットまで
+    let pp = if g.feat & super::viserai_o::FT_VISERAI_O != 0 && g.n_eff > 0 { super::viserai_o::banish_class_bits(g, owner, pos) } else { 0 };
     // カード ID は 16 ビットまで、印はその上
-    c | bit(me.ban_tt) << 16 | bit(me.ban_int) << 17 | gate << 18 | horror << 19
+    c | bit(me.ban_tt) << 16 | bit(me.ban_int) << 17 | gate << 18 | horror << 19 | pp << 27
 }
 
 /// 優先権のある判断点（M・A・D・INSTANT）で、追放領域からプレイできるカードを足す（mode 14。NetworkingLibraries.php:213-226）。
@@ -474,6 +479,9 @@ pub fn remove_played_from_banish(g: &mut Game, card: CardId, idx: u8) {
     let i = idx as usize;
     let pos = if i < me.banish.len() && me.banish.c[i] == card && !me.banish.is_down(i) { Some(i) } else { me.banish.find_up(card) };
     if let Some(i) = pos {
+        if g.feat & super::viserai_o::FT_VISERAI_O != 0 {
+            super::viserai_o::on_play_from_banish(g, p, i, card); // v3 担当 O: Painful Passage の効果を攻撃へ
+        }
         g.banish_remove(p, i);
     }
 }

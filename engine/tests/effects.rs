@@ -49,6 +49,8 @@ fn obs_and_effect_tables_unchanged() {
 // v3 のカード（担当 A〜E）: 効果を区間 G（B 11 種・C 5 種・D 4 種）と k1.（E 2 種）に足して 9198 → 9242
 // 2 回目の担当 F: 区間 G に Machinations（1 種）を足して 9242 → 9244（担当 A〜E のときは 0x529357245ad12505・0xb5e2e420de15dd11）
 // 3 回目の担当 J: フェイズの one-hot（phase・turn2）を 36 DYNPITCH まで広げて（N_PHASES 33 → 37）9264 → 9272（前は 0x5537ee5c35b55544）
-const OBS_DIM_BEFORE: usize = 9284;
-const LAYOUT_BEFORE: u64 = 0x9066631123673962;
-const EFFECTS_BEFORE: u64 = 0x2d3eb2ea489ed1ef;
+// 4 回目の担当 O: k1. の区間に Painful Passage（buff・go_again の 2 種、2 人分）を足して 9284 → 9288
+// （前は 0x9066631123673962・0x2d3eb2ea489ed1ef）
+const OBS_DIM_BEFORE: usize = 9288;
+const LAYOUT_BEFORE: u64 = 0x9b65192eb856e042;
+const EFFECTS_BEFORE: u64 = 0xcf3cc03c83fb0c97;

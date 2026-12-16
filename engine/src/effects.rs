@@ -299,6 +299,14 @@ effects! {
         /// 1387-1393、CoreLogic.php:885-898）。uid = 名前の数 | NumUses << 8
         E_SHELTER = 237, "shelter_from_the_storm_red", SHELTER_FROM_THE_STORM_RED, G("eff.shelter_from_the_storm"), prevent;
     }
+    /// v3 担当 O（cards/viserai_o.rs、範囲 238〜245。観測は v2 K1 の区間 k1.* の末尾）
+    mod viserai_o {
+        /// Painful Passage: 追放したカードを追放から出して攻撃したらその攻撃 +3（SUPCards.php:2789-2795、IsCombatEffectLimited
+        /// CardLogic.php:268-289）。uid = 追放の位置（viserai_o の UID_*）
+        E_PP_BUFF = 238, "painful_passage_red-buff", PAINFUL_PASSAGE_RED, K1("eff.painful_passage_buff");
+        /// Painful Passage: 同じく go again（SUPCards.php:2801-2803）
+        E_PP_GA = 239, "painful_passage_red-go_again", PAINFUL_PASSAGE_RED, K1("eff.painful_passage_go_again");
+    }
 }
 
 // ---------------- 表から作るもの（すべて const。実行時の確保なし） ----------------
