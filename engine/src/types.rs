@@ -37,7 +37,7 @@ pub const TL_SHADOW: u8 = 1;
 pub type CardId = u16;
 /// カード ID の上限。行動（`Action`）の引数のカードは 12 ビット（`CARD_BITS`）で、選択肢（`game::Opt`）の添字も 12 ビットなので、
 /// 0xFFC..=0xFFE は誘発の順番の鍵（`ORDER_KEY_*`。`Opt` の添字に入る）に取ってある。裏向きの印などはカード ID に入れない
-/// （墓地・追放の裏向きは `DZone` の bitset、効果の元 `Game::ctx` はカードと重ならない値、決定キューのカードは `Frame::card`）。
+/// （墓地・追放の裏向きは `DZone` の bitset、効果の元 `Game::ctx` はカードと重ならない値、決定キューのカードは `game::dq_card(Frame::p)`（下 12 ビット））。
 /// 行動番号・観測のカードの区間はビュー（view.rs `CardView`）のカードの数で決まる（案 2）。tools/gen_cards.py の上限と同じ。
 pub const MAX_CARD_ID: usize = 0xFFB;
 /// 状態（ゾーン・層・効果の元など）が持てるカード ID の上限（= MAX_CARD_ID）。

@@ -201,7 +201,7 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
 - **無作為**: `Game::discard_random`（DiscardRandom）・`random_grave_index`（RandomBanish3GY の 1 枚）・`roll_die`（RollDie）。
   乱数は状態の中の `rng`。`Game.rig` に値があればそれを使う（replay が次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方。
   使わなかった値は `step` の終わりに捨てる）。
-- **大きさ**: `Game` は 2696 → 2960 バイト（追放 16 → 96 枚、印の bitset 2 つ、class state 7 つ、`Rig`）。
+- **大きさ**: `Game` は 2696 → 2960 バイト（v2: 追放 16 → 96 枚、印の bitset 2 つ、class state 7 つ、`Rig`）、PR #30 で 3024、PR #31（カード ID を u16）で 4192 バイト（clone 約 28 ns）。
 - **`Game.feat`**（前の `Game.v2`）: 局で働きうる処理のビット（`game::FT_*`: `FT_LEVIA`・`FT_GRAVE_BANISH`・`FT_BLOOD_DEBT`・
   `FT_LEVIA_K1`〜`K3`）。開始局面（Config）の全カードの family から `cards::FAM_FEAT` で立てる（`Config` の `SideConfig::feat`、
   pyenv の席の入れ替えは `DeckPool.feat` の和）。ビットの無い処理は呼ばない（ミラーは 0。Gravy 側が K3 のカードだけの局は

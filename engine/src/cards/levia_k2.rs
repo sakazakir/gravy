@@ -317,7 +317,7 @@ pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
 }
 
 /// 追放領域（持ち主 owner）の位置 pos のカードの状態の鍵（PR #22 レビュー 重大3）。同じ名前で鍵が同じカードは 1 つの手にまとめ、
-/// 違えば別の手（A_ALT）にする。鍵: カード（裏向きの印を含む）・TT の印・威圧の印・Gate の許可があるか・どの Horror の許可の窓に
+/// 違えば別の手（A_ALT）にする。鍵: カード（裏向きは選択肢に出ないので鍵に入れない）・TT の印・威圧の印・Gate の許可があるか・どの Horror の許可の窓に
 /// 入っているか（効果の添字 + 1。Talishar の FindSpecificEffect("shadowrealm_horror_red-PLAY", uid) の添字に当たる）。
 /// Hunger（Blood Debt の A・AA ならどれでも）はカードで決まるので鍵に入れない。legal.php の LegalBanishClass と同じ分け方。
 pub fn banish_class(g: &Game, owner: u8, pos: usize) -> u32 {
