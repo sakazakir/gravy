@@ -237,10 +237,6 @@ class PoolSearcher:
 
 
 # ---- 対局ループ ----
-class _BadStep(Exception):
-    pass
-
-
 def _step_some(env, acts: np.ndarray):
     """acts が −1 の局は進めない（GravyVecEnv.step は非合法な行動の局を進めずにエラーを出すので、その数を確かめて握りつぶす）。"""
     n_skip = int((acts < 0).sum())
