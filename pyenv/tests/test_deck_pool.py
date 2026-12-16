@@ -290,9 +290,9 @@ def test_action_table_and_card_ids():
     assert names[0] == "" and names[1] == "gravy_bones_shipwrecked_looter"
     tab = g.gravy_card_table()
     assert [r["id"] for r in tab] == names and len(tab) <= g.GRAVY_MAX_CARD_ID
-    # 手札のカードの行動は (A_HAND=1, -1, カード, -1)。カード ID の上限まで並ぶ（表に無い ID も番号としては並ぶ）
+    # 手札のカードの行動は (A_HAND=1, -1, カード, -1)。全カードのビューではカード ID 0..表の枚数-1 が並ぶ（案 2）
     hand = t[t[:, 0] == 1]
-    assert (hand[:, 2] >= 0).all() and len(np.unique(hand[:, 2])) == len(hand) == g.GRAVY_MAX_CARD_ID
+    assert (hand[:, 2] >= 0).all() and len(np.unique(hand[:, 2])) == len(hand) == len(tab)
     # パス・はい・いいえ・ボタン・スロットはカードに結び付かない。スロット・対象・ボタン・並び・効果・OPT（v1.1 K2）は 4 列目に引数
     for i in range(E.N_ACTIONS):
         nm = g.gravy_action_name(i)

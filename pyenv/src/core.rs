@@ -13,20 +13,33 @@ use rayon::prelude::*;
 pub trait EnvCore: Clone + Send + Sync + 'static {
     /// 全局で共有する開始の設定（デッキ・打ち切りの上限など）。おもちゃは `()`。
     type Cfg: Clone + Send + Sync + Default + DeckCfg + 'static;
-    /// 方策の観測（手番の席から見える情報）の長さ。u8 の固定長。
+    /// 方策の観測（手番の席から見える情報）の長さの既定（設定に依らない上限。Python のクラス属性 OBS_DIM）。u8 の固定長。
+    /// 実際の長さは設定（gravy はカードのビュー）で決まる `obs_dim(cfg)`。
     const OBS_DIM: usize;
-    /// critic だけが見る追加の観測（相手の手札など隠れ情報）の長さ。
+    /// critic だけが見る追加の観測（相手の手札など隠れ情報）の長さの既定。
     const COBS_DIM: usize;
-    /// 固定の行動番号の数。
+    /// 固定の行動番号の数の既定。
     const N_ACTIONS: usize;
+    /// 設定 cfg での観測の長さ（gravy はカードのビューの関数。作った後は変わらない）。
+    fn obs_dim(_cfg: &Self::Cfg) -> usize {
+        Self::OBS_DIM
+    }
+    /// 設定 cfg での critic の追加の長さ。
+    fn cobs_dim(_cfg: &Self::Cfg) -> usize {
+        Self::COBS_DIM
+    }
+    /// 設定 cfg での行動番号の数。
+    fn n_actions(_cfg: &Self::Cfg) -> usize {
+        Self::N_ACTIONS
+    }
     /// 種から 1 局を始める（開始時の処理と、合法手が 1 つの間の自動進行まで済ませる）。
     fn reset(&mut self, cfg: &Self::Cfg, seed: u64);
     /// 判断する席（0/1）。
     fn to_act(&self) -> u8;
     /// 終局なら Some(勝者)。0/1 が勝者の席、2 が引き分け。
     fn winner(&self) -> Option<u8>;
-    /// 手番の席から見た観測、critic 用の追加、合法手のマスク（1=合法）を書く。各スライスの長さは定数どおり。
-    fn write_obs(&self, obs: &mut [u8], cobs: &mut [u8], mask: &mut [u8]);
+    /// 手番の席から見た観測、critic 用の追加、合法手のマスク（1=合法）を書く。各スライスの長さは `obs_dim(cfg)` などのとおり。
+    fn write_obs(&self, cfg: &Self::Cfg, obs: &mut [u8], cobs: &mut [u8], mask: &mut [u8]);
     /// `reset` に局の場所を添えたもの（VecCore はこちらを呼ぶ）。`env` は局の番号、`slot` は種の番号
     /// （既定は env。対比較で 2 局に同じ種を使うときに同じ値）、`episode` はその局で何局目か。
     /// 局ごとのデッキの固定（`DeckCfg::set_deck_assign`）や先攻の交互（`set_first_mode`）に使う。
@@ -35,7 +48,7 @@ pub trait EnvCore: Clone + Send + Sync + 'static {
     }
     /// 今の判断点で行動 `idx` を選んだときに動くカードの ID（統計用）。スロットの行動（装備・Ally）はスロットの札、
     /// アーセナルからのプレイはアーセナルの札、攻撃対象はヒーローか Ally の札。カードに結び付かなければ −1。
-    fn action_card(&self, _idx: usize) -> i32 {
+    fn action_card(&self, _cfg: &Self::Cfg, _idx: usize) -> i32 {
         -1
     }
     /// 今の局の (席 0・席 1 のデッキの ID, 先攻の席)。デッキの概念が無いゲームは ([0, 0], 0)。
@@ -55,12 +68,12 @@ pub trait EnvCore: Clone + Send + Sync + 'static {
         0
     }
     /// 人が読むための今の局面と合法手の説明（JSON の文字列。対局の経路の外）。
-    fn describe(&self) -> String {
+    fn describe(&self, _cfg: &Self::Cfg) -> String {
         String::new()
     }
     /// 今の局面を複製し、`viewer` から見えない札を既知情報を保ったまま並べ直した（決定化）局面で、`viewer` から見た観測と
     /// critic 用の追加を書く。元の局面は変えない（人の対局の表示・解析用。対局の経路の外）。対応しないゲームは false。
-    fn determinized_obs(&self, _viewer: u8, _seed: u64, _obs: &mut [u8], _cobs: &mut [u8]) -> bool {
+    fn determinized_obs(&self, _cfg: &Self::Cfg, _viewer: u8, _seed: u64, _obs: &mut [u8], _cobs: &mut [u8]) -> bool {
         false
     }
     /// 今の局面の隠れ札を、`viewer` から見て決定化する（その場で書き換える。打ち直しの道具用。人の対局には呼ばない）。
@@ -150,6 +163,10 @@ pub struct VecCore<G: EnvCore> {
     pub seed_slot: Vec<u64>,
     pub base_seed: u64,
     pub cfg: G::Cfg,
+    /// 観測・critic の追加・行動番号の数（作った時の cfg から。cfg の中でこれを変えるもの（ビュー）は作った後に変えない）
+    pub od: usize,
+    pub cd: usize,
+    pub na: usize,
     pool: rayon::ThreadPool,
     chunk: usize,
 }
@@ -179,7 +196,11 @@ impl<G: EnvCore> VecCore<G> {
         for _ in 0..n_envs {
             envs.push(G::blank(&cfg));
         }
+        let (od, cd, na) = (G::obs_dim(&cfg), G::cobs_dim(&cfg), G::n_actions(&cfg));
         VecCore {
+            od,
+            cd,
+            na,
             envs,
             ep_count: vec![0; n_envs],
             cur_len: vec![0; n_envs],
@@ -198,12 +219,18 @@ impl<G: EnvCore> VecCore<G> {
     }
 
     #[inline]
-    unsafe fn row<'a>(b: &Bufs, i: usize) -> Row<'a> {
+    unsafe fn row<'a>(d: (usize, usize, usize), b: &Bufs, i: usize) -> Row<'a> {
+        let (od, cd, na) = d;
         Row {
-            obs: std::slice::from_raw_parts_mut(b.obs.add(i * G::OBS_DIM), G::OBS_DIM),
-            cobs: std::slice::from_raw_parts_mut(b.cobs.add(i * G::COBS_DIM), G::COBS_DIM),
-            mask: std::slice::from_raw_parts_mut(b.mask.add(i * G::N_ACTIONS), G::N_ACTIONS),
+            obs: std::slice::from_raw_parts_mut(b.obs.add(i * od), od),
+            cobs: std::slice::from_raw_parts_mut(b.cobs.add(i * cd), cd),
+            mask: std::slice::from_raw_parts_mut(b.mask.add(i * na), na),
         }
+    }
+
+    #[inline]
+    fn dims(&self) -> (usize, usize, usize) {
+        (self.od, self.cd, self.na)
     }
 
     /// 全局を最初から始め、観測を書く（ep_count は 0 に戻る）。
@@ -213,6 +240,7 @@ impl<G: EnvCore> VecCore<G> {
     pub unsafe fn reset_all(&mut self, b: Bufs) {
         let base = self.base_seed;
         let chunk = self.chunk;
+        let d = self.dims();
         let envs = &mut self.envs;
         let epc = &mut self.ep_count;
         let cl = &mut self.cur_len;
@@ -231,8 +259,8 @@ impl<G: EnvCore> VecCore<G> {
                         let sl = slots[i];
                         es[k].reset_at(cfg, episode_seed(base, sl, 0), i, sl, 0);
                         write_tag(&es[k], &b, i);
-                        let r = Self::row(&b, i);
-                        es[k].write_obs(r.obs, r.cobs, r.mask);
+                        let r = Self::row(d, &b, i);
+                        es[k].write_obs(cfg, r.obs, r.cobs, r.mask);
                         *b.seat.add(i) = es[k].to_act();
                         *b.done.add(i) = 0;
                         *b.result.add(i) = 0;
@@ -248,12 +276,14 @@ impl<G: EnvCore> VecCore<G> {
     /// `reset_all` と同じ。
     pub unsafe fn rewrite_obs(&self, b: Bufs) {
         let chunk = self.chunk;
+        let d = self.dims();
+        let cfg = &self.cfg;
         self.pool.install(|| {
             self.envs.par_chunks(chunk).enumerate().for_each(|(c, es)| {
                 for (k, e) in es.iter().enumerate() {
                     let i = c * chunk + k;
-                    let r = Self::row(&b, i);
-                    e.write_obs(r.obs, r.cobs, r.mask);
+                    let r = Self::row(d, &b, i);
+                    e.write_obs(cfg, r.obs, r.cobs, r.mask);
                     *b.seat.add(i) = e.to_act();
                     write_tag(e, &b, i);
                 }
@@ -263,7 +293,7 @@ impl<G: EnvCore> VecCore<G> {
 
     #[inline]
     #[allow(clippy::too_many_arguments)]
-    unsafe fn step_one(e: &mut G, cfg: &G::Cfg, i: usize, a: usize, base: u64, slot: u64, st: (&mut u64, &mut i32, &mut u64, &mut u32), b: &Bufs) {
+    unsafe fn step_one(e: &mut G, cfg: &G::Cfg, d: (usize, usize, usize), i: usize, a: usize, base: u64, slot: u64, st: (&mut u64, &mut i32, &mut u64, &mut u32), b: &Bufs) {
         let (epc, len, trunc, turns) = st;
         e.step_auto(cfg, a);
         *len += 1;
@@ -287,8 +317,8 @@ impl<G: EnvCore> VecCore<G> {
             *b.result.add(i) = 0;
             *b.ep_len.add(i) = 0;
         }
-        let r = Self::row(b, i);
-        e.write_obs(r.obs, r.cobs, r.mask);
+        let r = Self::row(d, b, i);
+        e.write_obs(cfg, r.obs, r.cobs, r.mask);
         *b.seat.add(i) = e.to_act();
     }
 
@@ -301,6 +331,8 @@ impl<G: EnvCore> VecCore<G> {
         assert_eq!(actions.len(), self.n());
         let base = self.base_seed;
         let chunk = self.chunk;
+        let d = self.dims();
+        let na = self.na;
         let envs = &mut self.envs;
         let epc = &mut self.ep_count;
         let cl = &mut self.cur_len;
@@ -321,7 +353,7 @@ impl<G: EnvCore> VecCore<G> {
                         let i = c * chunk + k;
                         let a = actions[i];
                         let skip = skip_neg && a == -1;
-                        if skip || a < 0 || a as usize >= G::N_ACTIONS || *b.mask.add(i * G::N_ACTIONS + a as usize) == 0 {
+                        if skip || a < 0 || a as usize >= na || *b.mask.add(i * na + a as usize) == 0 {
                             bad += !skip as usize;
                             write_tag(&es[k], &b, i);
                             *b.done.add(i) = 0;
@@ -329,7 +361,7 @@ impl<G: EnvCore> VecCore<G> {
                             *b.ep_len.add(i) = 0;
                             continue;
                         }
-                        Self::step_one(&mut es[k], cfg, i, a as usize, base, slots[i], (&mut eps[k], &mut lens[k], &mut trs[k], &mut lts[k]), &b);
+                        Self::step_one(&mut es[k], cfg, d, i, a as usize, base, slots[i], (&mut eps[k], &mut lens[k], &mut trs[k], &mut lts[k]), &b);
                     }
                     bad
                 })
@@ -343,13 +375,14 @@ impl<G: EnvCore> VecCore<G> {
     /// `mask` は n × N_ACTIONS。
     pub unsafe fn random_actions(&self, mask: *const u8, out: &mut [i64], seed: u64) {
         let chunk = self.chunk;
+        let na = self.na;
         let m = mask as usize;
         self.pool.install(|| {
             out.par_chunks_mut(chunk).enumerate().for_each(|(c, o)| {
                 let mask = m as *const u8;
                 for k in 0..o.len() {
                     let i = c * chunk + k;
-                    let row = std::slice::from_raw_parts(mask.add(i * G::N_ACTIONS), G::N_ACTIONS);
+                    let row = std::slice::from_raw_parts(mask.add(i * na), na);
                     let mut rng = splitmix64(seed ^ splitmix64(i as u64 + 1));
                     o[k] = pick_uniform(row, &mut rng) as i64;
                 }
@@ -364,6 +397,8 @@ impl<G: EnvCore> VecCore<G> {
     pub unsafe fn run_random(&mut self, steps: usize, seed: u64, b: Bufs) -> u64 {
         let base = self.base_seed;
         let chunk = self.chunk;
+        let d = self.dims();
+        let na = self.na;
         let envs = &mut self.envs;
         let epc = &mut self.ep_count;
         let cl = &mut self.cur_len;
@@ -384,9 +419,9 @@ impl<G: EnvCore> VecCore<G> {
                         let i = c * chunk + k;
                         let mut rng = splitmix64(seed ^ splitmix64(i as u64 + 1));
                         for _ in 0..steps {
-                            let row = std::slice::from_raw_parts(b.mask.add(i * G::N_ACTIONS), G::N_ACTIONS);
+                            let row = std::slice::from_raw_parts(b.mask.add(i * na), na);
                             let a = pick_uniform(row, &mut rng);
-                            Self::step_one(&mut es[k], cfg, i, a, base, slots[i], (&mut eps[k], &mut lens[k], &mut trs[k], &mut lts[k]), &b);
+                            Self::step_one(&mut es[k], cfg, d, i, a, base, slots[i], (&mut eps[k], &mut lens[k], &mut trs[k], &mut lts[k]), &b);
                             finished += *b.done.add(i) as u64;
                         }
                     }

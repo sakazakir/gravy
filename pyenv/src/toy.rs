@@ -192,7 +192,7 @@ impl<const OP: usize, const AP: usize> EnvCore for ToyGame<OP, AP> {
     }
 
     #[inline]
-    fn write_obs(&self, obs: &mut [u8], cobs: &mut [u8], mask: &mut [u8]) {
+    fn write_obs(&self, _: &(), obs: &mut [u8], cobs: &mut [u8], mask: &mut [u8]) {
         let p = self.to_act as usize;
         let o = p ^ 1;
         obs[..K].copy_from_slice(&self.hand[p]);
@@ -238,7 +238,7 @@ mod tests {
             let mut n = 0;
             let (mut o, mut c, mut m) = ([0u8; T::OBS_DIM], [0u8; T::COBS_DIM], [0u8; T::N_ACTIONS]);
             while g.winner().is_none() {
-                g.write_obs(&mut o, &mut c, &mut m);
+                g.write_obs(&(), &mut o, &mut c, &mut m);
                 assert!(m.iter().filter(|&&x| x != 0).count() >= 2, "自動進行の後は合法手が 2 つ以上");
                 g.step_auto(&(), pick_uniform(&m, &mut rng));
                 n += 1;

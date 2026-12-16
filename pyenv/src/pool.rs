@@ -221,6 +221,7 @@ impl LanePool {
             rs: 0,
         };
         let tp = rayon::ThreadPoolBuilder::new().num_threads(n_threads).build().map_err(|e| e.to_string())?;
+        let od = GravyEnv::obs_dim(&cfg);
         Ok(LanePool {
             cfg,
             seed,
@@ -234,12 +235,22 @@ impl LanePool {
             in_lanes: 0,
             stats: PoolStats::default(),
             tp,
-            scratch: vec![0u8; capacity * GravyEnv::OBS_DIM],
+            scratch: vec![0u8; capacity * od],
             sp_cols: vec![0u16; capacity * SP_CAP],
             sp_vals: vec![0u8; capacity * SP_CAP],
         })
     }
 
+    /// (観測, critic の追加, 行動番号) の数（設定のビューで決まる）。
+    pub fn dims(&self) -> (usize, usize, usize) {
+        (GravyEnv::obs_dim(&self.cfg), GravyEnv::cobs_dim(&self.cfg), GravyEnv::n_actions(&self.cfg))
+    }
+
+    pub fn cfg(&self) -> &GravyCfg {
+        &self.cfg
+    }
+
+    /// 設定（デッキの集合を変えるため。ビューは変えない）。
     pub fn cfg_mut(&mut self) -> &mut GravyCfg {
         &mut self.cfg
     }
@@ -336,7 +347,7 @@ impl LanePool {
                 e.determinize(me, world_seeds.map_or_else(|| world_seed(rs, w as u32), |ws| ws[w]));
             }
             for &a in cands {
-                if a < 0 || !e.legal.as_slice().iter().any(|x| x.index() as i64 == a) {
+                if a < 0 || !e.legal.as_slice().iter().any(|x| self.cfg.view.index(*x) as i64 == a) {
                     r.worlds.clear();
                     self.free_roots.push(slot);
                     return Err(format!("候補 {a} が世界 {w} で合法でない"));
@@ -400,7 +411,7 @@ impl LanePool {
         }
         for (i, &a) in actions.iter().enumerate() {
             let ln = &self.lanes[self.pol_rows[i] as usize];
-            if a < 0 || !ln.env.legal.as_slice().iter().any(|x| x.index() as i64 == a) {
+            if a < 0 || !ln.env.legal.as_slice().iter().any(|x| self.cfg.view.index(*x) as i64 == a) {
                 return Err(format!("方策の行 {i} の手 {a} が合法でない"));
             }
         }
@@ -532,7 +543,8 @@ impl LanePool {
 
     /// 前回の pump が決めた行を書く。pol_obs (P, OBS)、pol_mask (P, A)、pol_key (P)、val_obs (V, OBS)、val_cobs (V, COBS)。
     pub fn write_rows(&self, pol_obs: &mut [u8], pol_mask: &mut [u8], pol_key: &mut [u64], val_obs: &mut [u8], val_cobs: &mut [u8]) {
-        let (od, cd, ad) = (GravyEnv::OBS_DIM, GravyEnv::COBS_DIM, GravyEnv::N_ACTIONS);
+        let (od, cd, ad) = self.dims();
+        let view = &self.cfg.view;
         let (p, v) = self.rows();
         assert!(pol_obs.len() == p * od && pol_mask.len() == p * ad && pol_key.len() == p);
         assert!(val_obs.len() == v * od && val_cobs.len() == v * cd);
@@ -546,18 +558,18 @@ impl LanePool {
                 .for_each(|(((o, m), k), &l)| {
                     let ln = &lanes[l as usize];
                     let s = ln.env.g.to_act();
-                    obs::write_policy_obs(&ln.env.g, s, o);
+                    obs::write_policy_obs_view(&ln.env.g, s, view, o);
                     m.fill(0);
                     for a in ln.env.legal.as_slice() {
-                        m[a.index()] = 1;
+                        m[view.index(*a)] = 1;
                     }
                     *k = crate::pool::pol_key(ln.rs, ln.w, ln.k);
                 });
             val_obs.par_chunks_mut(od).zip(val_cobs.par_chunks_mut(cd)).zip(self.val_rows.par_iter()).for_each(|((o, c), &l)| {
                 let ln = &lanes[l as usize];
                 let s = ln.env.g.to_act();
-                obs::write_policy_obs(&ln.env.g, s, o);
-                obs::write_critic_extra(&ln.env.g, s, c);
+                obs::write_policy_obs_view(&ln.env.g, s, view, o);
+                obs::write_critic_extra_view(&ln.env.g, s, view, c);
             });
         });
     }
@@ -608,7 +620,8 @@ impl LanePool {
     /// 何度呼んでも同じ内容（pump の状態を変えない）。Ok((非零の数, 合法手の数))。
     pub fn write_csr(&mut self, b: CsrBufs<'_>) -> Result<(usize, usize), (usize, usize)> {
         let t0 = std::time::Instant::now();
-        let (od, cd) = (GravyEnv::OBS_DIM, GravyEnv::COBS_DIM);
+        let (od, cd, _) = self.dims();
+        let view = &self.cfg.view;
         let (p, v) = self.rows();
         assert!(b.ptr.len() > p && b.lptr.len() > p && b.keys.len() >= p && b.own.len() >= p && b.rid.len() >= p);
         assert!(b.vobs.len() >= v * od && b.vcobs.len() >= v * cd);
@@ -633,7 +646,7 @@ impl LanePool {
                 .for_each(|((((((((o, sc), sv), np_), nl), k), ow), r), &l)| {
                     let ln = &lanes[l as usize];
                     let s = ln.env.g.to_act();
-                    obs::write_policy_obs(&ln.env.g, s, o);
+                    obs::write_policy_obs_view(&ln.env.g, s, view, o);
                     let mut n = 0usize;
                     for_nonzero(o, |c, x| {
                         if n < SP_CAP {
@@ -688,7 +701,7 @@ impl LanePool {
                 let start = j;
                 for x in leg {
                     unsafe {
-                        *pa.0.add(j) = x.index() as u16;
+                        *pa.0.add(j) = view.index(*x) as u16;
                     }
                     j += 1;
                 }
@@ -700,8 +713,8 @@ impl LanePool {
                 |((o, c), &l)| {
                     let ln = &lanes[l as usize];
                     let s = ln.env.g.to_act();
-                    obs::write_policy_obs(&ln.env.g, s, o);
-                    obs::write_critic_extra(&ln.env.g, s, c);
+                    obs::write_policy_obs_view(&ln.env.g, s, view, o);
+                    obs::write_critic_extra_view(&ln.env.g, s, view, c);
                 },
             );
         });
@@ -767,6 +780,24 @@ pub mod py {
         fn capacity(&self) -> usize {
             self.core.capacity()
         }
+        /// この溜まりの観測の長さ（カードのビューで決まる。クラス属性 OBS_DIM は全カードのビューの値）。
+        #[getter]
+        fn obs_dim(&self) -> usize {
+            self.core.dims().0
+        }
+        #[getter]
+        fn cobs_dim(&self) -> usize {
+            self.core.dims().1
+        }
+        #[getter]
+        fn n_actions(&self) -> usize {
+            self.core.dims().2
+        }
+        /// カードのビュー（ローカル番号 1.. の順のカードの名前）。
+        #[getter]
+        fn view(&self) -> Vec<String> {
+            self.core.cfg().view.cards().iter().map(|&c| gravy_engine::cards_gen::CARDS[c as usize].id.to_string()).collect()
+        }
         #[getter]
         fn n_threads(&self) -> usize {
             self.n_threads
@@ -821,7 +852,7 @@ pub mod py {
             let mut done: Vec<DoneRoot> = Vec::new();
             let core = &mut self.core;
             let (p, nv) = py.detach(|| core.pump(a, v, &mut done)).map_err(PyValueError::new_err)?;
-            let (od, cd, ad) = (GravyEnv::OBS_DIM, GravyEnv::COBS_DIM, GravyEnv::N_ACTIONS);
+            let (od, cd, ad) = self.core.dims();
             let po = PyArray2::<u8>::zeros(py, [p, od], false);
             let pm = PyArray2::<u8>::zeros(py, [p, ad], false);
             let pk = PyArray1::<u64>::zeros(py, [p], false);
@@ -913,7 +944,7 @@ pub mod py {
             };
             let (p, v) = self.core.rows();
             if b.ptr.len() <= p || b.lptr.len() <= p || b.keys.len() < p || b.own.len() < p || b.rid.len() < p
-                || b.vobs.len() < v * GravyEnv::OBS_DIM || b.vcobs.len() < v * GravyEnv::COBS_DIM
+                || b.vobs.len() < v * self.core.dims().0 || b.vcobs.len() < v * self.core.dims().1
             {
                 return Err(PyValueError::new_err(format!("write_csr の配列が行の数（方策 {p}、価値 {v}）より短い")));
             }
@@ -981,7 +1012,7 @@ mod tests {
             if e.winner().is_some() {
                 return None;
             }
-            e.write_obs(&mut o, &mut cb, &mut m);
+            e.write_obs(c, &mut o, &mut cb, &mut m);
             let a = pick_uniform(&m, &mut rng);
             e.step_auto(c, a);
         }

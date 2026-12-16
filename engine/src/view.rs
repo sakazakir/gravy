@@ -308,24 +308,25 @@ impl CardView {
     /// - その他の引数: スロット（A_EQUIP・A_ALLY）、対象（A_TARGET）、ボタン、並び、効果 ID、A_ALT の組の番号。カードの行動と引数の無い行動は -1。
     /// 方策の頭をカードの埋め込みで共有する設計（行動番号 → カード）に使う。対局の経路の外（確保あり）。
     pub fn action_table(&self) -> Vec<(u8, i16, i16, i16)> {
-        let cb = self.card_block();
-        (0..self.n_actions())
-            .map(|i| {
-                let mut k = 0;
-                while self.start[k + 1] as usize <= i {
-                    k += 1;
-                }
-                let r = (i - self.start[k] as usize) as i16;
-                let kk = k as u8;
-                match kk {
-                    A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => (kk, -1, r, -1),
-                    A_CHOOSE => (kk, r / cb as i16, r % cb as i16, -1),
-                    A_ALT => (kk, -1, r % cb as i16, r / cb as i16 + 1),
-                    A_EQUIP | A_ALLY | A_TARGET | A_BUTTON | A_ORDER | A_EFFECT | A_OPT => (kk, -1, -1, r),
-                    _ => (kk, -1, -1, -1),
-                }
-            })
-            .collect()
+        (0..self.n_actions()).map(|i| self.action_table_row(i)).collect()
+    }
+
+    /// action_table の 1 行（i < n_actions）。
+    pub fn action_table_row(&self, i: usize) -> (u8, i16, i16, i16) {
+        let cb = self.card_block() as i16;
+        let mut k = 0;
+        while k + 1 < N_KINDS && self.start[k + 1] as usize <= i {
+            k += 1;
+        }
+        let r = (i - self.start[k] as usize) as i16;
+        let kk = k as u8;
+        match kk {
+            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => (kk, -1, r, -1),
+            A_CHOOSE => (kk, r / cb, r % cb, -1),
+            A_ALT => (kk, -1, r % cb, r / cb + 1),
+            A_EQUIP | A_ALLY | A_TARGET | A_BUTTON | A_ORDER | A_EFFECT | A_OPT => (kk, -1, -1, r),
+            _ => (kk, -1, -1, -1),
+        }
     }
 }
 

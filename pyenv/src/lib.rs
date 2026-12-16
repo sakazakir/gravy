@@ -48,6 +48,7 @@ pub(crate) mod py {
             let mut maxd = DEFAULT_MAX_DECISIONS;
             let mut max_rounds: u32 = 0;
             let mut life_win = false;
+            let mut view = None;
             if let Some(k) = kw {
                 for (key, v) in k.iter() {
                     let key: String = key.extract()?;
@@ -61,8 +62,9 @@ pub(crate) mod py {
                         "max_decisions" => maxd = v.extract()?,
                         "max_rounds" => max_rounds = v.extract()?,
                         "life_win" => life_win = v.extract()?,
+                        "view" => view = view_from_py(&v)?,
                         _ => {
-                            return Err(PyValueError::new_err(format!("知らない引数 {key}（decks, max_decisions, max_rounds, life_win）")))
+                            return Err(PyValueError::new_err(format!("知らない引数 {key}（decks, max_decisions, max_rounds, life_win, view）")))
                         }
                     }
                 }
@@ -70,7 +72,54 @@ pub(crate) mod py {
             let mut c = GravyCfg::from_paths(&decks, maxd).map_err(PyValueError::new_err)?;
             c.max_rounds = max_rounds;
             c.life_win = life_win;
+            if let Some(v) = view {
+                for p in &c.pools {
+                    p.check_view(&v).map_err(PyValueError::new_err)?;
+                }
+                c.view = v;
+            }
             Ok(c)
+        }
+    }
+
+    /// Python の値からカードのビュー（案 2）: None なら全カード、カードの名前（Talishar のカード ID）か エンジンのカード ID の列。
+    /// トークンは常に入る（view.rs CardView::from_ids）。
+    pub fn view_from_py(v: &Bound<'_, PyAny>) -> PyResult<Option<gravy_engine::view::CardView>> {
+        use gravy_engine::view::CardView;
+        if v.is_none() {
+            return Ok(None);
+        }
+        if let Ok(names) = v.extract::<Vec<String>>() {
+            return CardView::from_names(&names).map(Some).map_err(PyValueError::new_err);
+        }
+        let ids: Vec<i64> = v.extract().map_err(|_| PyValueError::new_err("view はカードの名前か ID の列（None で全カード）"))?;
+        let mut b = Vec::with_capacity(ids.len());
+        for x in ids {
+            if !(0..=255).contains(&x) {
+                return Err(PyValueError::new_err(format!("カード ID {x} が範囲外")));
+            }
+            b.push(x as u8);
+        }
+        CardView::from_ids(&b).map(Some).map_err(PyValueError::new_err)
+    }
+
+    fn view_arg(v: Option<&Bound<'_, PyAny>>) -> PyResult<gravy_engine::view::CardView> {
+        Ok(match v {
+            None => gravy_engine::view::CardView::all(),
+            Some(x) => view_from_py(x)?.unwrap_or_else(gravy_engine::view::CardView::all),
+        })
+    }
+
+    /// クラスの設定からビューのカードの名前（ローカル番号 1.. の順）を取る（gravy 以外は None）。
+    pub trait ViewNames {
+        fn view_names(&self) -> Option<Vec<String>> {
+            None
+        }
+    }
+    impl ViewNames for () {}
+    impl ViewNames for crate::gravy_adapter::GravyCfg {
+        fn view_names(&self) -> Option<Vec<String>> {
+            Some(self.view.cards().iter().map(|&c| gravy_engine::cards_gen::CARDS[c as usize].id.to_string()).collect())
         }
     }
 
@@ -127,12 +176,13 @@ pub(crate) mod py {
                         return Err(PyValueError::new_err("n_envs と n_threads は 1 以上"));
                     }
                     let cfg = <<$game as EnvCore>::Cfg as FromKw>::from_kw(kw)?;
-                    let g = <$game as EnvCore>::OBS_DIM;
+                    let core = VecCore::new(n_envs, n_threads, seed, cfg);
+                    let (od, cd, na) = (core.od, core.cd, core.na);
                     let s = Self {
-                        core: VecCore::new(n_envs, n_threads, seed, cfg),
-                        obs: PyArray2::<u8>::zeros(py, [n_envs, g], false).unbind(),
-                        cobs: PyArray2::<u8>::zeros(py, [n_envs, <$game as EnvCore>::COBS_DIM], false).unbind(),
-                        mask: PyArray2::<u8>::zeros(py, [n_envs, <$game as EnvCore>::N_ACTIONS], false).unbind(),
+                        core,
+                        obs: PyArray2::<u8>::zeros(py, [n_envs, od], false).unbind(),
+                        cobs: PyArray2::<u8>::zeros(py, [n_envs, cd], false).unbind(),
+                        mask: PyArray2::<u8>::zeros(py, [n_envs, na], false).unbind(),
                         seat: PyArray1::<u8>::zeros(py, [n_envs], false).unbind(),
                         done: PyArray1::<u8>::zeros(py, [n_envs], false).unbind(),
                         result: PyArray1::<i8>::zeros(py, [n_envs], false).unbind(),
@@ -149,6 +199,26 @@ pub(crate) mod py {
                 #[getter]
                 fn n_envs(&self) -> usize {
                     self.core.n()
+                }
+                /// この VecEnv の観測の長さ（gravy はカードのビューで決まる。クラス属性 OBS_DIM は全カードのビューの値）。
+                #[getter]
+                fn obs_dim(&self) -> usize {
+                    self.core.od
+                }
+                /// この VecEnv の critic の追加の長さ。
+                #[getter]
+                fn cobs_dim(&self) -> usize {
+                    self.core.cd
+                }
+                /// この VecEnv の行動番号の数。
+                #[getter]
+                fn n_actions(&self) -> usize {
+                    self.core.na
+                }
+                /// カードのビュー（ローカル番号 1.. の順のカードの名前。gravy 以外は None）。全カードならカード表の全部。
+                #[getter]
+                fn view(&self) -> Option<Vec<String>> {
+                    self.core.cfg.view_names()
                 }
                 #[getter]
                 fn n_threads(&self) -> usize {
@@ -253,7 +323,7 @@ pub(crate) mod py {
                     if a.len() != self.core.n() {
                         return Err(PyValueError::new_err("actions の長さが n_envs と違う"));
                     }
-                    let v: Vec<i32> = self.core.envs.iter().zip(a).map(|(e, &x)| if x < 0 { -1 } else { e.action_card(x as usize) }).collect();
+                    let v: Vec<i32> = self.core.envs.iter().zip(a).map(|(e, &x)| if x < 0 { -1 } else { e.action_card(&self.core.cfg, x as usize) }).collect();
                     Ok(PyArray1::from_vec(py, v))
                 }
 
@@ -344,11 +414,11 @@ pub(crate) mod py {
                     if viewer > 1 {
                         return Err(PyValueError::new_err("viewer は 0 か 1"));
                     }
-                    let (od, cd) = (<$game as EnvCore>::OBS_DIM, <$game as EnvCore>::COBS_DIM);
+                    let (od, cd) = (self.core.od, self.core.cd);
                     let mut o = vec![0u8; seeds.len() * od];
                     let mut c = vec![0u8; seeds.len() * cd];
                     for (k, &sd) in seeds.iter().enumerate() {
-                        if !e.determinized_obs(viewer, sd, &mut o[k * od..(k + 1) * od], &mut c[k * cd..(k + 1) * cd]) {
+                        if !e.determinized_obs(&self.core.cfg, viewer, sd, &mut o[k * od..(k + 1) * od], &mut c[k * cd..(k + 1) * cd]) {
                             return Err(PyValueError::new_err("このゲームは決定化に対応していない"));
                         }
                     }
@@ -376,7 +446,7 @@ pub(crate) mod py {
 
                 /// 局 i の今の局面と合法手の説明（JSON の文字列。おもちゃは空文字列）。
                 fn describe(&self, i: usize) -> PyResult<String> {
-                    self.core.envs.get(i).map(|e| e.describe()).ok_or_else(|| PyValueError::new_err("i が範囲外"))
+                    self.core.envs.get(i).map(|e| e.describe(&self.core.cfg)).ok_or_else(|| PyValueError::new_err("i が範囲外"))
                 }
             }
         };
@@ -386,16 +456,70 @@ pub(crate) mod py {
     define_vecenv!(ToyBigVecEnv, "ToyBigVecEnv", ToyGame<586, 387>);
     define_vecenv!(GravyVecEnv, "GravyVecEnv", crate::gravy_adapter::GravyEnv);
 
-    /// 方策の観測の区間の表 [(名前, 長さ, 最大値の目安)]（GravyVecEnv。長さの合計は OBS_DIM）。
+    /// 方策の観測の区間の表 [(名前, 長さ, 最大値の目安)]（GravyVecEnv。長さの合計は obs_dim）。view はカードのビュー
+    /// （名前か ID の列。None で全カード）。名前と並びはビューに依らず、カードの区間の長さだけが変わる。
     #[pyfunction]
-    fn gravy_obs_layout() -> Vec<(String, usize, u8)> {
-        gravy_engine::obs::obs_layout()
+    #[pyo3(signature = (view = None))]
+    fn gravy_obs_layout(view: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<(String, usize, u8)>> {
+        Ok(gravy_engine::obs::obs_layout_view(&view_arg(view)?))
     }
 
-    /// critic 用の追加の区間の表（長さの合計は COBS_DIM）。
+    /// critic 用の追加の区間の表（長さの合計は cobs_dim）。
     #[pyfunction]
-    fn gravy_critic_layout() -> Vec<(String, usize, u8)> {
-        gravy_engine::obs::critic_layout()
+    #[pyo3(signature = (view = None))]
+    fn gravy_critic_layout(view: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<(String, usize, u8)>> {
+        Ok(gravy_engine::obs::critic_layout_view(&view_arg(view)?))
+    }
+
+    /// 観測＋critic の追加の区間の種類（gravy_obs_layout・gravy_critic_layout をつなげた並び）: "index"・"count"（カードの枚数、
+    /// 長さ = 幅、ローカル番号 l は l − 1）・"onehot"（長さ = 幅 + 1、0 = なし）・"equip"・"ally"。
+    #[pyfunction]
+    #[pyo3(signature = (view = None))]
+    fn gravy_obs_seg_kinds(view: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<&'static str>> {
+        use gravy_engine::obs::*;
+        let v = view_arg(view)?;
+        Ok(seg_kinds(&v, true)
+            .into_iter()
+            .chain(seg_kinds(&v, false))
+            .map(|k| match k {
+                SEG_COUNT => "count",
+                SEG_ONEHOT => "onehot",
+                SEG_EQUIP => "equip",
+                SEG_ALLY => "ally",
+                _ => "index",
+            })
+            .collect())
+    }
+
+    /// カードのビューの情報（dict）: cards（ローカル番号の順のカードの名前。0 = なし は ""、ビューが全カードでなければ末尾に
+    /// "<other>"）、ids（同じ並びのカード ID。その他は 0）、n・width・is_all、equip_cards・ally_cards（装備・Ally の one-hot に並ぶ
+    /// カードのローカル番号）、obs_dim・cobs_dim・n_actions。
+    #[pyfunction]
+    #[pyo3(signature = (view = None))]
+    fn gravy_view_info<'py>(py: Python<'py>, view: Option<&Bound<'_, PyAny>>) -> PyResult<Bound<'py, PyDict>> {
+        let v = view_arg(view)?;
+        let mut names = vec![String::new()];
+        let mut ids = vec![0u8];
+        for &c in v.cards() {
+            names.push(gravy_engine::cards_gen::CARDS[c as usize].id.to_string());
+            ids.push(c);
+        }
+        if !v.is_all() {
+            names.push("<other>".into());
+            ids.push(0);
+        }
+        let d = PyDict::new(py);
+        d.set_item("cards", names)?;
+        d.set_item("ids", ids)?;
+        d.set_item("n", v.n())?;
+        d.set_item("width", v.width())?;
+        d.set_item("is_all", v.is_all())?;
+        d.set_item("equip_cards", v.equip_cards().iter().map(|&c| v.loc(c)).collect::<Vec<u8>>())?;
+        d.set_item("ally_cards", v.ally_cards().iter().map(|&c| v.loc(c)).collect::<Vec<u8>>())?;
+        d.set_item("obs_dim", gravy_engine::obs::obs_dim(&v))?;
+        d.set_item("cobs_dim", gravy_engine::obs::cobs_dim(&v))?;
+        d.set_item("n_actions", v.n_actions())?;
+        Ok(d)
     }
 
     /// A_CHOOSE のゾーンの名前（docs/TALISHAR_PROTOCOL.md §4 の zone と同じ綴り。engine の snapshot.rs の zone_name は非公開なので写し。
@@ -429,9 +553,19 @@ pub(crate) mod py {
     /// 引数は、カードの行動（hand・item・grave・to_arsenal・pitch_to_deck）はカード名、`choose` は `ゾーン名:カード名`、
     /// 他（スロット・対象・ボタン・並び・効果 ID）は番号。数としての引数は `action_table()` の列から取る（名前を解析しない）。
     #[pyfunction]
-    fn gravy_action_name(i: usize) -> String {
+    #[pyo3(signature = (i, view = None))]
+    fn gravy_action_name(i: usize, view: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
+        Ok(action_name(&view_arg(view)?, i))
+    }
+
+    fn action_name(v: &gravy_engine::view::CardView, i: usize) -> String {
         use gravy_engine::types::*;
-        let a = Action::from_index(i);
+        let a = v.from_index(i);
+        // 「その他」の番号（ビューが全カードでないとき。合法手には出ない）
+        let t = v.action_table_row(i);
+        if t.2 >= 0 && t.2 as usize == v.width() && !v.is_all() {
+            return format!("{}:<other>", kind_name(a.kind()));
+        }
         let k = a.kind();
         let kind = kind_name(k);
         match k {
@@ -445,15 +579,18 @@ pub(crate) mod py {
         }
     }
 
-    /// エンジンの行動番号の表 `types::action_table()` そのもの: int32 の (N_ACTIONS, 4) =
-    /// (種類 A_*, ゾーン Z_* か −1, カード ID か −1, その他の引数（スロット・対象・ボタン・並び・効果 ID）か −1)。
+    /// エンジンの行動番号の表 `CardView::action_table()` そのもの: int32 の (n_actions, 4) =
+    /// (種類 A_*, ゾーン Z_* か −1, カードのローカル番号か −1, その他の引数（スロット・対象・ボタン・並び・効果 ID）か −1)。
+    /// view はカードのビュー（None で全カード。ローカル番号 = カード ID）。
     #[pyfunction]
-    fn action_table<'py>(py: Python<'py>) -> Bound<'py, PyArray2<i32>> {
-        let v: Vec<Vec<i32>> = gravy_engine::types::action_table()
+    #[pyo3(signature = (view = None))]
+    fn action_table<'py>(py: Python<'py>, view: Option<&Bound<'_, PyAny>>) -> PyResult<Bound<'py, PyArray2<i32>>> {
+        let v: Vec<Vec<i32>> = view_arg(view)?
+            .action_table()
             .into_iter()
             .map(|(k, z, c, o)| vec![k as i32, z as i32, c as i32, o as i32])
             .collect();
-        PyArray2::from_vec2(py, &v).expect("表の形")
+        Ok(PyArray2::from_vec2(py, &v).expect("表の形"))
     }
 
     /// エンジンのカード表（添字 = カード ID。添字 0 は「なし」で id は空文字列）。各行は dict:
@@ -558,6 +695,8 @@ pub(crate) mod py {
         m.add_class::<crate::pool::py::RolloutPool>()?;
         m.add_function(wrap_pyfunction!(gravy_obs_layout, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_critic_layout, m)?)?;
+        m.add_function(wrap_pyfunction!(gravy_obs_seg_kinds, m)?)?;
+        m.add_function(wrap_pyfunction!(gravy_view_info, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_action_name, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_validate_deck, m)?)?;
         m.add_function(wrap_pyfunction!(gravy_card_ids, m)?)?;
