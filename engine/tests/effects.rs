@@ -45,8 +45,8 @@ fn obs_and_effect_tables_unchanged() {
 }
 
 // v3（Viserai の土台）: カードの表が 198 種に（NC）、末尾に v3. の区間（Runechant の数・誘発、変身、Gate・失ったライフの数、秘術ダメージ）。
-// v2 の値は OBS_DIM 5808・layout 0x74a250b7390044d6（効果の表は変わらない）
-const OBS_DIM_BEFORE: usize = 9198;
-const LAYOUT_BEFORE: u64 = 0xb511ba187b6ed45b;
-// v3 担当 A: 効果 121・122（Murmuring Gloomblade の Usurp）を足した。前の値は 0xf809c538ccc1e4d8
-const EFFECTS_BEFORE: u64 = 0xb8043d0c67135892;
+// v2 の値は OBS_DIM 5808・layout 0x74a250b7390044d6。v3 の土台だけのときは 9198・0xb511ba187b6ed45b・効果 0xf809c538ccc1e4d8。
+// v3 のカード（担当 A〜E）: 効果を区間 G（B 11 種・C 5 種・D 4 種）と k1.（E 2 種）に足して 9198 → 9242
+const OBS_DIM_BEFORE: usize = 9242;
+const LAYOUT_BEFORE: u64 = 0x529357245ad12505;
+const EFFECTS_BEFORE: u64 = 0xb5e2e420de15dd11;

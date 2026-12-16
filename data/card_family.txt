@@ -183,3 +183,17 @@ permanent_interment_blue
 [viserai_k4]
 
 [viserai_k5]
+consuming_strength_yellow
+consuming_appetite_yellow
+depths_of_despair_blue
+swing_big_red
+soul_cleaver_red
+beckoning_hunger_yellow
+pound_of_flesh_blue
+wild_ride_red
+reckless_swing_blue
+nourishing_emptiness_red
+dyadic_carapace
+snapdragon_scalers
+reach_of_the_abyss
+seven_sin_nebula

@@ -1347,6 +1347,8 @@ impl Game {
 
     /// ResetCombatChainState: チェインを閉じる（残っているカードを墓地へ、装備をチェインから外す）。
     pub fn reset_combat_chain_state(&mut self) {
+        // CombatChainCloseAbilities（Constants.php:625-637）: リンクの順に各カードの「チェインが閉じたとき」（v3 K5: Reach of the Abyss）
+        cards::combat_chain_closing(self);
         // 攻撃中のリンクが残っていれば先に解決済みへ
         // 先に装備（Blade Break の破壊・Battleworn）、その後でカードを墓地へ（照合で確認した順）
         // v3: CombatChainClosedTriggers（Widespread。CombatChain.php:1648、装備の処理より先）が決定キューを積んだら、残ったカードを墓地へ

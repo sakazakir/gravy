@@ -218,3 +218,14 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
     エンジンは INTIMIDATE と BLOODDEBT の 2 つの誘発の順番を聞く（ORDERTRIGGERS）が、Talishar は聞かずに Blood Debt を解決する
     （levia_all_b 対 c_c の 48 局のうち 23 局、例 /tmp/vk/rec_c4 g3314 #19）。Gate の対象の同名カードの自動選択（上の「新しい記録で見つかった違い」の 1 つ目）も
     Viserai の対局で 4 局。
+## v3 K5（cards/viserai_k5.rs、担当 E、2026-12-16）
+
+- 未実装（implemented = false）: Consuming Appetite（Blasmophet, the Insatiable Hunger を AA・コスト 0・タップの攻撃にする。
+  AllyAbilities.php:688-720、CardDictionary.php:1176。Ally の能力の種類・コスト・タップの入口を状態つきにする必要がある）、
+  Swing Big（チェインが閉じたとき防御側が Quicken を作る: CombatChain.php:1382-1386。Quicken のトークンの処理がまだ無い。
+  閉じるときの入口 `cards::combat_chain_closing` は足した）、Nourishing Emptiness（Dominate: CombatChain.php:1470-1500 の
+  ブロックの制限がエンジンに無い。ヒット時の知性 +1: CurrentEffectAbilities.php:1940-1955 も）、Seven Sin Nebula（
+  CS_NumPlayedFromBanish の数がエンジンに無い: IARCards.php:1665-1671）。
+- Reach of the Abyss（IARCards.php:4688-4699）: Talishar は Remove 済み（もうチェインに無い）防御のカードも追放するが、
+  エンジンはチェインに残っているものだけ追放する（カードの保存のため）。記録ではまだ出ていない。
+- Dyadic Carapace の Arcane Barrier 2 は viserai::barrier_amount にあるが、記録（Levia・Gravy 相手）では秘術ダメージを受けないので照合されていない。

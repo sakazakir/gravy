@@ -139,6 +139,9 @@ pub fn grave_replaced(g: &mut Game, card: CardId, player: u8, from: u8) -> bool 
     if super::levia_k1::grave_replaced(g, card, player, from) {
         return true; // v2 K1: Mark of the Beast
     }
+    if g.feat & super::viserai_k5::FT_VISERAI_K5 != 0 && super::viserai_k5::grave_replaced(g, card, player, from) {
+        return true; // v3 K5: Depths of Despair
+    }
     if card == ENGULFING_SHADOWS_YELLOW {
         let pow = modified_power(g, card, player);
         g.banish_card(card, player, from, BM_NONE, player, pow);
@@ -300,6 +303,7 @@ fn layer_step_power(g: &Game, p: u8, c: CardId) -> i16 {
             // Exorcism は攻撃がチェインに乗るまで効果に残り、どのカードにも効く（IARCards.php:4820-4826）。
             // 層のステップの攻撃力にも入る（LayerStepPower、CombatChain.php:2195）
             super::levia_k3::E_EXOR => pow += 3,
+            id if super::viserai_k5::is_my_effect(id) => pow += super::viserai_k5::layer_step_effect_power(id), // v3 K5
             _ => {}
         }
     }

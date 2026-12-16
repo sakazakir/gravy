@@ -96,7 +96,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
     let p = l.player;
     match l.card {
         // 攻撃時の誘発（AddLayer TRIGGER … ATTACKTRIGGER。IARCards.php:1541-1543、7051-7054、7092-7095）
-        FEEDING_FRENZY_RED | FEEDING_FRENZY_BLUE | FEASTING_SHADOWBEAST_RED | BECKONING_HUNGER_RED => {
+        FEEDING_FRENZY_RED | FEEDING_FRENZY_BLUE | FEASTING_SHADOWBEAST_RED | BECKONING_HUNGER_RED | BECKONING_HUNGER_YELLOW => {
             g.add_layer(Layer { kind: LK_TRIGGER, player: p, card: l.card, ability: TR_K1_ATTACK, ..Default::default() });
         }
         _ => {}
@@ -112,7 +112,7 @@ pub fn hit_effects(g: &mut Game) {
     if a.from == F_PLAY || a.from == F_EQUIP {
         return;
     }
-    if matches!(a.card, RUMBLING_HUNGER_RED | RUMBLING_HUNGER_BLUE | BECKONING_HUNGER_RED) {
+    if matches!(a.card, RUMBLING_HUNGER_RED | RUMBLING_HUNGER_BLUE | BECKONING_HUNGER_RED | BECKONING_HUNGER_YELLOW) {
         g.add_layer(Layer { kind: LK_TRIGGER, player: g.main, card: a.card, ability: TR_K1_HIT, ..Default::default() });
     }
 }
@@ -122,7 +122,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
     let p = l.player;
     match (l.card, l.ability) {
         // IARCards.php:1545-1548、7056-7059、7097-7100
-        (FEEDING_FRENZY_RED | FEEDING_FRENZY_BLUE | FEASTING_SHADOWBEAST_RED | BECKONING_HUNGER_RED, TR_K1_ATTACK) => {
+        (FEEDING_FRENZY_RED | FEEDING_FRENZY_BLUE | FEASTING_SHADOWBEAST_RED | BECKONING_HUNGER_RED | BECKONING_HUNGER_YELLOW, TR_K1_ATTACK) => {
             levia_k2::banish_top(g, p);
         }
         // IARCards.php:7016-7023: このターンに 6 以上のパワーを追放していれば Blasmophet を作り、攻撃に go again
@@ -133,7 +133,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             }
         }
         // IARCards.php:1554-1556
-        (BECKONING_HUNGER_RED, TR_K1_HIT) => levia_k2::play_ally(g, p, BLASMOPHET_THE_INSATIABLE_HUNGER),
+        (BECKONING_HUNGER_RED | BECKONING_HUNGER_YELLOW, TR_K1_HIT) => levia_k2::play_ally(g, p, BLASMOPHET_THE_INSATIABLE_HUNGER),
         _ => {}
     }
 }
@@ -153,13 +153,20 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
 /// Cleave the Heavens・Blood Harvest・Fallen Herald・Consuming Lash（GetAbilityTypes "I,AA"。IARCards.php:1027、2423、6128、6601）。
 #[inline]
 pub fn modal(c: CardId) -> bool {
-    matches!(c, CLEAVE_THE_HEAVENS_RED | CLEAVE_THE_HEAVENS_BLUE | BLOOD_HARVEST | FALLEN_HERALD_YELLOW | CONSUMING_LASH_YELLOW)
+    matches!(c, CLEAVE_THE_HEAVENS_RED | CLEAVE_THE_HEAVENS_BLUE | BLOOD_HARVEST | FALLEN_HERALD_YELLOW | CONSUMING_LASH_YELLOW | CONSUMING_STRENGTH_YELLOW)
 }
 
 /// 能力（Instant）のコスト（CardCost: 能力なら Consuming Lash は 1、他は 0。IARCards.php:1042、2418、6149、6617）。
 #[inline]
 fn instant_cost(c: CardId) -> i8 {
-    (c == CONSUMING_LASH_YELLOW) as i8
+    needs_blasmo(c) as i8 // v3 K5: Consuming Strength も 1（IARCards.php:2369-2372）
+}
+
+/// 名前が 2 つあって Blasmophet をコントロールしていなければ先頭（Ability）だけになるカード（Lash IARCards.php:2431-2435、
+/// v3 K5: Consuming Strength IARCards.php:2378-2382）。
+#[inline]
+fn needs_blasmo(c: CardId) -> bool {
+    matches!(c, CONSUMING_LASH_YELLOW | CONSUMING_STRENGTH_YELLOW)
 }
 
 /// 選べる名前（GetEasyAbilityNames、CardDictionary.php:1306-1330）: bit0 Ability（手札からなら常に）、bit1 Attack（CanAttack）。
@@ -175,7 +182,7 @@ fn ability_names(g: &Game, p: u8, c: CardId, from: u8) -> u16 {
     }
     // GetEasyAbilityNames は名前を必ず 2 つ（"-" を含む）返すので、Blasmophet がいなければ先頭（Ability か "-"）だけになる:
     // 手札以外（アーセナル・追放）からは出せない（統合の記録 /tmp/integ/rec/gravy_k3_flexors_vs_levia_all_a/g80206 #82）
-    if c == CONSUMING_LASH_YELLOW && !controls_blasmo(g, p) {
+    if needs_blasmo(c) && !controls_blasmo(g, p) {
         names &= 1;
     }
     names
@@ -192,7 +199,7 @@ pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from:
     let attack_cost = ci(c).cost - levia::cost_reduction(g, p, c, from);
     if from != F_HAND {
         // Consuming Lash は Blasmophet がいないと手札以外からは名前が "-" だけになり出せない（ability_names）
-        return Some(main_ok && !(c == CONSUMING_LASH_YELLOW && !controls_blasmo(g, p)) && afford(attack_cost));
+        return Some(main_ok && !(needs_blasmo(c) && !controls_blasmo(g, p)) && afford(attack_cost));
     }
     if !super::instant_phase(phase) {
         return Some(false);
@@ -201,7 +208,7 @@ pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from:
         return Some(true);
     }
     // ボタンは自分の層を積んだ後に出る。今すでに層（解決ステップ以外）があれば Attack は残らない（CanAttack の層の数）
-    let attack = main_ok && !(c == CONSUMING_LASH_YELLOW && !controls_blasmo(g, p));
+    let attack = main_ok && !(needs_blasmo(c) && !controls_blasmo(g, p));
     Some(afford(instant_cost(c)) || (attack && afford(attack_cost)))
 }
 
@@ -256,6 +263,19 @@ pub fn process_ability(g: &mut Game, l: Layer) {
                 }
             } else {
                 g.add_effect(E_LASH, p, 0);
+            }
+        }
+        // v3 K5: IARCards.php:2357-2359（Lash と同じ AddCurrentTurnEffectNextAttack、効果は +2）
+        CONSUMING_STRENGTH_YELLOW => {
+            let id = viserai_k5::E_STRENGTH;
+            if is_layer_step(g) || g.n_chain > 0 {
+                let n = g.n_eff_cc as usize;
+                if n < g.eff_cc.len() {
+                    g.eff_cc[n] = Effect { id, player: p, uid: 0, active: false };
+                    g.n_eff_cc += 1;
+                }
+            } else {
+                g.add_effect(id, p, 0);
             }
         }
         _ => {}
