@@ -597,7 +597,7 @@ impl Game {
     /// ProcessInput mode 99 → PassInput
     pub fn pass_input(&mut self) {
         match self.phase {
-            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK | PH_STARTTURN | PH_ENDPHASE | PH_OPT | crate::cards::viserai_g::PH_VG_MULTI => {
+            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK | PH_STARTTURN | PH_ENDPHASE | PH_OPT | crate::cards::viserai_g::PH_VG_MULTI | crate::cards::viserai_k::PH_VK_SHOWDECK => {
                 self.continue_dq(Lr::Pass);
             }
             PH_YESNO => self.continue_dq(Lr::No),

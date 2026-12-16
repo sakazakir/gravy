@@ -334,7 +334,7 @@ pub fn normalize(&self, a: Action) -> Value {
     let id = |c: CardId| ci(c).id;
     match a.kind() {
         A_PASS => {
-            if g.phase == PH_OK {
+            if g.phase == PH_OK || g.phase == crate::cards::viserai_k::PH_VK_SHOWDECK {
                 json!({"t": "ok"})
             } else {
                 json!({"t": "pass"})

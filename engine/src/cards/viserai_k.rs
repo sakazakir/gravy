@@ -1,5 +1,6 @@
 //! v3（Viserai 対 Levia）3 回目の担当 K: Haunting Rendition（赤）、Shelter from the Storm（赤）。
-//! 未実装（implemented = false のまま）: Sinspeaker Gloomblade の MaySearchDeck、Painful Passage（engine/TODO.md）。
+//! Sinspeaker Gloomblade（赤）の追放からの攻撃時の誘発 MaySearchDeck（カードの他の処理は viserai_k1）。
+//! 未実装（implemented = false のまま）: Painful Passage（engine/TODO.md）。
 //!
 //! 根拠（Talishar、コミット b34ad12b）は各関数のコメントに ファイル:行 で書く。
 //! 番号の割り当て（/tmp/vk/COMMON3.md）: DQ の操作 OP_ 16..=19・6..=9、効果 E_ 236..=245、フェイズ PH 38・39（使っていない）。
@@ -19,10 +20,24 @@ pub use crate::effects::viserai_k::*; // 今ターンの効果の ID（E_*）は
 pub const OP_VK_STATIC: u8 = 16;
 /// DISCARDCARD HAND-<card> → CONVERTLAYERTOABILITY（p = カード。GameLogic.php:1160-1164、4154-4165）
 pub const OP_VK_DISCARD: u8 = 17;
+/// MaySearchDeck の BUTTONINPUT "Search,No_search"（CardSetters.php:1036-1043）
+pub const OP_VK_SEARCH_PROMPT: u8 = 18;
+/// MAYSEARCHDECK（GameLogic.php:3663-3684）: Runechant はデッキに無いので一致なし → デッキを見せて（MULTISHOWCARDSDECK）切り直す
+pub const OP_VK_SEARCH_DO: u8 = 19;
+/// SHUFFLEDECK
+pub const OP_VK_SHUFFLE: u8 = 6;
+
+/// MULTISHOWCARDSDECK（デッキを見せる。入力は OK = パスだけ。NetworkingLibraries.php:1721）
+pub const PH_VK_SHOWDECK: u8 = 38;
+/// 誘発の引数（Layer.ability）: Sinspeaker の ATTACKTRIGGER
+pub const TR_VK_SINSPEAK: u8 = 236;
+/// Search / No_search のボタン（BTN_MINE・BTN_THEIRS と同じ値。プロンプトのカードで区別する）
+pub const BTN_SEARCH: u8 = 2;
+pub const BTN_NO_SEARCH: u8 = 3;
 
 #[inline]
 pub fn is_my_op(op: u8) -> bool {
-    (16..=17).contains(&op)
+    (16..=19).contains(&op) || op == OP_VK_SHUFFLE
 }
 
 #[inline]
@@ -98,10 +113,27 @@ pub fn add_prepitch_dq(g: &mut Game, card: CardId, from: u8) {
     }
 }
 
-/// ボタンの名前（Shelter の 2 つ目は "Defense Reaction"）。
+/// ボタンの名前（Shelter の 2 つ目は "Defense_Reaction"、Sinspeaker の "Search"・"No_search"）。
 #[inline]
 pub fn button_label(g: &Game, b: u16) -> Option<&'static str> {
-    (g.pend_card == SHELTER_FROM_THE_STORM_RED && b == BTN_ATTACK as u16).then_some("Defense Reaction")
+    if g.prompt_card == SINSPEAKER_GLOOMBLADE_RED && (b == BTN_SEARCH as u16 || b == BTN_NO_SEARCH as u16) {
+        return Some(if b == BTN_SEARCH as u16 { "Search" } else { "No_search" });
+    }
+    (g.pend_card == SHELTER_FROM_THE_STORM_RED && b == BTN_ATTACK as u16).then_some("Defense_Reaction")
+}
+
+// ======================= Sinspeaker Gloomblade =======================
+/// PlayAbility（IARCards.php:1079-1082）: 追放からプレイしたら ATTACKTRIGGER。
+pub fn sinspeaker_play(g: &mut Game, l: Layer) {
+    if l.card == SINSPEAKER_GLOOMBLADE_RED && l.from == F_BANISH {
+        g.add_layer(Layer { kind: LK_TRIGGER, player: l.player, card: l.card, ability: TR_VK_SINSPEAK, ..Default::default() });
+    }
+}
+
+/// ProcessAttackTrigger（IARCards.php:1088-1090）: MaySearchDeck（Runechant を探す。CanRevealCards を妨げる効果はこのプールに無い）。
+pub fn sinspeaker_trigger(g: &mut Game, l: Layer) {
+    g.add_dq(OP_VK_SEARCH_PROMPT, l.player, 0, false);
+    g.add_dq(OP_VK_SEARCH_DO, l.player, 0, true);
 }
 
 /// GetResolvedAbilityType: 能力を選んだら "I"。
@@ -114,6 +146,33 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
     let p = f.player;
     match f.op {
         OP_VK_STATIC => Ret::Static(Lr::Num(f.p as i16)),
+        OP_VK_SEARCH_PROMPT => {
+            g.n_opts = 0;
+            for b in [BTN_SEARCH, BTN_NO_SEARCH] {
+                g.opts[g.n_opts as usize] = Opt::new(0, b as u16);
+                g.n_opts += 1;
+            }
+            g.prompt_card = SINSPEAKER_GLOOMBLADE_RED;
+            g.phase = PH_BUTTON;
+            Ret::Prompt
+        }
+        OP_VK_SEARCH_DO => {
+            if last == Lr::Num(BTN_SEARCH as i16) {
+                // 一致なし: FINDINDICES DECKTOPXINDICES → DECKCARDS → MULTISHOWCARDSDECK（デッキが空なら PASS で飛ぶ）→ SHUFFLEDECK（sub なし）
+                g.prepend_dq(OP_VK_SHUFFLE, p, 0, false);
+                if !g.p[p as usize].deck.is_empty() {
+                    g.n_opts = 0;
+                    g.prompt_card = SINSPEAKER_GLOOMBLADE_RED;
+                    g.phase = PH_VK_SHOWDECK;
+                    return Ret::Prompt;
+                }
+            }
+            Ret::Static(last)
+        }
+        OP_VK_SHUFFLE => {
+            g.shuffle_deck(p);
+            Ret::Static(last)
+        }
         OP_VK_DISCARD => {
             let card = f.p as CardId;
             g.add_graveyard_from(card, p, F_HAND, false);

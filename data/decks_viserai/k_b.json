@@ -1,0 +1,34 @@
+{
+  "name": "k_b（担当 K の照合用: f_a の Plundersong・Machinations・Vantom 青を Sinspeaker・Haunting・Shelter に。人間のリストではない）",
+  "hero": "viserai_the_forsaken",
+  "weapons": [
+    "seven_sin_nebula"
+  ],
+  "equip": [
+    "grasp_of_the_arknight",
+    "scabskin_leathers",
+    "spellbound_creepers"
+  ],
+  "deck": {
+    "cullingsong_gloomblade_red": 3,
+    "demonbound_gloomblade_blue": 3,
+    "demonbound_gloomblade_red": 3,
+    "bloodfrenzy_gloomblade_blue": 3,
+    "bloodfrenzy_gloomblade_red": 3,
+    "bloodsong_gloomblade_red": 3,
+    "swarming_gloomveil_red": 3,
+    "mordred_tide_red": 3,
+    "read_the_runes_red": 3,
+    "revel_in_runeblood_red": 3,
+    "malefic_incantation_red": 3,
+    "malefic_incantation_yellow": 3,
+    "spellblade_assault_blue": 3,
+    "pull_from_beyond_blue": 3,
+    "rites_of_nightfall_blue": 3,
+    "vantom_wraith_red": 3,
+    "murmuring_gloomblade_red": 3,
+    "sinspeaker_gloomblade_red": 3,
+    "haunting_rendition_red": 3,
+    "shelter_from_the_storm_red": 3
+  }
+}
