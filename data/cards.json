@@ -3815,7 +3815,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "sigil_of_suffering_red",
@@ -3953,7 +3953,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "soul_of_existence_purple",
@@ -4137,7 +4137,7 @@
         "ally_health": 20,
         "blood_debt": true,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "spoiled_skull",

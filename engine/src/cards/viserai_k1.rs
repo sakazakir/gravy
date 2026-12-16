@@ -249,7 +249,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                     g.eff[n - 1].active = true;
                 }
             }
-            // Sinspeaker の追放からの攻撃時の誘発（MaySearchDeck）は未実装（報告）
+            super::viserai_k::sinspeaker_play(g, l); // v3 担当 K: Sinspeaker の追放からの攻撃時の誘発
         }
         // ARCRuneblade.php:40-42
         SPELLBLADE_ASSAULT_BLUE | SPELLBLADE_ASSAULT_YELLOW => viserai::play_runechant(g, p, 2),
@@ -331,6 +331,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
     let p = l.player;
     let o = 1 - p;
     match (l.card, l.ability) {
+        (SINSPEAKER_GLOOMBLADE_RED, super::viserai_k::TR_VK_SINSPEAK) => super::viserai_k::sinspeaker_trigger(g, l), // v3 担当 K
         // IARCards.php:3602-3605: 相手が手札を 1 枚追放する（BanishFromHand。GAINACTIONPOINTS は相手のターンでないので何もしない）
         (CULLINGSONG_GLOOMBLADE_RED, TR_VK1_HIT) => {
             g.add_dq(OP_VK1_HAND_OPTS, o, 0, false);

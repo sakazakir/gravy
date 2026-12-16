@@ -254,6 +254,7 @@ pub fn phase_name(p: u8) -> &'static str {
         crate::cards::viserai_g::PH_VG_BOTTOM => "CHOOSEBOTTOM", // v3 担当 G
         crate::cards::viserai_g::PH_VG_MULTI => "MULTICHOOSETHEIRDISCARD", // v3 担当 G
         crate::cards::viserai_i::PH_I_MULTIBAN => "MULTICHOOSEBANISH", // v3 I: Spoiled Skull
+        crate::cards::viserai_k::PH_VK_SHOWDECK => "MULTISHOWCARDSDECK", // v3 担当 K: Sinspeaker
         _ => "?",
     }
 }

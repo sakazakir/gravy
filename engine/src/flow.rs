@@ -365,6 +365,10 @@ impl Game {
                     let o = 1 - f.player as usize;
                     self.p[o].vk1.dealt_opp = self.p[o].vk1.dealt_opp.saturating_add(dmg.clamp(0, 255) as u8);
                 }
+                // v3 担当 K: Shelter の「このダメージで使った」を戻す（CoreLogic.php:885-898。ダメージ 0 でも通る）
+                if self.feat & FT_VISERAI != 0 {
+                    cards::viserai_k::finalize_damage(self, f.player);
+                }
                 Ret::Static(Lr::Num(dmg))
             }
             OP_GOAGAIN | OP_GOESWHERE => {
@@ -501,7 +505,7 @@ impl Game {
         self.n_opts = 0;
         for i in 0..self.n_eff as usize {
             let e = self.eff[i];
-            if crate::effects::is_prevent(e.id) && e.player == f.player {
+            if crate::effects::is_prevent(e.id) && e.player == f.player && cards::viserai_k::usable(&e) {
                 self.opts[self.n_opts as usize] = Opt::new(Z_EFFECT, i as u16);
                 self.n_opts += 1;
             }
@@ -521,7 +525,9 @@ impl Game {
         let mut dmg = f.p as i16;
         if let Lr::Mz(Z_EFFECT, i) = last {
             if (i as usize) < self.n_eff as usize {
-                if cards::levia_k1::is_prevention(self.eff[i as usize].id) {
+                if cards::viserai_k::is_my_effect(self.eff[i as usize].id) {
+                    dmg -= cards::viserai_k::prevent(self, i as usize, dmg); // v3 担当 K: Haunting Rendition・Shelter
+                } else if cards::levia_k1::is_prevention(self.eff[i as usize].id) {
                     dmg -= cards::levia_k1::prevent(self, i as usize, dmg); // v2 K1: Fallen Herald（残りの量まで）
                 } else {
                     self.remove_effect_at(i as usize);
@@ -591,7 +597,7 @@ impl Game {
     /// ProcessInput mode 99 → PassInput
     pub fn pass_input(&mut self) {
         match self.phase {
-            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK | PH_STARTTURN | PH_ENDPHASE | PH_OPT | crate::cards::viserai_g::PH_VG_MULTI => {
+            PH_INSTANT | PH_MAYCHOOSEMZ | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_OK | PH_STARTTURN | PH_ENDPHASE | PH_OPT | crate::cards::viserai_g::PH_VG_MULTI | crate::cards::viserai_k::PH_VK_SHOWDECK => {
                 self.continue_dq(Lr::Pass);
             }
             PH_YESNO => self.continue_dq(Lr::No),

@@ -290,6 +290,15 @@ effects! {
         /// （ROSShared.php:57,225-228、CurrentEffectAbilities.php:1842-1844）
         E_MACH = 161, "machinations_of_dominion_blue", MACHINATIONS_OF_DOMINION_BLUE, G("eff.machinations");
     }
+    /// v3 担当 K（cards/viserai_k.rs、範囲 236〜245）
+    mod viserai_k {
+        /// Haunting Rendition: 次のダメージを 2 まで防ぐ（残りが 2 のときに使うと Runechant）。uid = 残りの量
+        /// （CardLogic.php:1852-1854、CurrentEffectAbilities.php:1098-1100,1367-1375）。照合の名前は "-<残り>" つき
+        E_HAUNT = 236, "haunting_rendition_red", HAUNTING_RENDITION_RED, G("eff.haunting_rendition"), prevent;
+        /// Shelter from the Storm: ダメージ 1 回ごとに 1 防ぐ、3 回（CardLogic.php:1864-1866、CurrentEffectAbilities.php:1109-1111,
+        /// 1387-1393、CoreLogic.php:885-898）。uid = 名前の数 | NumUses << 8
+        E_SHELTER = 237, "shelter_from_the_storm_red", SHELTER_FROM_THE_STORM_RED, G("eff.shelter_from_the_storm"), prevent;
+    }
 }
 
 // ---------------- 表から作るもの（すべて const。実行時の確保なし） ----------------

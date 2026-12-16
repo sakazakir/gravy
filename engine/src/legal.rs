@@ -68,6 +68,7 @@ impl Game {
                 out.push(Action::new(A_NO, 0));
             }
             PH_OK => out.push(Action::PASS),
+            cards::viserai_k::PH_VK_SHOWDECK => out.push(Action::PASS), // v3 担当 K: MULTISHOWCARDSDECK
             PH_OPT => cards::v11_k2::legal_opt(self, out), // v1.1 K2
             cards::levia_k2::PH_K2_MULTI => cards::levia_k2::legal_multi(self, out), // v2 K2
             cards::viserai_g::PH_VG_MULTI => cards::viserai_g::legal_multi(self, out), // v3 担当 G
@@ -164,6 +165,9 @@ impl Game {
             }
             Z_EFFECT => {
                 let e = self.eff[o.idx() as usize];
+                if cards::viserai_k::is_my_effect(e.id) {
+                    return Some(cards::viserai_k::class_key(&e)); // v3 担当 K
+                }
                 let uses = if cards::levia_k1::is_prevention(e.id) { e.uid as u32 } else { 0 };
                 Some(e.id as u32 | uses << 8)
             }
