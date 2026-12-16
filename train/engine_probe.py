@@ -34,10 +34,11 @@ def _import(pyenv: str | None):
 def _card_lists(engine_dir: str) -> dict:
     """cards_gen.rs の ALLY_CARDS・EQUIP_CARDS（観測の Ally・装備のスロットの one-hot の並び）を ID の列で返す。"""
     src = open(os.path.join(engine_dir, "src", "cards_gen.rs"), encoding="utf-8").read()
-    consts = {m.group(1): int(m.group(2)) for m in re.finditer(r"^pub const ([A-Z0-9_]+): u8 = (\d+);", src, re.M)}
+    # カード ID は CardId（u16。以前の版は u8）
+    consts = {m.group(1): int(m.group(2)) for m in re.finditer(r"^pub const ([A-Z0-9_]+): (?:CardId|u8) = (\d+);", src, re.M)}
     out = {}
     for name in ("ALLY_CARDS", "EQUIP_CARDS"):
-        m = re.search(rf"^pub const {name}: \[u8; (\d+)\] = \[([^\]]*)\];", src, re.M)
+        m = re.search(rf"^pub const {name}: \[(?:CardId|u8); (\d+)\] = \[([^\]]*)\];", src, re.M)
         if m is None:
             raise ValueError(f"{name} が cards_gen.rs に無い")
         ids = [consts[x.strip()] for x in m.group(2).split(",") if x.strip()]

@@ -34,7 +34,7 @@ pub const TR_CS_ATTACK: u8 = 10; // Cheating Scoundrel の攻撃時の誘発（w
 pub const TR_CS_WAGER: u8 = 11; // wager の勝敗（Layer.idx = 勝者 0/1）
 
 #[inline]
-pub fn is_mine(c: u8) -> bool {
+pub fn is_mine(c: CardId) -> bool {
     family(c) == FAM_V11_K1 // data/card_family.txt の [v11_k1]
 }
 
@@ -49,7 +49,7 @@ pub fn is_my_op(op: u8) -> bool {
 }
 
 #[inline]
-fn pirate_ally_attack(card: u8, from: u8) -> bool {
+fn pirate_ally_attack(card: CardId, from: u8) -> bool {
     from == F_PLAY && is_ally_card(card) && ci(card).pirate
 }
 
@@ -73,7 +73,7 @@ pub fn combat_effect_active(g: &Game, id: u8) -> bool {
 // ======================= 合法手・コスト =======================
 /// IsPlayable の上書き（自分のカードだけ Some）。Skeletal Puppetry は手札に（自分以外の）Ally があれば
 /// 代替コスト（IARShared.php:195-202）で払えるので、資源が足りなくても出せる。
-pub fn hand_playable(g: &Game, p: u8, c: u8, _phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
+pub fn hand_playable(g: &Game, p: u8, c: CardId, _phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
     if c != SKELETAL_PUPPETRY_BLUE {
         return None;
     }
@@ -83,7 +83,7 @@ pub fn hand_playable(g: &Game, p: u8, c: u8, _phase: u8, main_ok: bool, from: u8
 
 /// コストの上書き: IsAlternativeCostPaid（CoreLogic.php:3661-3694、IARCards.php:6793-6801）。
 /// 代替コストの印（-PAID）があればコスト 0。
-pub fn play_cost(g: &Game, card: u8, _from: u8) -> Option<i8> {
+pub fn play_cost(g: &Game, card: CardId, _from: u8) -> Option<i8> {
     if card == SKELETAL_PUPPETRY_BLUE && g.has_effect(E_PUP_PAID, g.current) {
         return Some(0);
     }
@@ -92,7 +92,7 @@ pub fn play_cost(g: &Game, card: u8, _from: u8) -> Option<i8> {
 
 /// AddPrePitchDecisionQueue → DiscardAllyInstead（IARShared.php:195-202、IARCards.php:6789-6791）。
 /// 手札に Ally があれば、ピッチの前に「代わりに Ally を捨てるか」を MAYCHOOSEMULTIZONE で聞く（1 つでも聞く）。
-pub fn add_prepitch_dq(g: &mut Game, card: u8) {
+pub fn add_prepitch_dq(g: &mut Game, card: CardId) {
     let p = g.current;
     if card == SKELETAL_PUPPETRY_BLUE && hand_has_ally(g, p) {
         g.add_dq(OP_K1_PUP_OPTS, p, 0, false);
@@ -101,7 +101,7 @@ pub fn add_prepitch_dq(g: &mut Game, card: u8) {
 }
 
 /// 支払いの後: -PAID の印はコストの計算（IsAlternativeCostPaid）で消える。
-pub fn pay_additional_costs(g: &mut Game, _card: u8) {
+pub fn pay_additional_costs(g: &mut Game, _card: CardId) {
     let p = g.current;
     if g.n_eff > 0 {
         g.remove_effect(E_PUP_PAID, p);
@@ -110,7 +110,7 @@ pub fn pay_additional_costs(g: &mut Game, _card: u8) {
 
 // ======================= 攻撃 =======================
 /// 攻撃が始まったとき（OnAttackEffects、CurrentEffectAbilities.php:699-）。「次の攻撃」系の効果を当てる。
-pub fn on_attack(g: &mut Game, card: u8, from: u8) {
+pub fn on_attack(g: &mut Game, card: CardId, from: u8) {
     let m = g.main;
     let ally_attack = from == F_PLAY && is_ally_card(card);
     let pirate_ally = ally_attack && ci(card).pirate;
@@ -193,7 +193,7 @@ fn process_wager(g: &mut Game, won: u8) {
         g.add_dq(OP_C_YESNO, m, 0, false);
         g.add_dq(OP_C_NOPASS, m, 0, true);
         // PummelHit($mainPlayer, true): FINDINDICES HAND（subsequent）→ MAYCHOOSEHAND → MULTIREMOVEHAND → DISCARDCARD HAND
-        g.add_dq(OP_K1_MAYHAND, m, CHEATING_SCOUNDREL_RED as u16, true);
+        g.add_dq(OP_K1_MAYHAND, m, CHEATING_SCOUNDREL_RED, true);
         g.add_dq(OP_K1_DISCARD, m, 0, true);
         g.add_dq(OP_K1_WINWAGER, m, m as u16, true);
         g.add_dq(OP_C_ELSE, m, 0, false);
@@ -226,7 +226,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
         }
         // WTRShared.php:366-368 → BottomDeck(may, shouldDraw)（CardLogic.php:46-64）
         SINK_BELOW_RED => {
-            g.add_dq(OP_K1_MAYHAND, p, SINK_BELOW_RED as u16, false);
+            g.add_dq(OP_K1_MAYHAND, p, SINK_BELOW_RED, false);
             g.add_dq(OP_K1_SINK_DO, p, 0, true);
         }
         // IARCards.php:6776-6778
@@ -268,7 +268,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
 
 // ======================= 決定キュー =======================
 /// 手札の i 枚目を捨てる（DISCARDCARD "HAND"、GameLogic.php:1160-1163。$from = HAND）。
-fn discard_hand(g: &mut Game, p: u8, i: usize) -> u8 {
+fn discard_hand(g: &mut Game, p: u8, i: usize) -> crate::types::CardId {
     let pl = p as usize;
     if i >= g.p[pl].hand.len() {
         return 0;
@@ -282,7 +282,7 @@ fn discard_hand(g: &mut Game, p: u8, i: usize) -> u8 {
 
 use super::v11_k4::put_hand_card_on_bottom;
 
-fn k1_prompt(g: &mut Game, phase: u8, card: u8) -> Ret {
+fn k1_prompt(g: &mut Game, phase: u8, card: CardId) -> Ret {
     g.phase = phase;
     g.prompt_card = card;
     Ret::Prompt
@@ -298,8 +298,8 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if n == 0 {
                 return Ret::Static(Lr::Pass);
             }
-            set_opts(g, (0..n).map(|i| Opt { zone: Z_MYHAND, idx: i as u8 }));
-            k1_prompt(g, PH_MAYCHOOSEHAND, f.p as u8)
+            set_opts(g, (0..n).map(|i| Opt::new(Z_MYHAND, i as u16)));
+            k1_prompt(g, PH_MAYCHOOSEHAND, dq_card(f.p))
         }
         OP_K1_SINK_DO => match last {
             Lr::Mz(Z_MYHAND, i) => {
@@ -343,8 +343,8 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         }
         OP_K1_CHOOSETRIG => {
             g.n_opts = 2;
-            g.opts[0] = Opt { zone: 0, idx: BTN_MINE };
-            g.opts[1] = Opt { zone: 0, idx: BTN_THEIRS };
+            g.opts[0] = Opt::new(0, BTN_MINE as u16);
+            g.opts[1] = Opt::new(0, BTN_THEIRS as u16);
             k1_prompt(g, PH_CHOOSETRIG, 0)
         }
         OP_K1_LOOTA_OPTS => {
@@ -352,7 +352,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 return Ret::Static(Lr::Pass);
             }
             g.n_opts = 1;
-            g.opts[0] = Opt { zone: Z_THEIRARS, idx: 0 };
+            g.opts[0] = Opt::new(Z_THEIRARS, 0);
             k1_prompt(g, PH_CHOOSEMZ, LOOT_THE_ARSENAL_BLUE)
         }
         OP_K1_LOOTA_DO => {

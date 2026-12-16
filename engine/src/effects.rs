@@ -7,7 +7,7 @@
 //! - ダメージを防ぐ効果（PROCESSDAMAGEPREVENTION の選択肢、行動 A_EFFECT で選ぶ）の印
 //!
 //! 行の形: `定数名 = ID, "Talishar の名前", 元のカード（cards_gen の定数）, 観測の区間[("観測の名前")] [, prevent];`
-//! - ID は観測と行動番号に効くので、既存の値は変えない。新しい効果は空いている ID を使う（1..=127。効果の観測の表の大きさ。`Game::ctx` は u16 で CTX_EFFECT = 0x100 なので印とは重ならない）。
+//! - ID は観測と行動番号に効くので、既存の値は変えない。新しい効果は空いている ID を使う（1..=127。効果の観測の表の大きさ。`Game::ctx` は u16 で CTX_EFFECT = 0x1000 なのでカード ID・印とは重ならない）。
 //! - 観測の区間: `G`（全体の効果。区間 eff.*）・`V2`（v2.*）・`K1`（k1.*）・`K3`（v2k3.*）は名前を付ける。`K2` は obs.rs の
 //!   v2 K2 の区間が個別に数える（名前なし）。区間の並び（= 観測の並び）はこの表の行の順なので、区間の途中に行を挟まない
 //!   （新しい区間を足すときは obs.rs に区間を足し、OBS_DIM が変わることを学習側に知らせる）。
@@ -43,7 +43,7 @@ pub struct EffDef {
     /// Talishar の効果の名前（currentTurnEffects の ID）
     pub name: &'static str,
     /// 元のカード
-    pub card: u8,
+    pub card: crate::types::CardId,
     pub obs: Obs,
     /// 観測の名前（`K2` は空）
     pub obs_name: &'static str,
@@ -269,8 +269,8 @@ pub const NAME: [&str; 256] = {
 };
 
 /// 効果 ID → 元のカード（無い ID は 0）。
-pub const CARD: [u8; 256] = {
-    let mut t = [0u8; 256];
+pub const CARD: [crate::types::CardId; 256] = {
+    let mut t = [0 as crate::types::CardId; 256];
     let mut i = 0;
     while i < EFFECTS.len() {
         t[EFFECTS[i].id as usize] = EFFECTS[i].card;

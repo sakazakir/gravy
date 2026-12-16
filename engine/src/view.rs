@@ -3,8 +3,9 @@
 //! - ローカル番号: 0 = なし（カード ID 0）、1..=n = ビューに入れたカード（ID 順）、n+1 = 「その他」（ビューが全カードでないときだけ。
 //!   ビューに無いカードが現れたら（ありえない設定）debug では止め、release ではここに数える）。カードの区間の幅は `width()`
 //!   = n（+ その他）。全カードのビュー `CardView::all()`（`ALL_VIEW`）は ローカル番号 = カード ID で、観測は今までの NC の並びと同じ。
-//! - 表に無い ID（N_CARDS 以上。誘発の順番の鍵 251..=255 など）は `DROP`（観測では数えない。今までの `c <= NC` と同じ）。
-//! - 固定長・ヒープなし（glob→loc・loc→glob の [u8; 256] の表など）。観測の書き出しは表を 1 回引くだけ。
+//! - 表に無い ID（N_CARDS 以上。誘発の順番の鍵 ORDER_KEY_* など）は `DROP`（観測では数えない。今までの `c <= NC` と同じ）。
+//! - 固定長・ヒープなし（glob→loc・loc→glob の大きさ ID_TBL = N_CARDS + 1 の表など。表に無い ID は `tix` で最後の行に寄せるので
+//!   境界の確認が要らない）。ローカル番号は u16。観測の書き出しは表を 1 回引くだけ。
 //! - 行動番号: カードを引数に持つ種類（A_HAND・A_ITEM・A_GRAVE・A_TO_ARS・A_PDECK・A_CHOOSE のゾーン×カード・A_ALT の組×カード）の
 //!   区間の大きさを `card_block()` = 幅 + 1（ローカル番号 0..=幅）にする。規則の経路（legal・apply）は `Action`（グローバルのカード ID）
 //!   のままで、番号への変換（`index`・`from_index`）は呼ぶ側（pyenv）がする。
@@ -14,7 +15,7 @@ use crate::cards_gen::{ALLY_CARDS, CARDS, EQUIP_CARDS, N_CARDS};
 use crate::types::*;
 
 /// 表に無い ID（観測では数えない）。
-pub const DROP: u8 = 0xFF;
+pub const DROP: u16 = 0xFFFF;
 /// ビューの名前の列の印: 「その他」を置く / 置かない（`CardView::from_names`・`names`）。
 pub const OTHER_MARK: &str = "<other>";
 pub const NO_OTHER_MARK: &str = "<no-other>";
@@ -25,19 +26,19 @@ pub const MAX_VIEW_SLOT_CARDS: usize = 64;
 #[derive(Clone, Copy)]
 pub struct CardView {
     /// カード ID → ローカル番号（0 なし、1..=n、n+1 その他、DROP）
-    loc: [u8; 256],
-    /// ローカル番号 → カード ID（0 → 0、その他 → 0）
-    glob: [u8; 256],
+    loc: [u16; ID_TBL],
+    /// ローカル番号 → カード ID（0 → 0、その他 → 0）。ローカル番号は 0..=N_CARDS
+    glob: [CardId; ID_TBL],
     /// ビューのカードの数
-    n: u8,
+    n: u16,
     /// カードの区間の幅（n + その他）
-    w: u8,
+    w: u16,
     /// カード ID → 装備スロットの one-hot の添字（1 + ビューの装備の中の位置、それ以外は 1 + n_eq =「その他」）
-    eq: [u8; 256],
+    eq: [u8; ID_TBL],
     /// カード ID → Ally の one-hot の添字（ビューの Ally の中の位置、それ以外は n_al =「その他」）
-    al: [u8; 256],
-    eq_list: [u8; MAX_VIEW_SLOT_CARDS],
-    al_list: [u8; MAX_VIEW_SLOT_CARDS],
+    al: [u8; ID_TBL],
+    eq_list: [CardId; MAX_VIEW_SLOT_CARDS],
+    al_list: [CardId; MAX_VIEW_SLOT_CARDS],
     n_eq: u8,
     n_al: u8,
     /// 各種類の行動番号の先頭（start[k]..start[k+1] が種類 k）
@@ -49,8 +50,8 @@ pub const ALL: CardView = CardView::from_mask(&all_mask(), None);
 /// 全カードのビュー（参照用の static）。
 pub static ALL_VIEW: CardView = ALL;
 
-const fn all_mask() -> [bool; 256] {
-    let mut m = [false; 256];
+const fn all_mask() -> [bool; ID_TBL] {
+    let mut m = [false; ID_TBL];
     let mut c = 1;
     while c < N_CARDS {
         m[c] = true;
@@ -68,17 +69,17 @@ impl CardView {
     /// 入れるカードの印（添字 = カード ID、1..N_CARDS だけ見る）から作る。other は「その他」を置くか（None なら全カードでないときだけ）。
     /// 「その他」を置かないビューでは、ビューに無いカードは観測で数えず（DROP）、行動番号はカード 0 の番号に寄る（debug では止まる）。
     /// チェックポイントのビューを後から（カード表が増えた後でも）同じ形で作り直すために、置くかどうかを指定できる。
-    pub const fn from_mask(mask: &[bool; 256], other: Option<bool>) -> CardView {
-        let mut loc = [DROP; 256];
-        let mut glob = [0u8; 256];
+    pub const fn from_mask(mask: &[bool; ID_TBL], other: Option<bool>) -> CardView {
+        let mut loc = [DROP; ID_TBL];
+        let mut glob = [0 as CardId; ID_TBL];
         loc[0] = 0;
         let mut n = 0usize;
         let mut c = 1;
         while c < N_CARDS {
             if mask[c] {
                 n += 1;
-                loc[c] = n as u8;
-                glob[n] = c as u8;
+                loc[c] = n as u16;
+                glob[n] = c as CardId;
             }
             c += 1;
         }
@@ -91,13 +92,13 @@ impl CardView {
             let mut c = 1;
             while c < N_CARDS {
                 if !mask[c] {
-                    loc[c] = (n + 1) as u8;
+                    loc[c] = (n + 1) as u16;
                 }
                 c += 1;
             }
         }
         // 装備・Ally の one-hot（EQUIP_CARDS・ALLY_CARDS の並びのうちビューにあるもの）
-        let mut eq_list = [0u8; MAX_VIEW_SLOT_CARDS];
+        let mut eq_list = [0 as CardId; MAX_VIEW_SLOT_CARDS];
         let mut n_eq = 0usize;
         let mut i = 0;
         while i < EQUIP_CARDS.len() {
@@ -107,7 +108,7 @@ impl CardView {
             }
             i += 1;
         }
-        let mut al_list = [0u8; MAX_VIEW_SLOT_CARDS];
+        let mut al_list = [0 as CardId; MAX_VIEW_SLOT_CARDS];
         let mut n_al = 0usize;
         let mut i = 0;
         while i < ALLY_CARDS.len() {
@@ -117,8 +118,8 @@ impl CardView {
             }
             i += 1;
         }
-        let mut eq = [(1 + n_eq) as u8; 256];
-        let mut al = [n_al as u8; 256];
+        let mut eq = [(1 + n_eq) as u8; ID_TBL];
+        let mut al = [n_al as u8; ID_TBL];
         let mut i = 0;
         while i < n_eq {
             eq[eq_list[i] as usize] = (1 + i) as u8;
@@ -138,18 +139,18 @@ impl CardView {
             start[k + 1] = start[k] + b as u32;
             k += 1;
         }
-        CardView { loc, glob, n: n as u8, w: w as u8, eq, al, eq_list, al_list, n_eq: n_eq as u8, n_al: n_al as u8, start }
+        CardView { loc, glob, n: n as u16, w: w as u16, eq, al, eq_list, al_list, n_eq: n_eq as u8, n_al: n_al as u8, start }
     }
 
     /// カード ID の列から作る（順序・重複は問わない。ID 0 は無視）。トークン（TY_TOKEN）は常に全部入れる。
     /// 表に無い ID はエラー。「その他」は全カードでないときだけ置く。
-    pub fn from_ids(ids: &[u8]) -> Result<CardView, String> {
+    pub fn from_ids(ids: &[CardId]) -> Result<CardView, String> {
         CardView::from_ids_other(ids, None)
     }
 
     /// `from_ids` の「その他」を指定する版（None なら全カードでないときだけ）。
-    pub fn from_ids_other(ids: &[u8], other: Option<bool>) -> Result<CardView, String> {
-        let mut m = [false; 256];
+    pub fn from_ids_other(ids: &[CardId], other: Option<bool>) -> Result<CardView, String> {
+        let mut m = [false; ID_TBL];
         for &c in ids {
             if c == 0 {
                 continue;
@@ -228,22 +229,22 @@ impl CardView {
     }
     /// カード ID → ローカル番号（0 なし、1..=n、n+1 その他、DROP は表に無い ID）。
     #[inline(always)]
-    pub fn loc(&self, card: u8) -> u8 {
-        self.loc[card as usize]
+    pub fn loc(&self, card: CardId) -> u16 {
+        self.loc[tix(card)]
     }
     /// ローカル番号 → カード ID（0 と「その他」は 0）。
     #[inline]
-    pub fn glob(&self, l: usize) -> u8 {
-        self.glob[l & 255]
+    pub fn glob(&self, l: usize) -> CardId {
+        self.glob[l.min(ID_TBL - 1)]
     }
     /// ビューのカード（ローカル番号 1..=n の順のカード ID）。
-    pub fn cards(&self) -> &[u8] {
+    pub fn cards(&self) -> &[CardId] {
         &self.glob[1..=self.n as usize]
     }
     /// カードがビューに入っているか。
     #[inline]
-    pub fn contains(&self, card: u8) -> bool {
-        let l = self.loc[card as usize];
+    pub fn contains(&self, card: CardId) -> bool {
+        let l = self.loc[tix(card)];
         l != 0 && l != DROP && l <= self.n
     }
     /// 装備スロットの one-hot の長さ（なし・ビューの装備・その他）。
@@ -258,20 +259,20 @@ impl CardView {
     }
     /// 場にある装備のカード → 装備スロットの one-hot の添字（1 + 位置か「その他」）。
     #[inline(always)]
-    pub fn equip_idx(&self, card: u8) -> usize {
-        self.eq[card as usize] as usize
+    pub fn equip_idx(&self, card: CardId) -> usize {
+        self.eq[tix(card)] as usize
     }
     /// 場にある Ally のカード → Ally の one-hot の添字（位置か「その他」）。
     #[inline(always)]
-    pub fn ally_idx(&self, card: u8) -> usize {
-        self.al[card as usize] as usize
+    pub fn ally_idx(&self, card: CardId) -> usize {
+        self.al[tix(card)] as usize
     }
     /// 装備の one-hot に並ぶカード（ID）。
-    pub fn equip_cards(&self) -> &[u8] {
+    pub fn equip_cards(&self) -> &[CardId] {
         &self.eq_list[..self.n_eq as usize]
     }
     /// Ally の one-hot に並ぶカード（ID）。
-    pub fn ally_cards(&self) -> &[u8] {
+    pub fn ally_cards(&self) -> &[CardId] {
         &self.al_list[..self.n_al as usize]
     }
 
@@ -311,15 +312,17 @@ impl CardView {
         let s = self.start[k] as usize;
         let mul = CARD_BLOCK_MUL[k];
         if mul != 0 {
-            let hi = arg >> 8;
+            // 引数 = 区間の番号（A_CHOOSE のゾーン・A_ALT の組）<<CARD_BITS | カード
+            let hi = arg >> CARD_BITS;
+            let card = arg & CARD_MASK as usize;
             // 選択肢の番号そのものを引数に持つゾーン（Levia の許可の選択 Z_K2_MISC: モード 0..4）はカードとして引かない
             // （PR #30 レビュー 重大1: 小さいビューで別のモードが「その他」に重なっていた）
             if k == A_CHOOSE as usize && is_mode_zone(hi as u8) {
-                debug_assert!(arg & 255 < N_MODE_ARGS);
-                return s + hi * self.card_block() + (arg & 255).min(self.card_block() - 1);
+                debug_assert!(card < N_MODE_ARGS);
+                return s + hi * self.card_block() + card.min(self.card_block() - 1);
             }
-            let l = self.loc[arg & 255];
-            debug_assert!(l != DROP && l <= self.n, "ビューに無いカードの行動: kind {k} card {}", arg & 255);
+            let l = self.loc[tix(card as CardId)];
+            debug_assert!(l != DROP && l <= self.n, "ビューに無いカードの行動: kind {k} card {card}");
             let l = if l == DROP { 0 } else { l as usize };
             debug_assert!(hi < mul, "action arg out of block: kind {k} arg {arg}");
             s + (hi % mul) * self.card_block() + l
@@ -344,9 +347,9 @@ impl CardView {
             let cb = self.card_block();
             let (hi, lo) = (r / cb, r % cb);
             if k == A_CHOOSE as usize && is_mode_zone(hi as u8) {
-                return Action(((k as u32) << 16) | ((hi as u32) << 8) | lo as u32);
+                return Action(((k as u32) << 16) | ((hi as u32) << CARD_BITS) | lo as u32);
             }
-            Action(((k as u32) << 16) | ((hi as u32) << 8) | self.glob[lo] as u32)
+            Action(((k as u32) << 16) | ((hi as u32) << CARD_BITS) | self.glob[lo] as u32)
         } else {
             Action(((k as u32) << 16) | r as u32)
         }
@@ -364,20 +367,22 @@ impl CardView {
 
     /// action_table の 1 行（i < n_actions）。
     pub fn action_table_row(&self, i: usize) -> (u8, i16, i16, i16) {
-        let cb = self.card_block() as i16;
+        // 区間の中の位置 r は 16 ビットを超えうる（A_CHOOSE はカードの区間 × 16）ので usize で割ってから i16 に（各欄は区間の番号・ローカル番号で収まる）
+        let cb = self.card_block();
         let mut k = 0;
         while k + 1 < N_KINDS && self.start[k + 1] as usize <= i {
             k += 1;
         }
-        let r = (i - self.start[k] as usize) as i16;
+        let r = i - self.start[k] as usize;
+        let (hi, lo) = ((r / cb) as i16, (r % cb) as i16);
         let kk = k as u8;
         match kk {
-            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => (kk, -1, r, -1),
+            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => (kk, -1, r as i16, -1),
             // 番号そのものを引数に持つゾーン: カードの欄は -1、その他の引数に番号（ビューに依らない）
-            A_CHOOSE if is_mode_zone((r / cb) as u8) => (kk, r / cb, -1, r % cb),
-            A_CHOOSE => (kk, r / cb, r % cb, -1),
-            A_ALT => (kk, -1, r % cb, r / cb + 1),
-            A_EQUIP | A_ALLY | A_TARGET | A_BUTTON | A_ORDER | A_EFFECT | A_OPT => (kk, -1, -1, r),
+            A_CHOOSE if is_mode_zone(hi as u8) => (kk, hi, -1, lo),
+            A_CHOOSE => (kk, hi, lo, -1),
+            A_ALT => (kk, -1, lo, hi + 1),
+            A_EQUIP | A_ALLY | A_TARGET | A_BUTTON | A_ORDER | A_EFFECT | A_OPT => (kk, -1, -1, r as i16),
             _ => (kk, -1, -1, -1),
         }
     }

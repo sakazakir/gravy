@@ -29,7 +29,7 @@ pub const OP_DEALDAMAGE: u8 = 25; // DEALDAMAGE（ヒーローへの戦闘ダメ
 pub const OP_TRIGGERORDER: u8 = 26; // TRIGGERORDERING（誘発を層に積む）
 pub const OP_ORDERTRIGGERS: u8 = 27; // ORDERTRIGGERS プロンプト
 pub const OP_CHECKALLYDEATH: u8 = 28;
-pub const OP_GOAGAIN: u8 = 29; // Await ResolveGoAgain（p = カード | from<<8 | Instant<<12）
+pub const OP_GOAGAIN: u8 = 29; // Await ResolveGoAgain（p = game::dq_enc_dest: カード | from<<12 | Instant<<15）
 pub const OP_GOESWHERE: u8 = 30; // Await ResolveGoesWhere（同上）
 pub const OP_DMGPREV_OPTS: u8 = 31; // FINDINDICES DAMAGEPREVENTION → CHOOSEMULTIZONE（p = 残りのダメージ）
 pub const OP_DMGPREV_DO: u8 = 32; // PROCESSDAMAGEPREVENTION（p = 残りのダメージ）
@@ -321,7 +321,7 @@ impl Game {
                 self.n_opts = 0;
                 for (b, bit) in [(BTN_INSTANT, 1u16), (BTN_ATTACK, 2u16)] {
                     if f.p & bit != 0 {
-                        self.opts[self.n_opts as usize] = Opt { zone: 0, idx: b };
+                        self.opts[self.n_opts as usize] = Opt::new(0, b as u16);
                         self.n_opts += 1;
                     }
                 }
@@ -368,9 +368,9 @@ impl Game {
                 let l = Layer {
                     kind: LK_CARD,
                     player: f.player,
-                    card: f.p as u8,
-                    from: ((f.p >> 8) & 7) as u8,
-                    ability: if f.p & (1 << 12) != 0 { BTN_INSTANT } else { AB_NONE },
+                    card: dq_card(f.p),
+                    from: dq_from(f.p),
+                    ability: if dq_instant(f.p) { BTN_INSTANT } else { AB_NONE },
                     ..Default::default()
                 };
                 if f.op == OP_GOAGAIN {
@@ -396,10 +396,10 @@ impl Game {
             }
             OP_ORDER_PLAYER => self.order_player(f, last),
             OP_APPLYORDER => {
-                let mut seq = [0u8; 8];
+                let mut seq = [0 as CardId; 8];
                 let n = self.n_opts as usize;
                 for (i, o) in self.opts[..n].iter().enumerate() {
-                    seq[i] = o.idx;
+                    seq[i] = o.idx() as CardId;
                 }
                 if let Lr::Num(k) = last {
                     if let Some(perm) = order_permutation(&seq[..n], k as usize) {
@@ -463,10 +463,10 @@ impl Game {
             let l = self.layers[k];
             if l.kind == LK_PRETRIGGER && l.player == p && (self.n_opts as usize) < 8 {
                 let c = cards::v11_k3::order_key(&l); // v1.1 K3: WATERYGRAVE はカードと別の鍵
-                if !self.opts[..self.n_opts as usize].iter().any(|o| o.idx == c) {
+                if !self.opts[..self.n_opts as usize].iter().any(|o| o.idx() as CardId == c) {
                     uniq += 1;
                 }
-                self.opts[self.n_opts as usize] = Opt { zone: 0, idx: c };
+                self.opts[self.n_opts as usize] = Opt::new(0, c as u16);
                 self.n_opts += 1;
             }
         }
@@ -491,7 +491,7 @@ impl Game {
         for i in 0..self.n_eff as usize {
             let e = self.eff[i];
             if crate::effects::is_prevent(e.id) && e.player == f.player {
-                self.opts[self.n_opts as usize] = Opt { zone: Z_EFFECT, idx: i as u8 };
+                self.opts[self.n_opts as usize] = Opt::new(Z_EFFECT, i as u16);
                 self.n_opts += 1;
             }
         }
@@ -499,7 +499,7 @@ impl Game {
             return Ret::Static(Lr::Pass);
         }
         self.phase = PH_CHOOSEMZ;
-        self.prompt_card = cards::effect_card(self.eff[self.opts[0].idx as usize].id);
+        self.prompt_card = cards::effect_card(self.eff[self.opts[0].idx() as usize].id);
         Ret::Prompt
     }
 
@@ -557,11 +557,11 @@ impl Game {
     /// ApplyTriggerOrder（NetworkingLibraries.php:1655-1680）: 列の順に、そのカードの一番下の PRETRIGGER を TRIGGER にして一番上へ。
     /// 列の後ろほど上（先に解決）。
     #[inline(never)] // 層を全部なめるループが continue_dq に展開されると前置きが重くなる（callgrind）
-    fn apply_trigger_order(&mut self, p: u8, cards: &[u8]) {
+    fn apply_trigger_order(&mut self, p: u8, cards: &[CardId]) {
         for &c in cards {
             if let Some(k) = (0..self.n_layers as usize).rev().find(|&k| {
                 let l = self.layers[k];
-                l.kind == LK_PRETRIGGER && l.player == p && cards::v11_k3::order_key(&l) == c
+                l.kind == LK_PRETRIGGER && l.player == p && cards::v11_k3::order_key(&l) == c as CardId
             }) {
                 let mut l = self.layers[k];
                 l.kind = LK_TRIGGER;
@@ -746,7 +746,7 @@ impl Game {
 
     // ======================= カードのプレイ =======================
     /// 行動の入力からプレイを始める（ProcessInput の各 mode → PlayCard の 1 回目）。
-    pub fn play_card(&mut self, card: u8, from: u8, idx: u8) {
+    pub fn play_card(&mut self, card: CardId, from: u8, idx: u8) {
         self.layer_prio = [true, true];
         let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
         let cur = self.current;
@@ -891,7 +891,7 @@ impl Game {
     }
 
     /// P フェイズのピッチ（ProcessInput mode 27 → PlayCard（P））。手札からは呼び出し側で取り除く。
-    pub fn pitch_card(&mut self, card: u8) {
+    pub fn pitch_card(&mut self, card: CardId) {
         let cur = self.current;
         let pl = cur as usize;
         self.p[pl].res += ci(card).pitch;
@@ -1023,8 +1023,7 @@ impl Game {
                 // チェインに入る扱いにならず、攻撃カードでも手番側の墓地へ置かれる（B の自動パスだけを止めた Talishar で確かめた。tests/fixes.rs）。
                 let attack_stays = info.ty == TY_ATTACK && !(card == FEARLESS_CONFRONTATION_BLUE && self.ab_idx[self.main as usize] != BTN_ATTACK);
                 if from != F_EQUIP && from != F_PLAY && !attack_stays && card != TIP_THE_BARKEEP_BLUE && info.sub != SUB_ALLY && info.sub != SUB_AURA {
-                    let enc = card as u16 | (from as u16) << 8;
-                    self.add_dq(OP_GOESWHERE, self.main, enc, false);
+                    self.add_dq(OP_GOESWHERE, self.main, dq_enc_dest(card, from, false), false);
                     let m = self.main as usize;
                     self.p[m].card_adj = self.p[m].card_adj.saturating_add(1);
                 }
@@ -1051,7 +1050,7 @@ impl Game {
             cards::play_ability(self, l);
             // ResolveGoAgain と ResolveCard の行き先は決定キューに積まれ、PlayAbility の選択の後に起きる
             // （NetworkingLibraries.php:5053、CoreLogic.php:4688-4703 の Await）
-            let enc = l.card as u16 | (l.from as u16) << 8 | ((l.ability == BTN_INSTANT) as u16) << 12;
+            let enc = dq_enc_dest(l.card, l.from, l.ability == BTN_INSTANT);
             if !opened_chain {
                 self.add_dq(OP_GOAGAIN, player, enc, false);
             }
@@ -1097,7 +1096,7 @@ impl Game {
     }
 
     /// AddCombatChain
-    fn add_combat_chain(&mut self, card: u8, player: u8, from: u8, idx: u8) -> usize {
+    fn add_combat_chain(&mut self, card: CardId, player: u8, from: u8, idx: u8) -> usize {
         let i = self.n_chain as usize;
         if i < MAX_CHAIN {
             self.chain[i] = ChainCard { card, player, from, idx, pow_mod: 0, def_mod: 0, still_on_chain: true, link: self.links };
@@ -1130,14 +1129,14 @@ impl Game {
             if a.card == CHUM_FRIENDLY_FIRST_MATE_YELLOW
                 && self.eff[..self.n_eff as usize].iter().any(|e| e.id == E_CHUM && e.player == player && e.uid == a.uid)
             {
-                self.opts[self.n_opts as usize] = Opt { zone: Z_THEIRALLY, idx: i as u8 };
+                self.opts[self.n_opts as usize] = Opt::new(Z_THEIRALLY, i as u16);
                 self.n_opts += 1;
             }
         }
         if self.n_opts == 0 {
-            self.opts[0] = Opt { zone: 8, idx: 0 }; // THEIRCHAR-0
+            self.opts[0] = Opt::new(8, 0); // THEIRCHAR-0
             for i in 0..na {
-                self.opts[1 + i] = Opt { zone: Z_THEIRALLY, idx: i as u8 };
+                self.opts[1 + i] = Opt::new(Z_THEIRALLY, i as u16);
             }
             self.n_opts = num as u8;
         }
@@ -1571,16 +1570,16 @@ impl Game {
 
 /// ORDERTRIGGERS の選択肢（カードの列、重複あり）の「違う並び」の k 番目（添字の順列を辞書順に並べ、同じカードの列になるものは
 /// 最初の 1 つだけ数える）。k が範囲外なら None。合法手の列挙（legal.rs）と同じ数え方。
-pub fn order_permutation(cards: &[u8], k: usize) -> Option<[u8; 8]> {
+pub fn order_permutation(cards: &[CardId], k: usize) -> Option<[CardId; 8]> {
     let n = cards.len().min(8);
     let mut idx = [0usize; 8];
     for i in 0..n {
         idx[i] = i;
     }
-    let mut seen: [[u8; 8]; 24] = [[0; 8]; 24];
+    let mut seen: [[CardId; 8]; 24] = [[0; 8]; 24];
     let mut ns = 0usize;
     loop {
-        let mut cur = [0u8; 8];
+        let mut cur = [0 as CardId; 8];
         for i in 0..n {
             cur[i] = cards[idx[i]];
         }

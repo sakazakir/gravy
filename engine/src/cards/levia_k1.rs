@@ -28,7 +28,7 @@ pub const K1S_ATTACK: u16 = 1;
 /// PASSPARAMETER + BANISHCARD "HAND" + CONVERTLAYERTOABILITY（能力として使ったカードを追放し、層を能力にする）
 pub const K1S_ABILITY_BANISH: u16 = 2;
 #[inline]
-pub fn is_mine(c: u8) -> bool {
+pub fn is_mine(c: CardId) -> bool {
     family(c) == FAM_LEVIA_K1 // data/card_family.txt の [levia_k1]
 }
 
@@ -49,7 +49,7 @@ pub fn combat_effect_active(_g: &Game, id: u8) -> bool {
 
 /// 名前に "Blasmophet" を含む Ally（Unique の規則の Moniker、CardDictionary.php:4880-4885。ControlsBlasmo、IARShared.php:142-153）。
 #[inline]
-fn is_blasmo(c: u8) -> bool {
+fn is_blasmo(c: CardId) -> bool {
     matches!(c, BLASMOPHET_THE_INSATIABLE_HUNGER | BLASMOPHET_THE_SOUL_HARVESTER)
 }
 
@@ -81,7 +81,7 @@ pub fn attack_go_again(g: &Game, a: ChainCard) -> bool {
 /// AddGraveyardEffect の後の switch（CardSetters.php:836-839）: Mark of the Beast は墓地に置かれる代わりに追放（mod "NA" = 表向き）。
 /// $cardController は既定の ""（どの経路も渡していない）なので、どちらの墓地へ置かれるときも持ち主の追放領域へ。
 #[inline]
-pub fn grave_replaced(g: &mut Game, card: u8, player: u8, from: u8) -> bool {
+pub fn grave_replaced(g: &mut Game, card: CardId, player: u8, from: u8) -> bool {
     if card == MARK_OF_THE_BEAST_YELLOW {
         let pow = levia::modified_power(g, card, player);
         g.banish_card(card, player, from, BM_NONE, player, pow);
@@ -152,20 +152,20 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
 // ======================= 能力か攻撃かを選ぶカード（種類 "I,AA"） =======================
 /// Cleave the Heavens・Blood Harvest・Fallen Herald・Consuming Lash（GetAbilityTypes "I,AA"。IARCards.php:1027、2423、6128、6601）。
 #[inline]
-pub fn modal(c: u8) -> bool {
+pub fn modal(c: CardId) -> bool {
     matches!(c, CLEAVE_THE_HEAVENS_RED | CLEAVE_THE_HEAVENS_BLUE | BLOOD_HARVEST | FALLEN_HERALD_YELLOW | CONSUMING_LASH_YELLOW)
 }
 
 /// 能力（Instant）のコスト（CardCost: 能力なら Consuming Lash は 1、他は 0。IARCards.php:1042、2418、6149、6617）。
 #[inline]
-fn instant_cost(c: u8) -> i8 {
+fn instant_cost(c: CardId) -> i8 {
     (c == CONSUMING_LASH_YELLOW) as i8
 }
 
 /// 選べる名前（GetEasyAbilityNames、CardDictionary.php:1306-1330）: bit0 Ability（手札からなら常に）、bit1 Attack（CanAttack）。
 /// Consuming Lash は名前が 2 つあって Blasmophet をコントロールしていなければ先頭（Ability）だけ（IARCards.php:2431-2435。
 /// 文面とは逆に見えるが Talishar のとおり: Blasmophet がいないと手札からは攻撃として出せない）。
-fn ability_names(g: &Game, p: u8, c: u8, from: u8) -> u16 {
+fn ability_names(g: &Game, p: u8, c: CardId, from: u8) -> u16 {
     let mut names = 0u16;
     if from == F_HAND {
         names |= 1;
@@ -183,7 +183,7 @@ fn ability_names(g: &Game, p: u8, c: u8, from: u8) -> u16 {
 
 /// IsPlayable（この担当の能力を選ぶカードだけ Some）。手札からは Instant を出せる所ならいつでも（CanActivateAsInstant）、
 /// 攻撃としては他の攻撃アクションと同じ。strict では払える選び方が 1 つ以上あること（行き止まりの除外）。
-pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
+pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
     if !modal(c) {
         return None;
     }
@@ -212,7 +212,7 @@ pub fn button_instant_affordable(g: &Game) -> bool {
 
 /// コストの上書き（能力として使うとき）。
 #[inline]
-pub fn play_cost(card: u8, from: u8, ability: u8) -> Option<i8> {
+pub fn play_cost(card: CardId, from: u8, ability: u8) -> Option<i8> {
     if modal(card) && from == F_HAND && ability == BTN_INSTANT {
         Some(instant_cost(card))
     } else {
@@ -221,7 +221,7 @@ pub fn play_cost(card: u8, from: u8, ability: u8) -> Option<i8> {
 }
 
 /// AddPrePitchDecisionQueue（IARCards.php:1045-1062 など、windup HVYCards.php:39-60）。
-pub fn add_prepitch_dq(g: &mut Game, card: u8, from: u8) {
+pub fn add_prepitch_dq(g: &mut Game, card: CardId, from: u8) {
     let p = g.current;
     if from == F_HAND {
         let names = ability_names(g, p, card, from);

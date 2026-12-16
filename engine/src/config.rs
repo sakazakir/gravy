@@ -8,22 +8,22 @@ use serde_json::Value;
 
 #[derive(Clone, Debug, Default)]
 pub struct SideConfig {
-    pub hero: u8,
+    pub hero: CardId,
     /// v2: 武器（キャラクターの配列の hero の次。runner.php:48 の [hero, weapons, equip]）
-    pub weapons: Vec<u8>,
-    pub equip: Vec<u8>,
-    pub deck: Vec<u8>, // 先頭が一番上
-    pub hand: Vec<u8>,
+    pub weapons: Vec<CardId>,
+    pub equip: Vec<CardId>,
+    pub deck: Vec<CardId>, // 先頭が一番上
+    pub hand: Vec<CardId>,
     pub life: Option<i16>,
     /// 局面を作るための項目（runner.php の「Rig the zones」と同じ意味。シナリオ JSON だけ）。
     /// 墓地（置く順。AddGraveyard を通すので Gravy の「青が墓地に置かれた」の効果は付く。今ターンの数は 0 に戻す）
-    pub grave: Vec<u8>,
+    pub grave: Vec<CardId>,
     /// 表向きのアーセナル（Gravy は 1 枠なので最後の 1 枚が残る）
-    pub arsenal: Vec<u8>,
+    pub arsenal: Vec<CardId>,
     /// 場の Ally（出た順。出たばかりではなく、使える状態で置く）
-    pub allies: Vec<u8>,
+    pub allies: Vec<CardId>,
     /// v2: 追放（置く順。`(カード, 裏向き)`。runner.php は BanishCardForPlayer(…, "DECK", "DOWN" か "-") で置く）
-    pub banish: Vec<(u8, bool)>,
+    pub banish: Vec<(CardId, bool)>,
 }
 
 impl SideConfig {
@@ -61,7 +61,7 @@ pub fn allow_unimplemented_from_env() -> bool {
 
 /// 文字列 ID → カード ID。表に無いカードと、表にあっても効果が未実装のカード（`CardInfo.implemented` が false）は
 /// エラーにする（未実装のカードを黙って「効果なし」で動かさない）。
-pub fn implemented_card(s: &str) -> Result<u8, String> {
+pub fn implemented_card(s: &str) -> Result<CardId, String> {
     let id = card_by_id(s).ok_or_else(|| format!("unknown card {s}"))?;
     if !CARDS[id as usize].implemented && !ALLOW_UNIMPLEMENTED.load(std::sync::atomic::Ordering::Relaxed) {
         return Err(format!("card {s} is not implemented in the engine yet"));
@@ -69,7 +69,7 @@ pub fn implemented_card(s: &str) -> Result<u8, String> {
     Ok(id)
 }
 
-fn ids(v: &Value) -> Result<Vec<u8>, String> {
+fn ids(v: &Value) -> Result<Vec<CardId>, String> {
     let mut out = Vec::new();
     if let Some(a) = v.as_array() {
         for x in a {
@@ -145,7 +145,7 @@ impl Config {
 
     /// v2: 席ごとのデッキ JSON（p1 = s1、p2 = s2。Gravy 対 Levia）。同じデッキなら `from_deck_json` と同じ開始局面。
     pub fn from_deck_jsons(s1: &str, s2: &str, seed: u64) -> Result<Config, String> {
-        let side = |s: &str| -> Result<(u8, Vec<u8>, Vec<u8>, Vec<u8>), String> {
+        let side = |s: &str| -> Result<(CardId, Vec<CardId>, Vec<CardId>, Vec<CardId>), String> {
             let v: Value = serde_json::from_str(s).map_err(|e| e.to_string())?;
             let hero = implemented_card(v["hero"].as_str().ok_or("hero")?)?;
             let weapons = ids(&v["weapons"])?;
@@ -303,7 +303,7 @@ impl Game {
     }
 
     /// 切り混ぜの後のデッキ順を外から上書きする（Talishar の記録の再生・照合用）。枚数が違えば false。
-    pub fn set_deck_order(&mut self, p: u8, order: &[u8]) -> bool {
+    pub fn set_deck_order(&mut self, p: u8, order: &[CardId]) -> bool {
         let d = &mut self.p[p as usize].deck;
         if order.len() != d.len() {
             return false;
@@ -366,7 +366,7 @@ impl Game {
             }
             debug_assert!(bits == 0, "determinize: 威圧の追放が {MAX_INT} 枚を超える");
             const NB: usize = MAX_HAND + 1 + MAX_INT + MAX_DECK;
-            let mut pool = [0u8; NB];
+            let mut pool = [0 as CardId; NB];
             let mut np = 0;
             for &c in pl.hand.as_slice() {
                 pool[np] = c;
@@ -385,9 +385,9 @@ impl Game {
                 np += 1;
             }
             // 既知のカードを山から取り分ける
-            let mut rh = [0u8; MAX_HAND + 1];
+            let mut rh = [0 as CardId; MAX_HAND + 1];
             let mut nrh = 0;
-            let mut rd = [0u8; MAX_DECK];
+            let mut rd = [0 as CardId; MAX_DECK];
             let mut nrd = 0;
             for &c in k.khand.as_slice() {
                 if nrh < n_hs {
@@ -411,7 +411,7 @@ impl Game {
             }
             shuffle(&mut pool[..np], &mut rng);
             // 手札側 = 取り分け + 山の先頭、デッキ側 = 取り分け + 山の残り
-            let mut hs = [0u8; MAX_HAND + 1];
+            let mut hs = [0 as CardId; MAX_HAND + 1];
             hs[..nrh].copy_from_slice(&rh[..nrh]);
             let take_h = n_hs - nrh;
             hs[nrh..n_hs].copy_from_slice(&pool[..take_h]);
@@ -420,7 +420,7 @@ impl Game {
                 pl.banish.set(i as usize, pool[take_h + j]); // 威圧の枠は裏向きのまま
             }
             let take_h = take_h + n_int;
-            let mut ds = [0u8; MAX_DECK];
+            let mut ds = [0 as CardId; MAX_DECK];
             ds[..nrd].copy_from_slice(&rd[..nrd]);
             ds[nrd..n_ds].copy_from_slice(&pool[take_h..np]);
             debug_assert_eq!(nrd + np - take_h, n_ds);
@@ -454,7 +454,7 @@ impl Game {
 }
 
 #[inline]
-fn shuffle(x: &mut [u8], rng: &mut Rng) {
+fn shuffle(x: &mut [CardId], rng: &mut Rng) {
     for i in (1..x.len()).rev() {
         let j = rng.below(i + 1);
         x.swap(i, j);

@@ -5,7 +5,7 @@ use crate::game::*;
 use crate::types::*;
 use serde_json::{json, Value};
 
-fn id(c: u8) -> &'static str {
+fn id(c: CardId) -> &'static str {
     ci(c).id
 }
 
@@ -52,16 +52,16 @@ impl Game {
         let opts = &self.opts[..self.n_opts as usize];
         match self.phase {
             PH_CHOOSEHAND | PH_MAYCHOOSEHAND | PH_MAYCHOOSEDECK | PH_CHOOSEDECK => {
-                opts.iter().map(|o| o.idx.to_string()).collect::<Vec<_>>().join(",")
+                opts.iter().map(|o| o.idx().to_string()).collect::<Vec<_>>().join(",")
             }
             PH_CHOOSEMZ | PH_MAYCHOOSEMZ => opts
                 .iter()
                 .map(|o| {
-                    if o.zone == crate::cards::levia_k3::Z_K3 {
+                    if o.zone() == crate::cards::levia_k3::Z_K3 {
                         return crate::cards::levia_k3::mz_string(self, *o); // v2 K3
                     }
                     // MZ の添字は配列の要素数をかけた位置（DiscardPieces 3、ItemPieces 14、AllyPieces 15）
-                    let k = match o.zone {
+                    let k = match o.zone() {
                         Z_MYGRAVE | Z_THEIRGRAVE => 3,
                         Z_MYITEMS | Z_THEIRITEMS => 14,
                         Z_MYALLY | Z_THEIRALLY => 15,
@@ -69,13 +69,13 @@ impl Game {
                         crate::cards::levia_k2::Z_MYBANISH => 3, // v2 K2: BanishPieces
                         _ => 1,
                     };
-                    format!("{}-{}", zone_prefix(o.zone), o.idx as usize * k)
+                    format!("{}-{}", zone_prefix(o.zone()), o.idx() as usize * k)
                 })
                 .collect::<Vec<_>>()
                 .join(","),
             PH_BUTTON => {
                 let ability = if self.pend_from == F_HAND { "Ability" } else { "Instant" };
-                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if o.idx == BTN_INSTANT { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
+                opts.iter().map(|o| if let Some(l) = crate::cards::levia_k2::button_label(*o) { l } else if o.idx() == BTN_INSTANT as u16 { ability } else { "Attack" }).collect::<Vec<_>>().join(",")
             }
             _ => "-".to_string(),
         }
@@ -133,11 +133,11 @@ impl Game {
             // ORDERTRIGGERS の opts は Opt.idx が並べ替えの鍵（カード ID か v11_k3::ORDER_KEY_*）、BUTTONINPUT・CHOOSETRIGGERS の opts は
             // ゾーンの添字ではないので opt_card を通さない（v1.1: カード ID 24 以上を手札の添字として読んで範囲外になった。g42115 #73）。
             // 照合には使わない表示用
-            "option_cards": if matches!(self.phase, PH_BUTTON | crate::cards::v11_k1::PH_CHOOSETRIG) { Vec::new() } else { self.opts[..self.n_opts as usize].iter().map(|&o| if self.phase == PH_ORDERTRIG { crate::cards::v11_k3::order_key_name(o.idx) } else { id(self.opt_card(o)) }).collect::<Vec<_>>() },
+            "option_cards": if matches!(self.phase, PH_BUTTON | crate::cards::v11_k1::PH_CHOOSETRIG) { Vec::new() } else { self.opts[..self.n_opts as usize].iter().map(|&o| if self.phase == PH_ORDERTRIG { crate::cards::v11_k3::order_key_name(o.idx() as CardId) } else { id(self.opt_card(o)) }).collect::<Vec<_>>() },
         });
         for k in 0..2 {
             let p = &self.p[k];
-            let ids = |s: &[u8]| s.iter().map(|&c| id(c)).collect::<Vec<_>>();
+            let ids = |s: &[CardId]| s.iter().map(|&c| id(c)).collect::<Vec<_>>();
             let allies = p.allies();
             out[format!("p{}", k + 1)] = json!({
                 "life": p.life,
@@ -315,7 +315,7 @@ pub fn normalize(&self, a: Action) -> Value {
     let g = self;
     let p = g.current as usize;
     let arg = a.arg() as u8;
-    let id = |c: u8| ci(c).id;
+    let id = |c: CardId| ci(c).id;
     match a.kind() {
         A_PASS => {
             if g.phase == PH_OK {
@@ -325,9 +325,9 @@ pub fn normalize(&self, a: Action) -> Value {
             }
         }
         A_HAND => match g.phase {
-            PH_P => json!({"t": "pitch", "card": id(arg)}),
-            PH_B => json!({"t": "block", "from": "hand", "card": id(arg)}),
-            _ => json!({"t": "play", "from": "hand", "card": id(arg)}),
+            PH_P => json!({"t": "pitch", "card": id(a.card())}),
+            PH_B => json!({"t": "block", "from": "hand", "card": id(a.card())}),
+            _ => json!({"t": "play", "from": "hand", "card": id(a.card())}),
         },
         A_EQUIP => {
             let c = g.p[p].chr[arg as usize].card;
@@ -337,14 +337,14 @@ pub fn normalize(&self, a: Action) -> Value {
                 json!({"t": "ability", "zone": "char", "card": id(c)})
             }
         }
-        A_ITEM if arg == crate::cards_gen::GATE_TO_IARATHAEL => json!({"t": "aura", "card": id(arg)}), // v2 K2: オーラの起動
-        A_ITEM => json!({"t": "item", "card": id(arg)}),
+        A_ITEM if a.card() == crate::cards_gen::GATE_TO_IARATHAEL => json!({"t": "aura", "card": id(a.card())}), // v2 K2: オーラの起動
+        A_ITEM => json!({"t": "item", "card": id(a.card())}),
         A_ALLY if crate::cards::v11_k3::is_ally_slot_prompt(g) => json!({"t": "choose", "zone": "myally", "card": id(g.p[p].allies[arg as usize].card), "slot": arg}), // v1.1 K3
         A_ALLY => json!({"t": "ally", "slot": arg, "card": id(g.p[p].allies[arg as usize].card)}),
-        A_GRAVE => json!({"t": "play", "from": "grave", "card": id(arg)}),
+        A_GRAVE => json!({"t": "play", "from": "grave", "card": id(a.card())}),
         A_ARS_PLAY => json!({"t": "play", "from": "arsenal", "card": id(g.p[p].arsenal)}),
-        A_TO_ARS => json!({"t": "arsenal", "card": id(arg)}),
-        A_PDECK => json!({"t": "bottom", "card": id(arg)}),
+        A_TO_ARS => json!({"t": "arsenal", "card": id(a.card())}),
+        A_PDECK => json!({"t": "bottom", "card": id(a.card())}),
         A_YES => json!({"t": "yes"}),
         A_NO => json!({"t": "no"}),
         A_CHOOSE => {
@@ -352,7 +352,7 @@ pub fn normalize(&self, a: Action) -> Value {
             if let Some(v) = crate::cards::levia_k2::normalize_choose(g, z, c) { return v; } // v2 K2
             // 裏向きで出る「デッキの上」は行動番号にカードを持たない（legal.rs opt_action_card）。Talishar の入力との照合には
             // 選択肢が指すカードの名前を使う（記録の正規化入力は MYDECK-0 のカード名）
-            if let Some(o) = g.opts[..g.n_opts as usize].iter().find(|o| o.zone == z && g.is_hidden_deck_top(**o)) {
+            if let Some(o) = g.opts[..g.n_opts as usize].iter().find(|o| o.zone() == z && g.is_hidden_deck_top(**o)) {
                 if c == 0 {
                     c = g.opt_card(*o);
                 }
@@ -362,8 +362,8 @@ pub fn normalize(&self, a: Action) -> Value {
             if z == Z_MYALLY || z == Z_THEIRALLY {
                 // 選択肢の添字を slot に
                 for o in &g.opts[..g.n_opts as usize] {
-                    if o.zone == z && (g.opt_card(*o)) == c {
-                        v["slot"] = json!(o.idx);
+                    if o.zone() == z && (g.opt_card(*o)) == c {
+                        v["slot"] = json!(o.idx());
                         break;
                     }
                 }
@@ -381,16 +381,16 @@ pub fn normalize(&self, a: Action) -> Value {
         }
         A_ORDER => {
             let n = g.n_opts as usize;
-            let mut cards = [0u8; 8];
+            let mut cards = [0 as CardId; 8];
             for (i, o) in g.opts[..n].iter().enumerate() {
-                cards[i] = o.idx;
+                cards[i] = o.idx() as CardId;
             }
             let perm = crate::flow::order_permutation(&cards[..n], arg as usize).unwrap_or([0; 8]);
             json!({"t": "order", "cards": perm[..n].iter().map(|&c| crate::cards::v11_k3::order_key_name(c)).collect::<Vec<_>>()})
         }
         A_EFFECT => {
             // v2 K1: 引数は効果 ID の下 6 ビット。選択肢から元の効果を引く
-            let e = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone == Z_EFFECT).map(|o| g.eff[o.idx as usize].id).find(|&e| crate::effects::action_arg(e) == arg).unwrap_or(arg);
+            let e = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == Z_EFFECT).map(|o| g.eff[o.idx() as usize].id).find(|&e| crate::effects::action_arg(e) == arg).unwrap_or(arg);
             json!({"t": "choose", "zone": "effect", "card": id(crate::cards::effect_card(e))})
         }
         A_OPT => crate::cards::v11_k2::normalize_opt(g, arg), // v1.1 K2
@@ -401,7 +401,7 @@ pub fn normalize(&self, a: Action) -> Value {
                 (Action::choose(crate::cards::levia_k2::Z_MYBANISH, c), crate::cards::levia_k2::banish_play_pos(g, v, c).map(|x| x as i64))
             } else {
                 match g.alt_opt(v, c) {
-                    Some(o) => (g.opt_base_action(o), Some(o.idx as i64)),
+                    Some(o) => (g.opt_base_action(o), Some(o.idx() as i64)),
                     None => (a, None),
                 }
             };

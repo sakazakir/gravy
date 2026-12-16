@@ -9,7 +9,7 @@ use gravy_engine::game::*;
 use gravy_engine::types::*;
 use gravy_engine::{Config, Game};
 
-fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
+fn side(hand: &[CardId], deck: &[CardId]) -> SideConfig {
     SideConfig {
         hero: GRAVY_BONES_SHIPWRECKED_LOOTER,
         equip: vec![CARRION_CROWN, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, COMPASS_OF_SUNKEN_DEPTHS],
@@ -21,13 +21,13 @@ fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
 }
 
 /// p1 が先手で M にいる局面。デッキを省くと Murderous Rabble で 20 枚まで埋める。
-fn setup(h1: &[u8], h2: &[u8]) -> Game {
+fn setup(h1: &[CardId], h2: &[CardId]) -> Game {
     let fill = || vec![MURDEROUS_RABBLE_BLUE; 20];
     let c = Config { p: [side(h1, &fill()), side(h2, &fill())], first: 0, turn: 1 };
     Game::new(&c, 7)
 }
 
-fn put_ally(g: &mut Game, p: usize, card: u8) -> u16 {
+fn put_ally(g: &mut Game, p: usize, card: CardId) -> u16 {
     let uid = g.new_uid();
     g.p[p].add_ally(Ally { card, status: 2, life: ci(card).ally_health, tapped: false, uid, power: 0 });
     uid
@@ -91,7 +91,7 @@ fn max_ally_action_indices_do_not_overlap() {
         assert!(seen.insert(Action::new(A_TARGET, i).index()));
     }
     // 区間の外に出ていない（A_ALLY の 24 番目は A_GRAVE の先頭と違う、A_TARGET の 25 番目は A_BUTTON の先頭と違う）
-    assert!(!seen.contains(&Action::new(A_GRAVE, 1).index()));
+    assert!(!seen.contains(&Action::with_card(A_GRAVE, 1).index()));
     assert!(!seen.contains(&Action::new(A_BUTTON, 0).index()));
     assert!(Action::new(A_ALLY, MAX_ALLY as u8 - 1).index() < ACTION_START[A_ALLY as usize + 1]);
     assert!(Action::new(A_TARGET, MAX_ALLY as u8).index() < ACTION_START[A_TARGET as usize + 1]);
@@ -188,8 +188,8 @@ fn wailer_kills_oysten_order_triggers() {
         pay(&mut g);
         pass_until(&mut g, PH_ORDERTRIG, 1);
         assert_eq!(g.n_opts, 2);
-        assert_eq!(v11_k3::order_key_name(g.opts[0].idx), "oysten_heart_of_gold_yellow");
-        assert_eq!(v11_k3::order_key_name(g.opts[1].idx), "WATERYGRAVE");
+        assert_eq!(v11_k3::order_key_name(g.opts[0].idx() as CardId), "oysten_heart_of_gold_yellow");
+        assert_eq!(v11_k3::order_key_name(g.opts[1].idx() as CardId), "WATERYGRAVE");
         let l = legal(&g);
         assert_eq!(l.len(), 2);
         let json: Vec<String> = l.iter().map(|&a| g.normalize(a).to_string()).collect();
@@ -250,7 +250,7 @@ fn limpit_go_again_only_when_attacking() {
     assert_eq!(g.ap, 1);
 
     let mut g = setup(&[LIMPIT_HOP_A_LONG_YELLOW], &[]);
-    act(&mut g, Action::new(A_HAND, LIMPIT_HOP_A_LONG_YELLOW));
+    act(&mut g, Action::with_card(A_HAND, LIMPIT_HOP_A_LONG_YELLOW));
     pass_until(&mut g, PH_M, 0);
     assert_eq!(g.p[0].n_allies, 1);
     assert_eq!(g.ap, 0);
@@ -325,7 +325,7 @@ fn moray_power_counter() {
 fn moray_auto_target_self() {
     let mut g = setup(&[SALTWATER_SWELL_BLUE, SALTWATER_SWELL_BLUE], &[RIGGERMORTIS_YELLOW, SALTWATER_SWELL_BLUE]);
     put_ally(&mut g, 1, MORAY_LE_FAY_YELLOW);
-    act(&mut g, Action::new(A_HAND, SALTWATER_SWELL_BLUE));
+    act(&mut g, Action::with_card(A_HAND, SALTWATER_SWELL_BLUE));
     pay(&mut g);
     pass_until(&mut g, PH_INSTANT, 1);
     act(&mut g, ally(0));

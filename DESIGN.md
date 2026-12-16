@@ -40,7 +40,8 @@ train/          PyTorch。MLP の方策・価値、PPO（大バッチ）、自�
 
 1. **状態は固定長の POD**。`#[derive(Clone)]` で memcpy で複製できる（探索が 1 局面を数十 ns で分岐できる）。
    ヒープ（Vec・Box・String）を状態に入れない。ゾーンは上限つき固定長配列＋長さ。目標は 1 局 2 KB 以下。
-2. **カードは `u8` の ID**（1..=250。上限 `MAX_CARD_ID` = 250。裏向きの印は DZone の bitset、行動の引数のカードは 8 ビット。観測と行動番号は
+2. **カードは `CardId`（u16）の ID**（1..=0xFFB。上限 `MAX_CARD_ID` = 4091。裏向きの印は DZone の bitset、行動の引数・選択肢の添字のカードは 12 ビット、
+   0xFFC..=0xFFE は誘発の順番の鍵。観測と行動番号は
    その学習のカードの集合（`CardView`）だけで作る）。スタッツ表は
    `data/cards.json`（Talishar の関数から `dump_cards.php` で出す）から `tools/gen_cards.py` が `cards_gen.rs` を作る。各カードに
    `implemented`（効果を実装済みか）があり、未実装のカードを含むデッキはエンジンが拒否する（開発用の `GRAVY_ALLOW_UNIMPL=1` はバイナリだけ。VecEnv は必ず拒否）。

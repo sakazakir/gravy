@@ -95,10 +95,10 @@ pub(crate) mod py {
         let ids: Vec<i64> = v.extract().map_err(|_| PyValueError::new_err("view はカードの名前か ID の列（None で全カード）"))?;
         let mut b = Vec::with_capacity(ids.len());
         for x in ids {
-            if !(0..=255).contains(&x) {
+            if !(0..=gravy_engine::types::MAX_CARD_ID as i64).contains(&x) {
                 return Err(PyValueError::new_err(format!("カード ID {x} が範囲外")));
             }
-            b.push(x as u8);
+            b.push(x as gravy_engine::types::CardId);
         }
         CardView::from_ids(&b).map(Some).map_err(PyValueError::new_err)
     }
@@ -500,7 +500,7 @@ pub(crate) mod py {
     fn gravy_view_info<'py>(py: Python<'py>, view: Option<&Bound<'_, PyAny>>) -> PyResult<Bound<'py, PyDict>> {
         let v = view_arg(view)?;
         let mut names = vec![String::new()];
-        let mut ids = vec![0u8];
+        let mut ids = vec![0 as gravy_engine::types::CardId];
         for &c in v.cards() {
             names.push(gravy_engine::cards_gen::CARDS[c as usize].id.to_string());
             ids.push(c);
@@ -517,8 +517,8 @@ pub(crate) mod py {
         d.set_item("is_all", v.is_all())?;
         d.set_item("has_other", v.has_other())?;
         d.set_item("names", v.names())?;
-        d.set_item("equip_cards", v.equip_cards().iter().map(|&c| v.loc(c)).collect::<Vec<u8>>())?;
-        d.set_item("ally_cards", v.ally_cards().iter().map(|&c| v.loc(c)).collect::<Vec<u8>>())?;
+        d.set_item("equip_cards", v.equip_cards().iter().map(|&c| v.loc(c)).collect::<Vec<u16>>())?;
+        d.set_item("ally_cards", v.ally_cards().iter().map(|&c| v.loc(c)).collect::<Vec<u16>>())?;
         d.set_item("obs_dim", gravy_engine::obs::obs_dim(&v))?;
         d.set_item("cobs_dim", gravy_engine::obs::cobs_dim(&v))?;
         d.set_item("n_actions", v.n_actions())?;
@@ -546,7 +546,7 @@ pub(crate) mod py {
     }
 
     /// カード ID → Talishar のカード ID（表に無い ID は `#番号`）。
-    fn card_name(c: u8) -> String {
+    fn card_name(c: gravy_engine::types::CardId) -> String {
         match gravy_engine::cards_gen::CARDS.get(c as usize) {
             Some(x) if c != 0 => x.id.to_string(),
             _ => format!("#{c}"),
@@ -573,7 +573,7 @@ pub(crate) mod py {
         let k = a.kind();
         let kind = kind_name(k);
         match k {
-            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => format!("{kind}:{}", card_name(a.arg() as u8)),
+            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => format!("{kind}:{}", card_name(a.card())),
             // 裏向きで出る「デッキの上を破壊」（カードによらない番号。legal.rs opt_action_card）
             A_CHOOSE if a.zone() == Z_MYDECK && a.card() == 0 => format!("{kind}:mydeck:(top)"),
             // 番号そのもののゾーン（Levia の許可の選択）: モードの名前（PR #30 再レビュー 軽微2）

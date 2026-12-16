@@ -23,18 +23,18 @@ pub use crate::effects::levia::*; // 今ターンの効果の ID（E_*）は宣�
 /// Blood Debt の誘発の印（Layer.ability。Layer.card は 0、Layer.idx は数えた枚数）
 pub const TRIG_BLOOD_DEBT: u8 = 253;
 /// ORDERTRIGGERS の並べ替えの鍵（"BLOODDEBT"）
-pub const ORDER_KEY_BD: u8 = 0xFD;
+pub const ORDER_KEY_BD: CardId = 0xFFD;
 /// $EffectContext = "BLOODDEBT"（ProcessTrigger が誘発のパラメータにする）
-pub const CTX_BLOODDEBT: u16 = 0x2FD;
+pub const CTX_BLOODDEBT: u16 = CTX_SPECIAL | 2;
 
 #[inline]
-pub fn is_weapon(c: u8) -> bool {
+pub fn is_weapon(c: CardId) -> bool {
     ci(c).ty == TY_WEAPON
 }
 
 /// この担当が実装したカード（Levia の基本のカード）。
 #[inline]
-pub fn is_mine(c: u8) -> bool {
+pub fn is_mine(c: CardId) -> bool {
     family(c) == FAM_LEVIA // data/card_family.txt の [levia]
 }
 
@@ -69,7 +69,7 @@ pub fn highest_weapon_power(g: &Game, player: u8) -> i16 {
 /// ModifiedPowerValue（CardLogic.php:4554-4605）: チェインの外のカードのパワー（追放・捨てる・ピッチ・墓地の判定）。
 /// `*` のカードは CS_Num6PowBan（自分が 6 以上を追放した）を見る Diabolic Offering と、武器の最大の Rockyard Rodeo。
 /// アイテムの修正（ItemsPowerModifiers）はこのプールに無い。
-pub fn modified_power(g: &Game, c: u8, player: u8) -> i16 {
+pub fn modified_power(g: &Game, c: CardId, player: u8) -> i16 {
     let c = c;
     match c {
         DIABOLIC_OFFERING_BLUE => {
@@ -118,7 +118,7 @@ pub fn base_block(g: &Game, c: ChainCard) -> i16 {
 /// CardDiscarded（CardLogic.php:4520-4535）: 捨てたカードのパワーが 6 以上なら CS_Num6PowDisc。DISCARDCARD・DiscardCard・
 /// DiscardRandom の経路から呼ぶ（ADDDISCARD・MZADDZONE は捨てる扱いでない）。
 #[inline]
-pub fn card_discarded(g: &mut Game, p: u8, c: u8) {
+pub fn card_discarded(g: &mut Game, p: u8, c: CardId) {
     if modified_power(g, c, p) >= 6 {
         let x = &mut g.p[p as usize].num6_disc;
         *x = x.saturating_add(1);
@@ -127,7 +127,7 @@ pub fn card_discarded(g: &mut Game, p: u8, c: u8) {
 
 /// 追放したカードのパワーが 6 以上のとき（CardSetters.php:140-149）。Hooves of the Shadowbeast の誘発（levia_k3.rs）。
 #[inline]
-pub fn on_banish6(g: &mut Game, card: u8, player: u8) {
+pub fn on_banish6(g: &mut Game, card: CardId, player: u8) {
     levia_k3::on_banish6(g, card, player); // v2 K3: Hooves of the Shadowbeast
 }
 
@@ -135,7 +135,7 @@ pub fn on_banish6(g: &mut Game, card: u8, player: u8) {
 /// AddGraveyardEffect（CardSetters.php:832-835）: 墓地に置かれる代わりに別のことが起きるなら行って真を返す。
 /// Engulfing Shadows は代わりに持ち主の追放領域へ（PENCards.php:1545-1555、mod "NA"）。
 #[inline]
-pub fn grave_replaced(g: &mut Game, card: u8, player: u8, from: u8) -> bool {
+pub fn grave_replaced(g: &mut Game, card: CardId, player: u8, from: u8) -> bool {
     if super::levia_k1::grave_replaced(g, card, player, from) {
         return true; // v2 K1: Mark of the Beast
     }
@@ -171,7 +171,7 @@ fn grave_face_up(g: &Game, p: u8) -> usize {
 }
 
 /// IsPlayRestricted（CardDictionary.php:2576-2601）と RequiresDiscard の手札の枚数（CardDictionary.php:1887-1891）。
-pub fn play_restricted(g: &Game, p: u8, c: u8, from: u8) -> bool {
+pub fn play_restricted(g: &Game, p: u8, c: CardId, from: u8) -> bool {
     let me = &g.p[p as usize];
     match c {
         GRAVELING_GROWL_RED | GRAVELING_GROWL_YELLOW => me.num6_put == 0,
@@ -193,12 +193,12 @@ pub fn play_restricted(g: &Game, p: u8, c: u8, from: u8) -> bool {
 
 /// RequiresDiscard（CardDictionary.php:3557-）: 追加コストで手札を無作為に 1 枚捨てるカード。
 #[inline]
-pub fn requires_discard(c: u8) -> bool {
+pub fn requires_discard(c: CardId) -> bool {
     matches!(c, WRECKER_ROMP_BLUE | BLOODRUSH_BELLOW_YELLOW)
 }
 
 /// 手札・アーセナルのカード（この担当のカード）をプレイできるか。他のカードは None。
-pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
+pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
     if !is_mine(c) {
         return None;
     }
@@ -241,7 +241,7 @@ pub fn equip_playable(g: &Game, p: u8, i: usize, phase: u8, main_ok: bool, stric
 
 /// 装備の起動の種類（GetAbilityType。武器は AA、他は A）。
 #[inline]
-pub fn equip_ability_type(c: u8) -> u8 {
+pub fn equip_ability_type(c: CardId) -> u8 {
     if is_weapon(c) {
         AT_AA
     } else {
@@ -251,7 +251,7 @@ pub fn equip_ability_type(c: u8) -> u8 {
 
 /// 起動のコスト（AbilityCost）。
 #[inline]
-pub fn equip_cost(c: u8) -> i8 {
+pub fn equip_cost(c: CardId) -> i8 {
     match c {
         HEXAGORE_THE_DEATH_HYDRA => 2,
         GAUNTLETS_OF_TYRANNICAL_REX => 1,
@@ -261,13 +261,13 @@ pub fn equip_cost(c: u8) -> i8 {
 
 /// 起動の go again（AbilityHasGoAgain: Gauntlets SUPCards.php:1831、Sash ActivatedAbilities.php:19）。
 #[inline]
-pub fn equip_go_again(c: u8) -> bool {
+pub fn equip_go_again(c: CardId) -> bool {
     matches!(c, GAUNTLETS_OF_TYRANNICAL_REX | SAVAGE_SASH)
 }
 
 /// EquipPayAdditionalCosts: Gauntlets はタップ（SUPCards.php:1823）、Sash は破壊（CharacterAbilities.php:1249）、
 /// Hexagore・Scabskin は既定の「回数を 1 減らし、0 なら status 1」（runner で確認: Hexagore の status 2→1、piece 5 1→0）。
-pub fn pay_zone_costs_equip(g: &mut Game, c: u8, p: u8, i: usize) {
+pub fn pay_zone_costs_equip(g: &mut Game, c: CardId, p: u8, i: usize) {
     let pl = p as usize;
     match c {
         SAVAGE_SASH => g.destroy_character(p, i),
@@ -288,7 +288,7 @@ pub fn pay_zone_costs_equip(g: &mut Game, c: u8, p: u8, i: usize) {
 // ======================= コスト =======================
 /// LayerStepPower（CombatChain.php:2195-2214）の見積もり: 層のステップの攻撃のパワー（効果 + ModifiedPowerValue "LAYER"）。
 /// 層に積まれる前（合法手の判定）でも同じ式で求める。当たる効果は Bellow（Brute）と Gauntlets（どの攻撃にも）。
-fn layer_step_power(g: &Game, p: u8, c: u8) -> i16 {
+fn layer_step_power(g: &Game, p: u8, c: CardId) -> i16 {
     let mut pow = modified_power(g, c, p);
     for e in &g.eff[..g.n_eff as usize] {
         if e.player != p || e.active {
@@ -307,7 +307,7 @@ fn layer_step_power(g: &Game, p: u8, c: u8) -> i16 {
 }
 
 /// Savage Sash の効果で減るコスト（消費しない。合法手の判定とプレイ時のコストの両方）。
-pub fn cost_reduction(g: &Game, p: u8, c: u8, from: u8) -> i8 {
+pub fn cost_reduction(g: &Game, p: u8, c: CardId, from: u8) -> i8 {
     if from == F_EQUIP || from == F_PLAY || ci(c).ty != TY_ATTACK {
         return 0;
     }
@@ -320,7 +320,7 @@ pub fn cost_reduction(g: &Game, p: u8, c: u8, from: u8) -> i8 {
 
 /// プレイ時のコストの修正（CurrentEffectCostModifiers、NetworkingLibraries.php:2846）。負の値で減る。
 /// LayerStepPower は層のステップ（IsLayerStep）でなければ 0 なので、そのときは減らない。
-pub fn cost_modifier(g: &Game, card: u8, from: u8) -> i8 {
+pub fn cost_modifier(g: &Game, card: CardId, from: u8) -> i8 {
     if !is_layer_step(g) {
         return 0;
     }
@@ -342,7 +342,7 @@ pub fn random_banish3_gy(g: &mut Game, p: u8) -> u8 {
     if g.p[pl].grave.is_empty() {
         return 0;
     }
-    let mut taken = [0u8; 3];
+    let mut taken = [0 as CardId; 3];
     let mut n6 = 0u8;
     let mut dia = 0u8;
     let mut k = 0;
@@ -375,7 +375,7 @@ pub fn random_banish3_gy(g: &mut Game, p: u8) -> u8 {
 }
 
 /// PayAdditionalCosts（NetworkingLibraries.php:4035-4043 RequiresDiscard、4180-4199 RandomBanish3GY）。
-pub fn pay_additional_costs(g: &mut Game, card: u8, from: u8) {
+pub fn pay_additional_costs(g: &mut Game, card: CardId, from: u8) {
     if from == F_EQUIP || from == F_PLAY {
         return;
     }
@@ -434,7 +434,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
         (_, BLOODRUSH_BELLOW_YELLOW) => {
             // WTRShared.php:168-175
             g.add_effect(E_BELLOW, p, 0);
-            let d = l.target as u8;
+            let d = l.target as CardId; // 捨てたカード（上の pay の d）
             if d != 0 && modified_power(g, d, p) >= 6 {
                 g.add_effect(E_BELLOW_GA, p, 0);
                 g.draw(p, true);
@@ -459,7 +459,7 @@ pub fn take_naa_go_again(g: &mut Game, p: u8) -> bool {
 }
 
 /// 攻撃が始まったとき: 今ターンの効果をこの攻撃に当てる（mod.rs on_attack の末尾から）。
-pub fn on_attack(g: &mut Game, card: u8, _from: u8) {
+pub fn on_attack(g: &mut Game, card: CardId, _from: u8) {
     let m = g.main;
     let brute = ci(card).class & CL_BRUTE != 0;
     for k in 0..g.n_eff as usize {

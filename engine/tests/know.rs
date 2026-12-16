@@ -10,7 +10,7 @@ use gravy_engine::{Config, Game};
 
 const S_COMPASS: u8 = 5;
 
-fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
+fn side(hand: &[CardId], deck: &[CardId]) -> SideConfig {
     let mut d = deck.to_vec();
     while d.len() < 20 {
         d.push(JITTERY_BONES_BLUE);
@@ -25,7 +25,7 @@ fn side(hand: &[u8], deck: &[u8]) -> SideConfig {
     }
 }
 
-fn setup(h1: &[u8], d1: &[u8]) -> Game {
+fn setup(h1: &[CardId], d1: &[CardId]) -> Game {
     let c = Config { p: [side(h1, d1), side(&[], &[])], first: 0, turn: 1 };
     Game::new(&c, 7)
 }
@@ -74,7 +74,7 @@ fn onehot(o: &[u8], name: &str) -> Option<usize> {
     o[a..a + n].iter().position(|&x| x != 0)
 }
 
-fn count(o: &[u8], name: &str, card: u8) -> u8 {
+fn count(o: &[u8], name: &str, card: CardId) -> u8 {
     let (a, _) = seg(name);
     o[a + card as usize - 1]
 }
@@ -100,7 +100,7 @@ fn compass_is_seen_by_owner_only() {
 fn murderous_rabble_reveal_is_public_and_followed_into_hand() {
     // 上が Riggermortis（黄）のまま残る → 全員が知る → 終わりに引く → 「手札にあると知られている」
     let mut g = setup(&[MURDEROUS_RABBLE_BLUE], &[RIGGERMORTIS_YELLOW]);
-    act(&mut g, Action::new(A_HAND, MURDEROUS_RABBLE_BLUE));
+    act(&mut g, Action::with_card(A_HAND, MURDEROUS_RABBLE_BLUE));
     settle(&mut g);
     assert_eq!(g.p[0].kn.top_pub, 1, "Rabble の公開で上 1 枚を全員が知る");
     let o1 = pobs(&g, 1);
@@ -134,7 +134,7 @@ fn murderous_rabble_reveal_is_public_and_followed_into_hand() {
 fn saltwater_swell_reveal() {
     // 上が青ならピッチ置き場へ（デッキに残らない）、青でなければ公開されて上に残る
     let mut g = setup(&[SALTWATER_SWELL_BLUE, TIP_THE_BARKEEP_BLUE], &[RIGGERMORTIS_YELLOW]);
-    act(&mut g, Action::new(A_HAND, SALTWATER_SWELL_BLUE));
+    act(&mut g, Action::with_card(A_HAND, SALTWATER_SWELL_BLUE));
     while g.phase == PH_P {
         let mut l = ActionList::default();
         g.legal(&mut l);
@@ -145,7 +145,7 @@ fn saltwater_swell_reveal() {
     assert_eq!(g.p[0].kn.top_pub, 1);
 
     let mut g = setup(&[SALTWATER_SWELL_BLUE, TIP_THE_BARKEEP_BLUE], &[AVAST_YE_BLUE, RIGGERMORTIS_YELLOW]);
-    act(&mut g, Action::new(A_HAND, SALTWATER_SWELL_BLUE));
+    act(&mut g, Action::with_card(A_HAND, SALTWATER_SWELL_BLUE));
     while g.phase == PH_P {
         let mut l = ActionList::default();
         g.legal(&mut l);
@@ -178,7 +178,7 @@ fn deck_bottom_and_shuffle_tracking() {
     // 切り混ぜ: 下の既知 2 枚は「デッキのどこかにある」へ
     g.kn_shuffle(0);
     assert_eq!(g.p[0].kn.bot_pub, 0);
-    let mut kd: Vec<u8> = g.p[0].kn.kdeck.as_slice().to_vec();
+    let mut kd: Vec<CardId> = g.p[0].kn.kdeck.as_slice().to_vec();
     kd.sort_unstable();
     assert_eq!(kd, vec![CHUM_FRIENDLY_FIRST_MATE_YELLOW, TIP_THE_BARKEEP_BLUE]);
     assert!(g.kn_check().is_ok());
@@ -207,7 +207,7 @@ fn deck_bottom_and_shuffle_tracking() {
 fn determinize_keeps_public_top_and_known_hand() {
     // Rabble で公開した上と、それを引いた「手札にある」を、相手から見た determinize が保つ
     let mut g = setup(&[MURDEROUS_RABBLE_BLUE], &[RIGGERMORTIS_YELLOW, CHUM_FRIENDLY_FIRST_MATE_YELLOW]);
-    act(&mut g, Action::new(A_HAND, MURDEROUS_RABBLE_BLUE));
+    act(&mut g, Action::with_card(A_HAND, MURDEROUS_RABBLE_BLUE));
     settle(&mut g);
     for s in 0..20 {
         let mut h = g;
@@ -266,8 +266,8 @@ fn determinize_redeals_intimidated_hand() {
     g.banish_card(c, 0, F_HAND, BM_INT, 0, 0);
     assert!(g.kn_check().is_ok());
     let count = |h: &Game| {
-        let mut v: Vec<u8> = h.p[0].hand.as_slice().iter().chain(h.p[0].deck.as_slice()).copied().collect();
-        v.extend(h.p[0].banish.as_slice().iter().map(|&x| x & 0x7f));
+        let mut v: Vec<CardId> = h.p[0].hand.as_slice().iter().chain(h.p[0].deck.as_slice()).copied().collect();
+        v.extend(h.p[0].banish.as_slice().iter().copied());
         v.sort_unstable();
         v
     };

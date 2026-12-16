@@ -10,7 +10,7 @@ use gravy_engine::game::*;
 use gravy_engine::types::*;
 use gravy_engine::{Config, Game};
 
-fn side(head: u8, hand: &[u8], deck: &[u8]) -> SideConfig {
+fn side(head: CardId, hand: &[CardId], deck: &[CardId]) -> SideConfig {
     let mut d = deck.to_vec();
     while d.len() < 20 {
         d.push(MURDEROUS_RABBLE_BLUE);
@@ -43,8 +43,8 @@ fn act(g: &mut Game, a: Action) {
     g.step(a);
 }
 
-fn hand(c: u8) -> Action {
-    Action::new(A_HAND, c)
+fn hand(c: CardId) -> Action {
+    Action::with_card(A_HAND, c)
 }
 const PASS: Action = Action::PASS;
 const S_HEAD: u8 = 1;
@@ -61,8 +61,8 @@ fn settle(g: &mut Game) {
     panic!("落ち着かない");
 }
 
-fn grave(g: &Game, p: usize) -> Vec<u8> {
-    g.p[p].grave.as_slice().iter().map(|&c| c & 0x7f).collect()
+fn grave(g: &Game, p: usize) -> Vec<CardId> {
+    g.p[p].grave.as_slice().to_vec()
 }
 
 /// p1 が Saltwater Swell で攻撃し、p2 の B まで進める（p1 の手札の Sunken Treasure でピッチ）。
@@ -109,7 +109,7 @@ fn sloop_high_tide() {
         let h = [SWIFTWATER_SLOOP_RED, SUNKEN_TREASURE_BLUE, if pitch2 { PORTSIDE_EXCHANGE_BLUE } else { RIGGERMORTIS_YELLOW }];
         let mut g = game(side(CROWN_OF_DOMINION, &h, &[]), side(CARRION_CROWN, &[], &[]));
         // 開始時の Gold（コスト 2）を青でピッチして起動（1 浮く）してから Sloop（コスト 2、もう 1 枚ピッチ）
-        act(&mut g, Action::new(A_ITEM, GOLD));
+        act(&mut g, Action::with_card(A_ITEM, GOLD));
         act(&mut g, hand(SUNKEN_TREASURE_BLUE));
         settle(&mut g);
         act(&mut g, hand(SWIFTWATER_SLOOP_RED));
@@ -258,7 +258,7 @@ fn providence_empty_no_prompt() {
 #[test]
 fn tricorn_discard_wg_draw() {
     for wg in [true, false] {
-        let h: &[u8] = if wg { &[RIGGERMORTIS_YELLOW, PORTSIDE_EXCHANGE_BLUE] } else { &[PORTSIDE_EXCHANGE_BLUE] };
+        let h: &[CardId] = if wg { &[RIGGERMORTIS_YELLOW, PORTSIDE_EXCHANGE_BLUE] } else { &[PORTSIDE_EXCHANGE_BLUE] };
         let mut g = game(side(CARRION_CROWN, &[SALTWATER_SWELL_BLUE, SUNKEN_TREASURE_BLUE], &[]), side(TRICORN_OF_SALTWATER_DEATH, h, &[]));
         attack_to_block(&mut g);
         act(&mut g, Action::new(A_EQUIP, S_HEAD));

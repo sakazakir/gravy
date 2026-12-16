@@ -198,7 +198,7 @@ class PoolSearcher:
         hm = self.hand_model
         dev = next(hm.parameters()).device
         s = hm.card_scores(torch.from_numpy(np.ascontiguousarray(r["obs"])[None]).to(dev))
-        logw = hm.score(s, torch.from_numpy(hands)[None].to(dev))[0].float().cpu().numpy().astype(np.float64)
+        logw = hm.score(s, torch.from_numpy(hands.astype(np.int64))[None].to(dev))[0].float().cpu().numpy().astype(np.float64)
         u0 = (splitmix64(seed ^ 0x68616E64) >> 11) / float(1 << 53)
         self.stats.hand_resampled += 1
         return seeds[resample(logw, cfg.n, u0)]

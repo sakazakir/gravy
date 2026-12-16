@@ -26,7 +26,8 @@ fn legacy_index(a: Action) -> usize {
     let k = a.kind() as usize;
     let arg = a.arg() as usize;
     if CARD_BLOCK_MUL[k] != 0 {
-        start[k] + (arg >> 8) * MC + (arg & 255)
+        // 区間の番号（ゾーン・組）とカード（u16 のカード ID の後も同じ番号になるよう、符号化ではなく値で引く）
+        start[k] + a.zone() as usize * MC + a.card() as usize
     } else {
         start[k] + arg % FIXED_BLOCKS[k]
     }

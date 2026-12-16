@@ -144,13 +144,13 @@ trait Sink {
     /// one-hot（idx が len 以上なら何も立てない）。
     fn oh(&mut self, pre: &'static str, name: &'static str, len: usize, idx: usize);
     /// カードの one-hot（長さ ビューの幅 + 1。0 = なし、ローカル番号の位置を立てる。None・表に無い ID は何も立てない）。
-    fn card_oh(&mut self, pre: &'static str, name: &'static str, card: Option<u8>);
+    fn card_oh(&mut self, pre: &'static str, name: &'static str, card: Option<CardId>);
     /// ビュー（装備・Ally の one-hot の添字を引く）。
     fn view(&self) -> &CardView;
     /// カードの種類ごとの枚数の区間（ビューの幅の次元）を開き、そこへ数えるための先頭位置を返す。
     fn cards(&mut self, pre: &'static str, name: &'static str, max: u8) -> usize;
     /// `cards` で開いた区間に 1 枚足す（ID 0 は無視。裏向きのビットは落とす）。
-    fn add(&mut self, base: usize, card: u8);
+    fn add(&mut self, base: usize, card: CardId);
 }
 
 struct Writer<'a> {
@@ -179,12 +179,12 @@ impl Sink for Writer<'_> {
         self.i += len;
     }
     #[inline(always)]
-    fn card_oh(&mut self, _: &'static str, _: &'static str, card: Option<u8>) {
+    fn card_oh(&mut self, _: &'static str, _: &'static str, card: Option<CardId>) {
         let len = self.v.width() + 1;
         if let Some(c) = card {
             let l = self.v.loc(c);
             debug_assert!(l == DROP || l as usize <= self.v.n(), "ビューに無いカード {c}");
-            // DROP（255）は len（≤ 251）以上なので立たない
+            // DROP（0xFFFF）は len（≤ N_CARDS + 1）以上なので立たない
             if (l as usize) < len {
                 self.out[self.i + l as usize] = 1;
             }
@@ -202,7 +202,7 @@ impl Sink for Writer<'_> {
         b
     }
     #[inline(always)]
-    fn add(&mut self, base: usize, card: u8) {
+    fn add(&mut self, base: usize, card: CardId) {
         // ローカル番号 1..=幅 だけ数える（0 = なし、DROP = 表に無い ID は数えない）
         let l = self.v.loc(card) as usize;
         debug_assert!(l == DROP as usize || l <= self.v.n(), "ビューに無いカード {card}");
@@ -255,7 +255,7 @@ impl Sink for Layout<'_> {
         };
         self.push_k(pre, name, len, 1, k);
     }
-    fn card_oh(&mut self, pre: &'static str, name: &'static str, _: Option<u8>) {
+    fn card_oh(&mut self, pre: &'static str, name: &'static str, _: Option<CardId>) {
         self.push_k(pre, name, self.view.width() + 1, 1, SEG_ONEHOT);
     }
     fn view(&self) -> &CardView {
@@ -265,7 +265,7 @@ impl Sink for Layout<'_> {
         self.push_k(pre, name, self.view.width(), max, SEG_COUNT);
         0
     }
-    fn add(&mut self, _: usize, _: u8) {}
+    fn add(&mut self, _: usize, _: CardId) {}
 }
 
 #[inline]
@@ -579,11 +579,11 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     // 相手の OPT の中身は見えないので入れない
     let mine = g.phase == PH_OPT && g.current == v;
     let mut k = 0;
-    let mut seen = [0u8; OPT_SEEN];
+    let mut seen = [0 as CardId; OPT_SEEN];
     if mine {
         for o in &g.opts[..g.n_opts as usize] {
-            if o.zone == crate::cards::v11_k2::Z_OPT && k < OPT_SEEN {
-                seen[k] = o.idx;
+            if o.zone() == crate::cards::v11_k2::Z_OPT && k < OPT_SEEN {
+                seen[k] = o.idx() as CardId;
                 k += 1;
             }
         }
@@ -670,7 +670,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
         }
         let multi = g.phase == k2::PH_K2_MULTI || g.turn2 == k2::PH_K2_MULTI;
         s.s("k2.", "phase_multi", multi as i32, 1);
-        let picked = if multi { g.opts[..g.n_opts as usize].iter().filter(|x| x.zone >= 16).count() } else { 0 };
+        let picked = if multi { g.opts[..g.n_opts as usize].iter().filter(|x| x.zone() >= 16).count() } else { 0 };
         s.s("k2.", "multi_picked", picked as i32, 6);
         s.s("k2.", "pend_from_banish", (g.pend_card != 0 && g.pend_from == F_BANISH) as i32, 1);
         s.s("k2.", "attack_from_banish", atk.map_or(false, |c| c.from == F_BANISH) as i32, 1);

@@ -37,7 +37,7 @@ pub const KTOP: usize = 4;
 pub struct Know {
     pub top_pub: u8,
     pub top_own: u8,
-    pub ktop: [u8; KTOP],
+    pub ktop: [CardId; KTOP],
     pub bot_pub: u8,
     pub kdeck: Zone<16>,
     pub khand: Zone<8>,
@@ -49,19 +49,19 @@ pub struct Know {
 }
 
 #[inline]
-fn mix(h: u32, c: u8, tag: u32) -> u32 {
+fn mix(h: u32, c: CardId, tag: u32) -> u32 {
     (h ^ (c as u32 + 1).wrapping_mul(0x9E37_79B1) ^ tag).rotate_left(5).wrapping_mul(0x85EB_CA6B)
 }
 
 #[inline]
-fn push_lossy<const N: usize>(z: &mut Zone<N>, c: u8) {
+fn push_lossy<const N: usize>(z: &mut Zone<N>, c: CardId) {
     if z.len() < N {
         z.push(c);
     }
 }
 
 #[inline]
-fn take<const N: usize>(z: &mut Zone<N>, c: u8) -> bool {
+fn take<const N: usize>(z: &mut Zone<N>, c: CardId) -> bool {
     if let Some(i) = z.find(c) {
         z.remove(i);
         true
@@ -90,7 +90,7 @@ impl Know {
 
 impl Game {
     /// デッキの添字 i から c を取り除いた**後**に呼ぶ。to_hand: 手札へ（引いた）。false なら公開ゾーン（墓地・ピッチ置き場など）へ。
-    pub fn kn_deck_removed(&mut self, p: u8, i: usize, c: u8, to_hand: bool) {
+    pub fn kn_deck_removed(&mut self, p: u8, i: usize, c: CardId, to_hand: bool) {
         let pl = &mut self.p[p as usize];
         let len_before = pl.deck.len() + 1;
         let k = &mut pl.kn;
@@ -176,7 +176,7 @@ impl Game {
     /// （触ると、隠れたカードが何だったかが相手の観測に漏れる。v1.1 レビュー k2 重大）。
     /// 全員が知っている位置のカードだったら、戻る位置（上か下か、その中の順）は相手に分からないので
     /// 「デッキのどこかにある」（kdeck）へ移す。戻すまでの間は `kn_check` が選択肢に置いたカードもデッキとして数える。
-    pub fn kn_deck_top_taken_private(&mut self, p: u8, c: u8) {
+    pub fn kn_deck_top_taken_private(&mut self, p: u8, c: CardId) {
         let pl = &mut self.p[p as usize];
         let len_before = pl.deck.len() + 1;
         let k = &mut pl.kn;
@@ -275,7 +275,7 @@ impl Game {
     }
 
     /// 手札か裏向きのアーセナルのカード c が公開された（プレイ・ピッチ・ブロック・捨てる・破壊）。
-    pub fn kn_hand_public(&mut self, p: u8, c: u8) {
+    pub fn kn_hand_public(&mut self, p: u8, c: CardId) {
         let k = &mut self.p[p as usize].kn;
         k.pub_hash = mix(k.pub_hash, c, 3);
         if !take(&mut k.khand, c) {
@@ -284,13 +284,13 @@ impl Game {
     }
 
     /// 公開ゾーンのカードが手札に入った（v1.1 以降のカード用: 墓地から手札へ など）。
-    pub fn kn_hand_add(&mut self, p: u8, c: u8) {
+    pub fn kn_hand_add(&mut self, p: u8, c: CardId) {
         push_lossy(&mut self.p[p as usize].kn.khand, c);
     }
 
     /// 全員が知っているデッキのカードの種類ごとの枚数を f に渡す（上・下の既知の区間と kdeck）。確保なし。
     #[inline]
-    pub fn kn_for_each_known_deck(&self, p: u8, mut f: impl FnMut(u8)) {
+    pub fn kn_for_each_known_deck(&self, p: u8, mut f: impl FnMut(CardId)) {
         let pl = &self.p[p as usize];
         let len = pl.deck.len();
         let k = &pl.kn;
@@ -321,44 +321,44 @@ impl Game {
                 }
             }
             // 手札＋裏向きアーセナル ⊇ khand
-            let mut ch = [0i32; 256];
+            let mut ch = [0i32; ID_TBL];
             for &c in pl.hand.as_slice() {
-                ch[c as usize] += 1;
+                ch[tix(c)] += 1;
             }
             if pl.arsenal != 0 && !pl.arsenal_up {
-                ch[pl.arsenal as usize] += 1;
+                ch[tix(pl.arsenal)] += 1;
             }
             // 威圧で裏向きに追放された手札は、相手から見ると「手札を離れたが何か分からない」ので khid の置き場として数える
             // （khand の検査の後に足す。cards/levia_k3.rs の intimidate）
-            let mut int_ban = [0i32; 256];
+            let mut int_ban = [0i32; ID_TBL];
             for (i, &c) in pl.banish.as_slice().iter().enumerate() {
                 if i < 128 && pl.ban_int >> i & 1 != 0 {
-                    int_ban[(c) as usize] += 1;
+                    int_ban[tix(c)] += 1;
                 }
             }
             for &c in k.khand.as_slice() {
-                ch[c as usize] -= 1;
-                if ch[c as usize] < 0 {
+                ch[tix(c)] -= 1;
+                if ch[tix(c)] < 0 {
                     return Err(format!("p{p}: 手札にあると知られている {c} が手札に無い"));
                 }
             }
             // デッキ ⊇ 既知の区間＋kdeck
-            let mut cd = [0i32; 256];
+            let mut cd = [0i32; ID_TBL];
             for &c in pl.deck.as_slice() {
-                cd[c as usize] += 1;
+                cd[tix(c)] += 1;
             }
             // OPT で見ている間のカードはデッキから取り除かれて選択肢にある（必ずデッキへ戻る）ので、デッキとして数える
             if self.phase == PH_OPT && self.current as usize == p {
                 for o in &self.opts[..self.n_opts as usize] {
-                    if o.zone == crate::cards::v11_k2::Z_OPT {
-                        cd[(o.idx) as usize] += 1;
+                    if o.zone() == crate::cards::v11_k2::Z_OPT {
+                        cd[tix(o.idx())] += 1;
                     }
                 }
             }
             let mut bad = None;
             self.kn_for_each_known_deck(p as u8, |c| {
-                cd[c as usize] -= 1;
-                if cd[c as usize] < 0 {
+                cd[tix(c)] -= 1;
+                if cd[tix(c)] < 0 {
                     bad = Some(c);
                 }
             });
@@ -367,12 +367,12 @@ impl Game {
             }
             // 残り（手札・アーセナル・デッキの既知でない分）⊇ khid
             for &c in k.khid.as_slice() {
-                if ch[c as usize] > 0 {
-                    ch[c as usize] -= 1;
-                } else if cd[c as usize] > 0 {
-                    cd[c as usize] -= 1;
-                } else if int_ban[c as usize] > 0 {
-                    int_ban[c as usize] -= 1;
+                if ch[tix(c)] > 0 {
+                    ch[tix(c)] -= 1;
+                } else if cd[tix(c)] > 0 {
+                    cd[tix(c)] -= 1;
+                } else if int_ban[tix(c)] > 0 {
+                    int_ban[tix(c)] -= 1;
                 } else {
                     return Err(format!("p{p}: どこかにあると知られている {c} が隠れたゾーンに無い"));
                 }

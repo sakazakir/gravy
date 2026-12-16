@@ -8,9 +8,9 @@ use gravy_engine::game::*;
 use gravy_engine::types::*;
 use gravy_engine::{Config, Game};
 
-const FILL: u8 = GRAVELING_GROWL_RED; // 赤・パワー 7・Blood Debt
+const FILL: CardId = GRAVELING_GROWL_RED; // 赤・パワー 7・Blood Debt
 
-fn levia(hand: &[u8], deck: &[u8], grave: &[u8], banish: &[u8]) -> SideConfig {
+fn levia(hand: &[CardId], deck: &[CardId], grave: &[CardId], banish: &[CardId]) -> SideConfig {
     let mut d = deck.to_vec();
     d.extend(std::iter::repeat(FILL).take(20));
     SideConfig {
@@ -85,8 +85,8 @@ fn pass_until(g: &mut Game, phase: u8, player: u8) {
     panic!("{} p{} に届かない（今 {}）", phase_name(phase), player + 1, phase_name(g.phase));
 }
 
-fn play(g: &mut Game, c: u8) {
-    act(g, Action::new(A_HAND, c));
+fn play(g: &mut Game, c: CardId) {
+    act(g, Action::with_card(A_HAND, c));
     pay(g);
 }
 
@@ -133,7 +133,7 @@ fn rites_gate_lets_play_from_banish() {
     resolve(&mut g);
     assert_eq!(g.p[0].auras.count(GATE_TO_IARATHAEL), 1);
     // Gate の起動（対象が 1 つなら選択は自動）
-    act(&mut g, Action::new(A_ITEM, GATE_TO_IARATHAEL));
+    act(&mut g, Action::with_card(A_ITEM, GATE_TO_IARATHAEL));
     pay(&mut g);
     if g.phase == PH_CHOOSEMZ {
         act(&mut g, Action::choose(Z_MYBANISH, DREAD_SCREAMER_RED));
@@ -155,7 +155,7 @@ fn gate_needs_target() {
     play(&mut g, RITES_OF_NIGHTFALL_BLUE);
     resolve(&mut g);
     assert_eq!(g.p[0].auras.count(GATE_TO_IARATHAEL), 1);
-    assert!(!legal(&g).contains(&Action::new(A_ITEM, GATE_TO_IARATHAEL)));
+    assert!(!legal(&g).contains(&Action::with_card(A_ITEM, GATE_TO_IARATHAEL)));
 }
 
 // ======================= Goremass Summoning と Blasmophet, the Insatiable Hunger =======================
@@ -229,7 +229,7 @@ fn hunger_end_phase_fed_by_hand() {
 #[test]
 fn horror_needs_three_and_buffs() {
     let g = setup(levia(&[SHADOWREALM_HORROR_RED, DIABOLIC_OFFERING_BLUE], &[], &[FILL, FILL], &[]));
-    assert!(!legal(&g).contains(&Action::new(A_HAND, SHADOWREALM_HORROR_RED)));
+    assert!(!legal(&g).contains(&Action::with_card(A_HAND, SHADOWREALM_HORROR_RED)));
     let mut g = setup(levia(&[SHADOWREALM_HORROR_RED, DIABOLIC_OFFERING_BLUE], &[], &[FILL, FILL, FILL], &[]));
     play(&mut g, SHADOWREALM_HORROR_RED);
     assert_eq!(g.p[0].grave.len(), 0, "墓地の 3 枚は追放された");
@@ -244,7 +244,7 @@ fn horror_needs_three_and_buffs() {
 fn soul_harvest_exact_six() {
     let grave = [FILL, FILL, FILL, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE];
     let g = setup(levia(&[SOUL_HARVEST_BLUE, DIABOLIC_OFFERING_BLUE, DIABOLIC_OFFERING_BLUE], &[], &grave[..5], &[]));
-    assert!(!legal(&g).contains(&Action::new(A_HAND, SOUL_HARVEST_BLUE)));
+    assert!(!legal(&g).contains(&Action::with_card(A_HAND, SOUL_HARVEST_BLUE)));
     let mut g = setup(levia(&[SOUL_HARVEST_BLUE, DIABOLIC_OFFERING_BLUE, DIABOLIC_OFFERING_BLUE], &[], &grave, &[]));
     play(&mut g, SOUL_HARVEST_BLUE);
     assert_eq!(g.p[0].grave.len(), 0);
@@ -257,7 +257,7 @@ fn soul_harvest_exact_six() {
 fn soul_harvest_multi_choose() {
     let grave = [FILL, FILL, FILL, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, WRECKER_ROMP_BLUE, DREAD_SCREAMER_RED];
     let mut g = setup(levia(&[SOUL_HARVEST_BLUE, DIABOLIC_OFFERING_BLUE, DIABOLIC_OFFERING_BLUE], &[], &grave, &[]));
-    act(&mut g, Action::new(A_HAND, SOUL_HARVEST_BLUE));
+    act(&mut g, Action::with_card(A_HAND, SOUL_HARVEST_BLUE));
     let mut n = 0;
     while g.phase == PH_K2_MULTI || g.phase == PH_P {
         if g.phase == PH_P {
@@ -278,7 +278,7 @@ fn soul_harvest_multi_choose() {
 #[test]
 fn doomsday_needs_six_blood_debt() {
     let g = setup(levia(&[DOOMSDAY_BLUE], &[], &[], &[FILL; 5]));
-    assert!(!legal(&g).contains(&Action::new(A_HAND, DOOMSDAY_BLUE)));
+    assert!(!legal(&g).contains(&Action::with_card(A_HAND, DOOMSDAY_BLUE)));
     let mut g = setup(levia(&[DOOMSDAY_BLUE], &[], &[], &[FILL; 6]));
     play(&mut g, DOOMSDAY_BLUE);
     resolve(&mut g);

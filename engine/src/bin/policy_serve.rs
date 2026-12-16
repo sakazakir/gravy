@@ -73,8 +73,8 @@ fn sync_decks(g: &mut Game, t: &Value) -> Vec<u8> {
     let mut synced = Vec::new();
     for (k, p) in ["p1", "p2"].iter().enumerate() {
         if let Some(a) = t[*p]["deck"].as_array() {
-            let ids: Vec<u8> = a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x.as_str().unwrap_or(""))).collect();
-            let cur: Vec<u8> = g.p[k].deck.as_slice().to_vec();
+            let ids: Vec<gravy_engine::types::CardId> = a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x.as_str().unwrap_or(""))).collect();
+            let cur: Vec<gravy_engine::types::CardId> = g.p[k].deck.as_slice().to_vec();
             let mut a1 = ids.clone();
             let mut b1 = cur.clone();
             a1.sort_unstable();
@@ -185,7 +185,7 @@ fn main() {
         }
         if let Some(d) = v.get("deck").and_then(|d| d.as_array()) {
             let p = d.first().and_then(|x| x.as_u64()).unwrap_or(1).clamp(1, 2) as u8 - 1;
-            let ids: Vec<u8> = d
+            let ids: Vec<gravy_engine::types::CardId> = d
                 .get(1)
                 .and_then(|x| x.as_array())
                 .map(|a| a.iter().filter_map(|x| gravy_engine::cards_gen::card_by_id(x.as_str().unwrap_or(""))).collect())

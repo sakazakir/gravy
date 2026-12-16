@@ -112,7 +112,10 @@ E_FOO = 46, "foo_card_red-BUFF", FOO_CARD_RED, K3("eff.foo");
 
 - `python3 tools/gen_cards.py` が `data/cards.json` から作る（`--dump` で先に Talishar からスタッツを取り直す。`implemented` は残る）。
 - カード ID は `data/pool.txt`（v1、ID 1..=30）→ `data/pool_v11.txt`（v1.1 の 29 枚、31..=59）の順。**既存の ID は変えない**（新しいカードは後ろに足す）。
-  上限は 250（`types::MAX_CARD_ID`。裏向きの印は DZone の bitset、行動の引数のカードは 8 ビット。251..=255 は誘発の順番の鍵）。
+  ID の型は `types::CardId`（u16）、上限は 0xFFB = 4091（`types::MAX_CARD_ID`。裏向きの印は DZone の bitset、行動の引数・選択肢（`Opt`）の添字・
+  決定キューの引数のカードは 12 ビット = `CARD_BITS`。0xFFC..=0xFFE は誘発の順番の鍵。効果の元 `Game::ctx` の印は 0x1000 以上）。
+  カード ID で引く表（FAMILY・ビューの表など）は大きさ `ID_TBL` = N_CARDS + 1 で、`types::tix` で引く（表に無い ID は最後の行）。
+  `python3 tools/gen_cards.py --pad 3800` で ID を大きい値にずらした表を作れる（符号化の確かめ用。コミットしない）。
 - `CardInfo` の静的な情報: 種類（`ty`）・サブタイプ（`sub`: 装備の部位 Head/Off-Hand/Chest/Arms/Legs、Item、Ally、Aura、Gem）・クラス（`class` の
   `CL_PIRATE`・`CL_NECRO`・`CL_GENERIC`、`pirate`・`necro`）・色（`color`、ピッチ値から）・コスト・ピッチ・力・防御・go again・watery grave・
   high tide・blade break・battleworn・temper・legendary・Ally の体力・`implemented`。
@@ -123,7 +126,7 @@ E_FOO = 46, "foo_card_red-BUFF", FOO_CARD_RED, K3("eff.foo");
 
 ## 行動番号（CardView::index。全カードのビューで N_ACTIONS = 2852）
 
-`Action(u32)` = 種類（16 ビット）<<16 | 引数（16 ビット）。A_CHOOSE の引数は ゾーン(4 ビット)<<8 | カード(8 ビット)、A_ALT は (組の番号 − 1)<<8 | カード。
+`Action(u32)` = 種類（16 ビット）<<16 | 引数（16 ビット）。A_CHOOSE の引数は ゾーン(4 ビット)<<12 | カード(12 ビット)、A_ALT は (組の番号 − 1)<<12 | カード（`types::CARD_BITS`）。
 規則の経路（legal・apply）は `Action`（グローバルのカード ID）だけを使い、行動番号（方策の logits の添字）はビュー（`src/view.rs` の `CardView`、
 その学習で使うカードの集合）の関数 `view.index(a)`・`view.from_index(i)`・`view.n_actions()`・`view.action_table()`。番号は種類ごとの区間で、
 カードを引数に持つ種類（下の表で「カード」）の区間の大きさは ビューのカードの区間 `card_block()` = 幅 + 1（ローカル番号 0 = カード ID 0、
@@ -153,7 +156,7 @@ E_FOO = 46, "foo_card_red-BUFF", FOO_CARD_RED, K3("eff.foo");
 | `A_ALT` | 2519..=2851 | 3×111 | v2: 同じ名前で状態の違う選択肢の 2〜4 組目。(組の番号 − 1)×111 + カード（効果の選択では効果のカード）。対象は追放からのプレイ・追放のカードの選択（MYBANISH・Circlet の THEIRBANISH）・今ターンの効果の選択。1 組目は今までの `A_CHOOSE`・`A_EFFECT`。正規化入力は 1 組目の形に `"i"`（その組の最初の追放の位置・効果の添字）を足したもの（legal.php `LegalSplitClasses`） |
 
 `view.action_table()` は全番号の（種類、ゾーン or -1、カードのローカル番号 or -1、その他の引数 or -1）を返す（方策の頭をカードの埋め込みで共有するため。
-全カードのビューではローカル番号 = カード ID）。`Action::new(kind, arg)`（引数 8 ビット）・`Action::choose(zone, card)`・`Action::alt(v, card)`・`a.kind()`・`a.arg()`（u16）・`a.zone()`・`a.card()`。
+全カードのビューではローカル番号 = カード ID）。`Action::new(kind, arg)`（引数 8 ビット）・`Action::with_card(kind, card)`・`Action::choose(zone, card)`・`Action::alt(v, card)`・`a.kind()`・`a.arg()`（u16）・`a.zone()`・`a.card()`。
 合法手のバッファ `ActionList` は 128 手まで（選択肢は (ゾーン, カード) で重ならないので、70 種類のプールの両方の墓地でも足りる見込み。溢れたら debug で止まる）。
 
 ゾーンの上限: 手札 24、デッキ 80（CC のデッキ 60〜80 枚）、墓地 96、選択肢 192、ピッチ 16、追放 96（v2 で 16 から。Levia はデッキの大半を
@@ -198,7 +201,7 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
 - **無作為**: `Game::discard_random`（DiscardRandom）・`random_grave_index`（RandomBanish3GY の 1 枚）・`roll_die`（RollDie）。
   乱数は状態の中の `rng`。`Game.rig` に値があればそれを使う（replay が次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方。
   使わなかった値は `step` の終わりに捨てる）。
-- **大きさ**: `Game` は 2696 → 2960 バイト（追放 16 → 96 枚、印の bitset 2 つ、class state 7 つ、`Rig`）。
+- **大きさ**: `Game` は 2696 → 2960 バイト（v2: 追放 16 → 96 枚、印の bitset 2 つ、class state 7 つ、`Rig`）、PR #30 で 3024、PR #31（カード ID を u16）で 4192 バイト（clone 約 28 ns）。
 - **`Game.feat`**（前の `Game.v2`）: 局で働きうる処理のビット（`game::FT_*`: `FT_LEVIA`・`FT_GRAVE_BANISH`・`FT_BLOOD_DEBT`・
   `FT_LEVIA_K1`〜`K3`）。開始局面（Config）の全カードの family から `cards::FAM_FEAT` で立てる（`Config` の `SideConfig::feat`、
   pyenv の席の入れ替えは `DeckPool.feat` の和）。ビットの無い処理は呼ばない（ミラーは 0。Gravy 側が K3 のカードだけの局は

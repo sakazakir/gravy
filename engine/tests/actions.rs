@@ -15,15 +15,15 @@ fn index_roundtrip_and_fixed_layout() {
     }
     // README の表と同じ値
     assert_eq!(Action::PASS.index(), 0);
-    assert_eq!(Action::new(A_HAND, 1).index(), 2);
-    assert_eq!(Action::new(A_HAND, 110).index(), 111);
+    assert_eq!(Action::with_card(A_HAND, 1).index(), 2);
+    assert_eq!(Action::with_card(A_HAND, 110).index(), 111);
     assert_eq!(Action::new(A_EQUIP, 0).index(), 112);
-    assert_eq!(Action::new(A_ITEM, 0).index(), 120);
+    assert_eq!(Action::with_card(A_ITEM, 0).index(), 120);
     assert_eq!(Action::new(A_ALLY, 0).index(), 231);
-    assert_eq!(Action::new(A_GRAVE, 0).index(), 263);
+    assert_eq!(Action::with_card(A_GRAVE, 0).index(), 263);
     assert_eq!(Action::new(A_ARS_PLAY, 0).index(), 374);
-    assert_eq!(Action::new(A_TO_ARS, 0).index(), 375);
-    assert_eq!(Action::new(A_PDECK, 0).index(), 486);
+    assert_eq!(Action::with_card(A_TO_ARS, 0).index(), 375);
+    assert_eq!(Action::with_card(A_PDECK, 0).index(), 486);
     assert_eq!(Action::new(A_YES, 0).index(), 597);
     assert_eq!(Action::new(A_NO, 0).index(), 598);
     assert_eq!(Action::choose(0, 0).index(), 599);
@@ -49,7 +49,7 @@ fn index_roundtrip_and_fixed_layout() {
     assert_eq!((a.kind(), a.zone(), a.card()), (A_CHOOSE, Z_THEIRGRAVE, 250));
     let a = Action::alt(3, 250);
     assert_eq!((a.kind(), a.alt_v(), a.card()), (A_ALT, 3, 250));
-    let a = Action::new(A_HAND, 250);
+    let a = Action::with_card(A_HAND, 250);
     assert_eq!((a.kind(), a.arg()), (A_HAND, 250));
 }
 
@@ -108,8 +108,8 @@ fn small_view_actions() {
     let i = v.index(Action::choose(Z_THEIRGRAVE, SWABBIE_YELLOW));
     assert_eq!(t[i], (A_CHOOSE, Z_THEIRGRAVE as i16, v.loc(SWABBIE_YELLOW) as i16, -1));
     // 全カードのビューは今までの番号の関数と同じ
-    assert_eq!(CardView::all().index(Action::new(A_HAND, 5)), Action::new(A_HAND, 5).index());
-    assert!(CardView::from_ids(&[N_CARDS as u8]).is_err());
+    assert_eq!(CardView::all().index(Action::with_card(A_HAND, 5)), Action::with_card(A_HAND, 5).index());
+    assert!(CardView::from_ids(&[N_CARDS as CardId]).is_err());
     assert_eq!(CardView::from_names(&["gravy_bones_shipwrecked_looter"]).unwrap().n(), 1 + tokens);
     // 名前の列（印つき）で同じビューに戻る。「その他」を置かないビュー（カード表が増えた後に古い全カードのビューを作り直す形）
     assert_eq!(CardView::from_names(&v.names()).unwrap(), v);
@@ -158,7 +158,7 @@ fn card_table_ids_and_implemented() {
     for (i, c) in CARDS.iter().enumerate().skip(1) {
         // v1.1 までのプールは全カードが実装済み。v2（Levia）は実装したものだけ
         assert!(c.implemented || i > N_V11, "{}（v1.1 でプールの全カードが実装済み）", c.id);
-        assert_eq!(card_by_id(c.id), Some(i as u8));
+        assert_eq!(card_by_id(c.id), Some(i as CardId));
         assert_eq!(c.color, if (1..=3).contains(&c.pitch) { c.pitch as u8 } else { 0 });
         assert_eq!(c.pirate, c.class & CL_PIRATE != 0);
         assert_eq!(c.necro, c.class & CL_NECRO != 0);
@@ -213,7 +213,7 @@ fn variant_set_counts_classes_per_card() {
 /// 1 枚のカードが 2 つのモジュールに入っていないこと（入口の match の順番で結果が変わらないこと）。
 #[test]
 fn card_family_matches_old_is_mine() {
-    let old: &[(u8, &[u8])] = &[
+    let old: &[(u8, &[CardId])] = &[
         (FAM_V11_K1, &[LAST_DITCH_EFFORT_BLUE, LOOT_THE_HOLD_BLUE, LOOT_THE_ARSENAL_BLUE, SINK_BELOW_RED, SKELETAL_PUPPETRY_BLUE, CHEATING_SCOUNDREL_RED]),
         (FAM_V11_K2, &[JITTERY_BONES_RED, JITTERY_BONES_YELLOW, RESTLESS_BONES_BLUE, SALTWATER_SWELL_RED, SALTWATER_SWELL_YELLOW, BACK_ALLEY_BREAKLINE_RED, BACK_ALLEY_BREAKLINE_YELLOW, FIDDLERS_GREEN_RED, SEA_LEGS_YELLOW, EYE_OF_OPHIDIA_BLUE]),
         (FAM_V11_K3, &[OYSTEN_HEART_OF_GOLD_YELLOW, WAILER_HUMPERDINCK_YELLOW, SWABBIE_YELLOW, CHOWDER_HEARTY_COOK_YELLOW, MORAY_LE_FAY_YELLOW, LIMPIT_HOP_A_LONG_YELLOW]),
@@ -234,7 +234,7 @@ fn card_family_matches_old_is_mine() {
         assert_eq!(FAMILY[c], want[c], "{} の family", CARDS[c].id);
     }
     // is_mine は表を引く
-    for c in 1..N_CARDS as u8 {
+    for c in 1..N_CARDS as CardId {
         let f = FAMILY[c as usize];
         assert_eq!(gravy_engine::cards::v11_k1::is_mine(c), f == FAM_V11_K1);
         assert_eq!(gravy_engine::cards::v11_k3::is_mine(c), f == FAM_V11_K3);
@@ -257,7 +257,7 @@ fn card_family_matches_old_is_mine() {
 fn feat_from_card_families() {
     use gravy_engine::cards::feat_of_card;
     use gravy_engine::game::*;
-    for c in 1..N_CARDS as u8 {
+    for c in 1..N_CARDS as CardId {
         assert_eq!(feat_of_card(c) != 0, c as usize > N_V11, "{}", CARDS[c as usize].id);
     }
     let rd = |p: &str| std::fs::read_to_string(format!("{}/../data/decks/{p}", env!("CARGO_MANIFEST_DIR"))).unwrap();
@@ -275,21 +275,21 @@ fn mode_zone_distinct_in_small_view() {
     use gravy_engine::cards::levia_k2::Z_K2_MISC;
     use gravy_engine::view::{CardView, N_MODE_ARGS};
     // ID 1..3（Gravy Bones・Carrion Crown・Compass）を含まない v2 のカードだけのビュー
-    let ids: Vec<u8> = ((gravy_engine::cards_gen::N_V11 + 1)..gravy_engine::cards_gen::N_CARDS).map(|c| c as u8).collect();
+    let ids: Vec<CardId> = ((gravy_engine::cards_gen::N_V11 + 1)..gravy_engine::cards_gen::N_CARDS).map(|c| c as CardId).collect();
     for v in [CardView::from_ids(&ids).unwrap(), CardView::all()] {
-        let idx: Vec<usize> = (0..N_MODE_ARGS as u8).map(|m| v.index(Action::choose(Z_K2_MISC, m))).collect();
+        let idx: Vec<usize> = (0..N_MODE_ARGS as CardId).map(|m| v.index(Action::choose(Z_K2_MISC, m))).collect();
         for i in 0..idx.len() {
             for j in 0..i {
                 assert_ne!(idx[i], idx[j], "モード {i} と {j} が同じ番号");
             }
-            assert_eq!(v.from_index(idx[i]), Action::choose(Z_K2_MISC, i as u8));
+            assert_eq!(v.from_index(idx[i]), Action::choose(Z_K2_MISC, i as CardId));
             let (k, z, c, x) = v.action_table_row(idx[i]);
             assert_eq!((k, z, c, x), (A_CHOOSE, Z_K2_MISC as i16, -1, i as i16));
         }
     }
     // 全カードのビューでは以前と同じ番号（カード ID m の位置）
     let all = CardView::all();
-    for m in 0..N_MODE_ARGS as u8 {
+    for m in 0..N_MODE_ARGS as CardId {
         assert_eq!(all.index(Action::choose(Z_K2_MISC, m)), all.index(Action::choose(Z_K2_MISC, 0)) + m as usize);
     }
 }
@@ -314,4 +314,37 @@ fn dzone_down_bits_follow_positions() {
     assert_eq!(z.n_down(), 2);
     z.clear();
     assert_eq!((z.len(), z.down_bits()), (0, 0));
+}
+
+/// カード ID は u16（上限 MAX_CARD_ID = 0xFFB）。行動の引数・選択肢の添字・決定キューの引数の 12 ビットの符号化が、
+/// 256 以上の ID でも別の欄に漏れず戻ること（tools/gen_cards.py --pad で ID をずらした版の replay と同じ形を単体でも見る）。
+#[test]
+fn card_id_encodings_12bit() {
+    use gravy_engine::game::{dq_card, dq_enc_dest, dq_from, dq_instant, Opt, CTX_EFFECT, CTX_WATERYGRAVE, F_BANISH, F_HAND};
+    for c in [1 as CardId, 255, 256, 1027, 0x800, MAX_CARD_ID as CardId] {
+        for z in [0u8, 7, 15] {
+            let a = Action::choose(z, c);
+            assert_eq!((a.kind(), a.zone(), a.card()), (A_CHOOSE, z, c));
+        }
+        for v in 1..=MAX_ALT {
+            let a = Action::alt(v, c);
+            assert_eq!((a.kind(), a.alt_v(), a.card()), (A_ALT, v, c));
+        }
+        let a = Action::with_card(A_HAND, c);
+        assert_eq!((a.kind(), a.card(), a.zone()), (A_HAND, c, 0));
+        let o = Opt::new(12, c);
+        assert_eq!((o.zone(), o.idx()), (12, c));
+        for (f, ins) in [(F_HAND, false), (F_BANISH, true)] {
+            let p = dq_enc_dest(c, f, ins);
+            assert_eq!((dq_card(p), dq_from(p), dq_instant(p)), (c, f, ins));
+        }
+        assert!(c < CTX_EFFECT && c != CTX_WATERYGRAVE);
+    }
+    // 誘発の順番の鍵はカード ID の外で、選択肢の添字に収まる
+    for k in [gravy_engine::cards::v11_k3::ORDER_KEY_WG, gravy_engine::cards::levia::ORDER_KEY_BD, gravy_engine::cards::levia_k3::ORDER_KEY_INT] {
+        assert!(k as usize > MAX_CARD_ID && Opt::new(0, k).idx() == k);
+    }
+    // 表に無い ID はビューで DROP、表を引く添字は最後の行
+    assert_eq!(gravy_engine::view::CardView::all().loc(MAX_CARD_ID as CardId), gravy_engine::view::DROP);
+    assert_eq!(tix(MAX_CARD_ID as CardId), gravy_engine::cards_gen::N_CARDS);
 }

@@ -46,7 +46,7 @@ impl Game {
             PH_ARS => {
                 let pl = p as usize;
                 for &c in self.p[pl].hand.as_slice() {
-                    out.push(Action::new(A_TO_ARS, c));
+                    out.push(Action::with_card(A_TO_ARS, c));
                 }
                 // ARS でも Ally の攻撃は出せる（TALISHAR_PROTOCOL.md §3.6、CardDictionary.php:1912-1923）
                 for i in 0..self.p[pl].n_allies as usize {
@@ -59,7 +59,7 @@ impl Game {
             PH_PDECK => {
                 let pl = p as usize;
                 for &c in self.p[pl].pitch.as_slice() {
-                    out.push(Action::new(A_PDECK, c));
+                    out.push(Action::with_card(A_PDECK, c));
                 }
                 // PDECK のパス（今の順でまとめて戻す）は数えない（TALISHAR_PROTOCOL.md §5.3）
             }
@@ -79,13 +79,13 @@ impl Game {
             PH_BUTTON if cards::levia_k2::legal_modes(self, out) => {} // v2 K2: 追放からプレイする許可
             PH_BUTTON => {
                 for i in 0..self.n_opts as usize {
-                    if self.opts[i].idx == BTN_ATTACK && !cards::button_attack_affordable(self) {
+                    if self.opts[i].idx() == BTN_ATTACK as u16 && !cards::button_attack_affordable(self) {
                         continue;
                     }
-                    if self.opts[i].idx == BTN_INSTANT && !(cards::v11_k3::button_instant_affordable(self) && cards::levia_k1::button_instant_affordable(self)) {
+                    if self.opts[i].idx() == BTN_INSTANT as u16 && !(cards::v11_k3::button_instant_affordable(self) && cards::levia_k1::button_instant_affordable(self)) {
                         continue;
                     }
-                    out.push(Action::new(A_BUTTON, self.opts[i].idx));
+                    out.push(Action::new(A_BUTTON, self.opts[i].idx() as u8));
                 }
             }
             cards::v11_k1::PH_CHOOSETRIG => {
@@ -96,9 +96,9 @@ impl Game {
             PH_ORDERTRIG => {
                 // 違う並びすべて（ORDERTRIGGERS のパスは既定の並びと同じなので数えない。TALISHAR_PROTOCOL.md §5.3）
                 let n = self.n_opts as usize;
-                let mut cards = [0u8; 8];
+                let mut cards = [0 as CardId; 8];
                 for (i, o) in self.opts[..n].iter().enumerate() {
-                    cards[i] = o.idx;
+                    cards[i] = o.idx() as CardId;
                 }
                 let mut k = 0;
                 while k < 24 && order_permutation(&cards[..n], k).is_some() {
@@ -128,12 +128,12 @@ impl Game {
                         out.push(a);
                     }
                 }
-            } else if o.zone == 8 {
+            } else if o.zone() == 8 {
                 out.push(Action::new(A_TARGET, 0));
             } else if self.phase == PH_CHOOSEMZ && self.is_target_prompt() {
-                out.push(Action::new(A_TARGET, 1 + o.idx));
+                out.push(Action::new(A_TARGET, 1 + o.idx() as u8));
             } else {
-                out.push(Action::choose(o.zone, self.opt_action_card(o)));
+                out.push(Action::choose(o.zone(), self.opt_action_card(o)));
             }
         }
     }
@@ -143,13 +143,13 @@ impl Game {
     /// - 今ターンの効果（ダメージを防ぐ効果）: 効果 ID と、Fallen Herald なら残りの量（Talishar の NumUses。IARCards.php:6642-6652 の
     ///   FloatingPrevention は効果の添字ごとに残りを減らす）
     pub fn opt_class_key(&self, o: Opt) -> Option<u32> {
-        match o.zone {
-            crate::cards::levia_k2::Z_MYBANISH => Some(crate::cards::levia_k2::banish_class(self, self.current, o.idx as usize)),
+        match o.zone() {
+            crate::cards::levia_k2::Z_MYBANISH => Some(crate::cards::levia_k2::banish_class(self, self.current, o.idx() as usize)),
             crate::cards::levia_k3::Z_K3 if self.prompt_card == CIRCLET_OF_ETERNAL_END => {
-                Some(crate::cards::levia_k2::banish_class(self, 1 - self.current, o.idx as usize))
+                Some(crate::cards::levia_k2::banish_class(self, 1 - self.current, o.idx() as usize))
             }
             Z_EFFECT => {
-                let e = self.eff[o.idx as usize];
+                let e = self.eff[o.idx() as usize];
                 let uses = if cards::levia_k1::is_prevention(e.id) { e.uid as u32 } else { 0 };
                 Some(e.id as u32 | uses << 8)
             }
@@ -159,9 +159,9 @@ impl Game {
 
     /// 状態で選び分ける選択肢の A_ALT のカード（効果は効果のカード）。
     #[inline]
-    fn opt_alt_card(&self, o: Opt) -> u8 {
-        if o.zone == Z_EFFECT {
-            crate::cards::effect_card(self.eff[o.idx as usize].id)
+    fn opt_alt_card(&self, o: Opt) -> CardId {
+        if o.zone() == Z_EFFECT {
+            crate::cards::effect_card(self.eff[o.idx() as usize].id)
         } else {
             self.opt_action_card(o)
         }
@@ -170,15 +170,15 @@ impl Game {
     /// 状態で選び分ける選択肢の 1 組目の手（今までの行動）。
     #[inline]
     pub fn opt_base_action(&self, o: Opt) -> Action {
-        if o.zone == Z_EFFECT {
-            Action::new(A_EFFECT, crate::effects::action_arg(self.eff[o.idx as usize].id)) // v2 K1: 区間は 64（Fallen Herald 102 → 38）
+        if o.zone() == Z_EFFECT {
+            Action::new(A_EFFECT, crate::effects::action_arg(self.eff[o.idx() as usize].id)) // v2 K1: 区間は 64（Fallen Herald 102 → 38）
         } else {
-            Action::choose(o.zone, self.opt_action_card(o))
+            Action::choose(o.zone(), self.opt_action_card(o))
         }
     }
 
     /// A_ALT（組の番号 v、カード）が指す選択肢（その組の最初の選択肢）。
-    pub fn alt_opt(&self, v: u8, card: u8) -> Option<Opt> {
+    pub fn alt_opt(&self, v: u8, card: CardId) -> Option<Opt> {
         let mut vs = VariantSet::default();
         for o in &self.opts[..self.n_opts as usize] {
             let Some(key) = self.opt_class_key(*o) else { continue };
@@ -196,7 +196,7 @@ impl Game {
     /// 中身を知らない（Compass などで知っている場合は既知情報として観測に入る）。
     #[inline]
     pub fn is_hidden_deck_top(&self, o: Opt) -> bool {
-        o.zone == Z_MYDECK
+        o.zone() == Z_MYDECK
             && self.phase == PH_MAYCHOOSEMZ
             && (cards::v11_k2::is_jittery(self.prompt_card) || self.prompt_card == BLOOD_IN_THE_WATER_RED)
     }
@@ -204,7 +204,7 @@ impl Game {
     /// 選択肢の行動番号（`Action::choose`）に入れるカード ID。裏向きで出る「デッキの上」は 0（カードによらない番号にして、
     /// マスクから自分のデッキの上が分からないようにする: PR #1 レビュー 軽微5）。それ以外は選択肢が指すカード。
     #[inline]
-    pub fn opt_action_card(&self, o: Opt) -> u8 {
+    pub fn opt_action_card(&self, o: Opt) -> CardId {
         if self.is_hidden_deck_top(o) {
             0
         } else {
@@ -213,15 +213,15 @@ impl Game {
     }
 
     fn is_target_prompt(&self) -> bool {
-        self.n_opts > 0 && (self.opts[0].zone == 8 || (self.n_dq > 0 && self.dq[0].op == OP_PROCESSTARGET))
+        self.n_opts > 0 && (self.opts[0].zone() == 8 || (self.n_dq > 0 && self.dq[0].op == OP_PROCESSTARGET))
     }
 
     /// 選択肢が指すカード。
-    pub fn opt_card(&self, o: Opt) -> u8 {
+    pub fn opt_card(&self, o: Opt) -> CardId {
         let me = self.current as usize;
         let th = 1 - me;
-        let i = o.idx as usize;
-        match o.zone {
+        let i = o.idx() as usize;
+        match o.zone() {
             Z_MYHAND => self.p[me].hand.c[i],
             Z_MYDECK => self.p[me].deck.c[i],
             Z_MYGRAVE => self.p[me].grave.c[i],
@@ -233,9 +233,9 @@ impl Game {
             8 => self.p[th].hero(),
             Z_EFFECT => crate::cards::effect_card(self.eff[i].id),
             crate::cards::v11_k1::Z_THEIRARS => self.p[th].arsenal, // v1.1 K1
-            crate::cards::v11_k2::Z_OPT => o.idx, // v1.1 K2: OPT で見ているカード（ID そのもの）
+            crate::cards::v11_k2::Z_OPT => o.idx() as CardId, // v1.1 K2: OPT で見ているカード（ID そのもの）
             Z_MYARS => self.p[me].arsenal,
-            crate::cards::levia_k2::Z_K2_MISC => o.idx, // v2 K2: 番号そのもの
+            crate::cards::levia_k2::Z_K2_MISC => o.idx() as CardId, // v2 K2: 番号そのもの
             crate::cards::levia_k2::Z_MYBANISH => self.p[me].banish.c[i], // v2 K2
             crate::cards::levia_k3::Z_K3 => crate::cards::levia_k3::opt_card(self, o), // v2 K3
             _ => 0,
@@ -264,7 +264,7 @@ impl Game {
                                 continue;
                             }
                         }
-                        out.push(Action::new(A_HAND, c));
+                        out.push(Action::with_card(A_HAND, c));
                     }
                 }
             }
@@ -274,7 +274,7 @@ impl Game {
                 for &c in me.hand.as_slice() {
                     let info = ci(c);
                     if info.block >= 0 && info.ty != TY_DR {
-                        out.push(Action::new(A_HAND, c));
+                        out.push(Action::with_card(A_HAND, c));
                     }
                 }
                 for i in 0..me.n_chr as usize {
@@ -292,7 +292,7 @@ impl Game {
                 // 手札
                 for &c in me.hand.as_slice() {
                     if cards::hand_playable(self, p, c, phase, main_ok, F_HAND, strict) && !(shortcut && cards::is_shortcut_action(c, F_HAND)) {
-                        out.push(Action::new(A_HAND, c));
+                        out.push(Action::with_card(A_HAND, c));
                     }
                 }
                 // アーセナル
@@ -313,7 +313,7 @@ impl Game {
                             continue;
                         }
                         if cards::hand_playable(self, p, g, phase, main_ok, F_GY, strict) && !(shortcut && cards::is_shortcut_action(g, F_GY)) {
-                            out.push(Action::new(A_GRAVE, g));
+                            out.push(Action::with_card(A_GRAVE, g));
                         }
                         let _ = gi;
                     }
@@ -333,7 +333,7 @@ impl Game {
                             continue;
                         }
                         if cards::item_playable(self, p, c, phase, main_ok, strict) && !(shortcut && cards::is_shortcut_action(c, F_PLAY)) {
-                            out.push(Action::new(A_ITEM, c));
+                            out.push(Action::with_card(A_ITEM, c));
                         }
                     }
                     if self.feat & FT_LEVIA_K2 != 0 {
@@ -462,21 +462,23 @@ impl Game {
     pub fn apply(&mut self, a: Action) {
         let p = self.current;
         let pl = p as usize;
+        // カードを引数に持つ種類（A_HAND・A_ITEM・A_GRAVE・A_TO_ARS・A_PDECK）は carg（12 ビット）、それ以外は arg（8 ビット）
         let arg = a.arg() as u8;
+        let carg = a.card();
         match a.kind() {
             A_PASS => self.pass_input(),
             A_HAND => {
-                let Some(i) = self.p[pl].hand.find(arg) else { return };
+                let Some(i) = self.p[pl].hand.find(carg) else { return };
                 self.p[pl].hand.remove(i);
                 if self.phase == PH_P {
-                    self.kn_hand_public(p, arg);
-                    self.pitch_card(arg);
+                    self.kn_hand_public(p, carg);
+                    self.pitch_card(carg);
                 } else {
                     let pend = self.pending_naa[pl];
-                    self.play_card(arg, F_HAND, i as u8);
+                    self.play_card(carg, F_HAND, i as u8);
                     // 解決ステップ中のアクションは手札に戻る（StorePendingNAA）。そのときは公開されていない
-                    if !(self.pending_naa[pl] == arg && pend != arg) {
-                        self.kn_hand_public(p, arg);
+                    if !(self.pending_naa[pl] == carg && pend != carg) {
+                        self.kn_hand_public(p, carg);
                     }
                 }
             }
@@ -488,12 +490,12 @@ impl Game {
                 }
                 self.play_card(c, F_EQUIP, arg);
             }
-            A_ITEM if cards::levia_k2::apply_aura(self, arg) => {} // v2 K2: オーラの起動
+            A_ITEM if cards::levia_k2::apply_aura(self, carg) => {} // v2 K2: オーラの起動
             A_ITEM => {
-                let Some(i) = self.p[pl].items.find(arg) else { return };
-                self.play_card(arg, F_PLAY, i as u8);
+                let Some(i) = self.p[pl].items.find(carg) else { return };
+                self.play_card(carg, F_PLAY, i as u8);
             }
-            A_ALLY if cards::v11_k3::is_ally_slot_prompt(self) => self.continue_dq(Lr::Mz(Z_MYALLY, arg)), // v1.1 K3
+            A_ALLY if cards::v11_k3::is_ally_slot_prompt(self) => self.continue_dq(Lr::Mz(Z_MYALLY, arg as u16)), // v1.1 K3
             A_ALLY => {
                 let i = arg as usize;
                 self.p[pl].allies[i].status = 1;
@@ -501,8 +503,8 @@ impl Game {
                 self.play_card(c, F_PLAY, arg);
             }
             A_GRAVE => {
-                let Some(i) = self.p[pl].grave.find_up(arg) else { return };
-                self.play_card(arg, F_GY, i as u8);
+                let Some(i) = self.p[pl].grave.find_up(carg) else { return };
+                self.play_card(carg, F_GY, i as u8);
             }
             A_ARS_PLAY => {
                 let c = self.p[pl].arsenal;
@@ -515,14 +517,14 @@ impl Game {
                 }
             }
             A_TO_ARS => {
-                let Some(i) = self.p[pl].hand.find(arg) else { return };
+                let Some(i) = self.p[pl].hand.find(carg) else { return };
                 self.p[pl].hand.remove(i);
-                self.p[pl].arsenal = arg;
+                self.p[pl].arsenal = carg;
                 self.p[pl].arsenal_up = false;
                 self.pass_turn();
             }
             A_PDECK => {
-                let Some(i) = self.p[pl].pitch.find(arg) else { return };
+                let Some(i) = self.p[pl].pitch.find(carg) else { return };
                 self.pitch_deck(p, i);
                 self.pass_turn();
             }
@@ -533,8 +535,8 @@ impl Game {
                 if cards::levia_k2::apply_choose(self, zone, 0, card) { return; } // v2 K2: 追放からのプレイ
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
-                    if o.zone == zone && self.opt_action_card(o) == card {
-                        self.continue_dq(Lr::Mz(o.zone, o.idx));
+                    if o.zone() == zone && self.opt_action_card(o) == card {
+                        self.continue_dq(Lr::Mz(o.zone(), o.idx()));
                         return;
                     }
                 }
@@ -543,7 +545,7 @@ impl Game {
                 if arg == 0 {
                     self.continue_dq(Lr::Mz(8, 0));
                 } else {
-                    self.continue_dq(Lr::Mz(Z_THEIRALLY, arg - 1));
+                    self.continue_dq(Lr::Mz(Z_THEIRALLY, (arg - 1) as u16));
                 }
             }
             A_BUTTON => self.continue_dq(Lr::Num(arg as i16)),
@@ -554,14 +556,14 @@ impl Game {
                 let (v, card) = (a.alt_v(), a.card());
                 if cards::levia_k2::apply_choose(self, cards::levia_k2::Z_MYBANISH, v, card) { return; }
                 if let Some(o) = self.alt_opt(v, card) {
-                    self.continue_dq(Lr::Mz(o.zone, o.idx));
+                    self.continue_dq(Lr::Mz(o.zone(), o.idx()));
                 }
             }
             A_EFFECT => {
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
-                    if o.zone == Z_EFFECT && crate::effects::action_arg(self.eff[o.idx as usize].id) == arg {
-                        self.continue_dq(Lr::Mz(Z_EFFECT, o.idx));
+                    if o.zone() == Z_EFFECT && crate::effects::action_arg(self.eff[o.idx() as usize].id) == arg {
+                        self.continue_dq(Lr::Mz(Z_EFFECT, o.idx()));
                         return;
                     }
                 }
@@ -633,17 +635,17 @@ impl Game {
                     if self.n_opts == 1 || gravy_ctx {
                         changed = true;
                         let o = self.opts[0];
-                        self.continue_dq(Lr::Mz(o.zone, o.idx));
+                        self.continue_dq(Lr::Mz(o.zone(), o.idx()));
                     } else if self.n_opts > 1 && self.interchangeable() {
                         changed = true;
                         let o = self.opts[0];
-                        self.continue_dq(Lr::Mz(o.zone, o.idx));
+                        self.continue_dq(Lr::Mz(o.zone(), o.idx()));
                     }
                 }
                 PH_BUTTON => {
                     if self.n_opts == 1 {
                         changed = true;
-                        let b = self.opts[0].idx;
+                        let b = self.opts[0].idx();
                         self.continue_dq(Lr::Num(b as i16));
                     }
                 }
@@ -674,20 +676,20 @@ impl Game {
     /// InterchangeableChoices: 同じゾーンで同じ状態のカードだけなら選ぶ意味がない。
     fn interchangeable(&self) -> bool {
         if let Some(r) = cards::levia_k2::interchangeable(self) { return r; } // v2 K2: Unique の規則・Gate の対象
-        let z = self.opts[0].zone;
+        let z = self.opts[0].zone();
         if !matches!(z, Z_MYHAND | Z_MYGRAVE | Z_MYITEMS | Z_MYALLY) {
             return false;
         }
         let first = self.opts[0];
         for k in 1..self.n_opts as usize {
             let o = self.opts[k];
-            if o.zone != z {
+            if o.zone() != z {
                 return false;
             }
             if z == Z_MYALLY {
                 let me = &self.p[self.current as usize];
-                let a = me.allies[first.idx as usize];
-                let b = me.allies[o.idx as usize];
+                let a = me.allies[first.idx() as usize];
+                let b = me.allies[o.idx() as usize];
                 if a.card != b.card || a.life != b.life || a.status != b.status || a.tapped != b.tapped || a.power != b.power {
                     return false;
                 }
@@ -695,7 +697,7 @@ impl Game {
                 return false;
             } else if z == Z_MYGRAVE {
                 let me = &self.p[self.current as usize];
-                if me.grave.c[o.idx as usize] != me.grave.c[first.idx as usize] || me.grave.is_down(o.idx as usize) != me.grave.is_down(first.idx as usize) {
+                if me.grave.c[o.idx() as usize] != me.grave.c[first.idx() as usize] || me.grave.is_down(o.idx() as usize) != me.grave.is_down(first.idx() as usize) {
                     return false;
                 }
             }
@@ -704,7 +706,7 @@ impl Game {
     }
 
     /// ForcedPitchIndex: 手札を全部ピッチしないと払えないなら先頭から自動でピッチする。
-    fn forced_pitch(&self) -> Option<u8> {
+    fn forced_pitch(&self) -> Option<CardId> {
         let me = &self.p[self.current as usize];
         if me.hand.is_empty() {
             return None;

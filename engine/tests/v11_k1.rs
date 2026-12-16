@@ -10,7 +10,7 @@ use gravy_engine::game::*;
 use gravy_engine::types::*;
 use gravy_engine::{Config, Game};
 
-fn side(hand: &[u8], deck: &[u8], allies: &[u8], arsenal: &[u8]) -> SideConfig {
+fn side(hand: &[CardId], deck: &[CardId], allies: &[CardId], arsenal: &[CardId]) -> SideConfig {
     SideConfig {
         hero: GRAVY_BONES_SHIPWRECKED_LOOTER,
         equip: vec![CARRION_CROWN, DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, COMPASS_OF_SUNKEN_DEPTHS],
@@ -23,7 +23,7 @@ fn side(hand: &[u8], deck: &[u8], allies: &[u8], arsenal: &[u8]) -> SideConfig {
     }
 }
 
-fn filled(d: &[u8]) -> Vec<u8> {
+fn filled(d: &[CardId]) -> Vec<CardId> {
     let mut v = d.to_vec();
     while v.len() < 20 {
         v.push(MURDEROUS_RABBLE_BLUE);
@@ -50,8 +50,8 @@ fn act(g: &mut Game, a: Action) {
     g.step(a);
 }
 
-fn hand(c: u8) -> Action {
-    Action::new(A_HAND, c)
+fn hand(c: CardId) -> Action {
+    Action::with_card(A_HAND, c)
 }
 const PASS: Action = Action::PASS;
 
@@ -78,8 +78,8 @@ fn effects(g: &Game) -> Vec<u8> {
     g.eff[..g.n_eff as usize].iter().map(|e| e.id).collect()
 }
 
-fn grave(g: &Game, p: usize) -> Vec<u8> {
-    g.p[p].grave.as_slice().iter().map(|&c| c & 0x7f).collect()
+fn grave(g: &Game, p: usize) -> Vec<CardId> {
+    g.p[p].grave.as_slice().to_vec()
 }
 
 /// Riggermortis（場の Ally）で攻撃する。対象は相手のヒーロー（相手に Ally がいなければ聞かれない）。
@@ -306,7 +306,7 @@ fn skeletal_puppetry_pass_pays() {
 
 // ======================= Cheating Scoundrel（wager）=======================
 
-fn scoundrel_tipple(p2_hand: &[u8], p1_extra: &[u8]) -> Game {
+fn scoundrel_tipple(p2_hand: &[CardId], p1_extra: &[CardId]) -> Game {
     let mut h = vec![CHEATING_SCOUNDREL_RED, GOLDEN_TIPPLE_BLUE, AVAST_YE_BLUE];
     h.extend_from_slice(p1_extra);
     let mut g = game(side(&h, &filled(&[]), &[], &[]), side(p2_hand, &filled(&[]), &[], &[]));

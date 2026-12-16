@@ -19,30 +19,30 @@ pub const OP_C_MORAY_OPTS: u8 = 195; // MULTIZONEINDICES MYALLY&THEIRALLY → CH
 pub const OP_C_MORAY_SET: u8 = 196; // SETLAYERTARGET（Moray の層の対象に選んだ Ally の uid）
 /// 誘発の層の ability: Oysten の死亡時の誘発（AllyAbilities.php:211-213）
 pub const TR_OYSTEN: u8 = 30;
-/// ORDERTRIGGERS の選択肢で WATERYGRAVE の誘発を表す鍵（カード ID の範囲の外。CTX_WATERYGRAVE と同じ値）
-pub const ORDER_KEY_WG: u8 = 0xFE;
+/// ORDERTRIGGERS の選択肢で WATERYGRAVE の誘発を表す鍵（カード ID の範囲の外。types::MAX_CARD_ID より大きく、選択肢の添字の 12 ビットに収まる）
+pub const ORDER_KEY_WG: CardId = 0xFFE;
 
 #[inline]
-pub fn is_mine(c: u8) -> bool {
+pub fn is_mine(c: CardId) -> bool {
     family(c) == FAM_V11_K3 // data/card_family.txt の [v11_k3]
 }
 
 /// 攻撃だけの Ally（能力の種類 AA。Riggermortis・Scooba と同じ扱い）。
 /// IsPlayRestricted の同じ case（CardDictionary.php:3186-3197）、能力の種類 AA（SEAShared.php:24,26,27、AGBShared.php:8）。
 #[inline]
-pub fn attack_only(c: u8) -> bool {
+pub fn attack_only(c: CardId) -> bool {
     matches!(c, OYSTEN_HEART_OF_GOLD_YELLOW | WAILER_HUMPERDINCK_YELLOW | SWABBIE_YELLOW | LIMPIT_HOP_A_LONG_YELLOW) || super::levia_k2::ally_attack_only(c) // v2 K2: Blasmophet（トークン）
 }
 
 /// Instant と Attack を選ぶ Ally（Sawbones と同じ組。GetAbilityTypes "I,AA" CardDictionary.php:1259,1262、
 /// 名前 :1501-1514、可否 :1917-1922）。
 #[inline]
-pub fn modal(c: u8) -> bool {
+pub fn modal(c: CardId) -> bool {
     matches!(c, CHOWDER_HEARTY_COOK_YELLOW | MORAY_LE_FAY_YELLOW)
 }
 
 /// 攻撃のコスト（SEAAbilityCost、SEAShared.php:63-80。Oysten は AGBAbilityCost に無いので 0）。
-pub fn attack_cost(c: u8) -> i8 {
+pub fn attack_cost(c: CardId) -> i8 {
     match c {
         WAILER_HUMPERDINCK_YELLOW => 6,
         SWABBIE_YELLOW => 2,
@@ -53,7 +53,7 @@ pub fn attack_cost(c: u8) -> i8 {
 
 /// Instant のコスト（Moray は {r}: SEAShared.php:77。Chowder は 0）。
 #[inline]
-pub fn instant_cost(c: u8) -> i8 {
+pub fn instant_cost(c: CardId) -> i8 {
     if c == MORAY_LE_FAY_YELLOW {
         1
     } else {
@@ -115,7 +115,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
 }
 
 /// PayAbilityAdditionalCosts（NetworkingLibraries.php:3963-3971）: Moray の Instant は支払いの後に対象の Ally を選ぶ。
-pub fn pay_ability_costs(g: &mut Game, card: u8, from: u8, idx: u8) {
+pub fn pay_ability_costs(g: &mut Game, card: CardId, from: u8, idx: u8) {
     if from == F_PLAY && card == MORAY_LE_FAY_YELLOW && resolved_ability_type(g, card, from, idx) == AT_I {
         let p = g.current;
         g.add_dq(OP_C_MORAY_OPTS, p, 0, false);
@@ -141,7 +141,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
 
 /// ORDERTRIGGERS の選択肢の鍵（DefaultTriggerOrderCardIDs は層のカード = AddLayer の第 3 引数。WATERYGRAVE は文字列）。
 #[inline]
-pub fn order_key(l: &Layer) -> u8 {
+pub fn order_key(l: &Layer) -> crate::types::CardId {
     if l.ability == TRIG_WATERY_GRAVE {
         ORDER_KEY_WG
     } else if l.ability == super::levia::TRIG_BLOOD_DEBT && l.card == 0 {
@@ -154,7 +154,7 @@ pub fn order_key(l: &Layer) -> u8 {
 }
 
 /// 鍵 → 正規化入力の文字列。
-pub fn order_key_name(k: u8) -> &'static str {
+pub fn order_key_name(k: CardId) -> &'static str {
     if k == ORDER_KEY_WG {
         "WATERYGRAVE"
     } else if k == super::levia::ORDER_KEY_BD {
@@ -176,10 +176,10 @@ pub fn is_ally_slot_prompt(g: &Game) -> bool {
 /// Moray の選択の合法手。
 pub fn ally_slot_moves(g: &Game, out: &mut ActionList) {
     for o in &g.opts[..g.n_opts as usize] {
-        if o.zone == Z_MYALLY {
-            out.push(Action::new(A_ALLY, o.idx));
+        if o.zone() == Z_MYALLY {
+            out.push(Action::new(A_ALLY, o.idx() as u8));
         } else {
-            out.push(Action::new(A_TARGET, 1 + o.idx));
+            out.push(Action::new(A_TARGET, 1 + o.idx() as u8));
         }
     }
 }

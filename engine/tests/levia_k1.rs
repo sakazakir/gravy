@@ -7,13 +7,13 @@ use gravy_engine::game::*;
 use gravy_engine::types::*;
 use gravy_engine::{Config, Game};
 
-const GRAVY_EQ: [u8; 4] = [DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, COMPASS_OF_SUNKEN_DEPTHS];
+const GRAVY_EQ: [CardId; 4] = [DEAD_THREADS, GOLD_BAITED_HOOK, MAGE_MASTER_BOOTS, COMPASS_OF_SUNKEN_DEPTHS];
 
-fn gravy(equip: &[u8], hand: &[u8], deck: &[u8]) -> SideConfig {
+fn gravy(equip: &[CardId], hand: &[CardId], deck: &[CardId]) -> SideConfig {
     SideConfig { hero: GRAVY_BONES_SHIPWRECKED_LOOTER, equip: equip.to_vec(), hand: hand.to_vec(), deck: deck.to_vec(), ..Default::default() }
 }
 
-fn levia(hand: &[u8], deck: &[u8]) -> SideConfig {
+fn levia(hand: &[CardId], deck: &[CardId]) -> SideConfig {
     SideConfig {
         hero: LEVIA_SHADOWBORN_ABOMINATION,
         weapons: vec![HEXAGORE_THE_DEATH_HYDRA],

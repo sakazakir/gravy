@@ -25,7 +25,7 @@ pub const OP_K4_TRICORN_OPTS: u8 = 223;
 pub const OP_K4_TRICORN_DO: u8 = 224;
 
 #[inline]
-pub fn is_mine(c: u8) -> bool {
+pub fn is_mine(c: CardId) -> bool {
     family(c) == FAM_V11_K4 // data/card_family.txt の [v11_k4]
 }
 
@@ -84,7 +84,7 @@ pub fn attack_go_again(g: &Game, a: ChainCard) -> bool {
 
 // ======================= Give No Quarter（回数つきのコスト軽減） =======================
 #[inline]
-fn gnq_applies(card: u8, from: u8) -> bool {
+fn gnq_applies(card: CardId, from: u8) -> bool {
     // SubtypeContains Ally && HasWateryGrave && $from != "PLAY"（CurrentEffectAbilities.php:965-971）
     let info = ci(card);
     info.sub == SUB_ALLY && info.watery_grave && from != F_PLAY && from != F_EQUIP
@@ -92,7 +92,7 @@ fn gnq_applies(card: u8, from: u8) -> bool {
 
 /// CurrentEffectCostModifiers の Give No Quarter 分（NetworkingLibraries.php:2846 のプレイ時のコスト計算でだけ呼ばれる）。
 /// 効果を後ろから見て、当たる効果ごとに -3 と残り回数 -1（0 で消す）。軽減が捨てられる（コスト 0 の Ally）ときも消費する（実機 s13）。
-pub fn cost_modifier(g: &mut Game, card: u8, from: u8) -> i8 {
+pub fn cost_modifier(g: &mut Game, card: CardId, from: u8) -> i8 {
     if !gnq_applies(card, from) {
         return 0;
     }
@@ -116,7 +116,7 @@ pub fn cost_modifier(g: &mut Game, card: u8, from: u8) -> i8 {
 
 /// 払えるかの判定用の軽減量（消費しない）。
 #[inline]
-pub fn cost_reduction(g: &Game, p: u8, card: u8, from: u8) -> i8 {
+pub fn cost_reduction(g: &Game, p: u8, card: CardId, from: u8) -> i8 {
     if !gnq_applies(card, from) {
         return 0;
     }
@@ -136,12 +136,12 @@ pub fn equip_playable(g: &Game, _p: u8, i: usize, phase: u8, _main_ok: bool, _st
 
 /// 装備の能力の種類が I か。
 #[inline]
-pub fn equip_is_instant(card: u8) -> bool {
+pub fn equip_is_instant(card: CardId) -> bool {
     card == BALANCE_OF_JUSTICE
 }
 
 /// EquipPayAdditionalCosts（CharacterAbilities.php:1246 → 1303）: 自分を破壊。
-pub fn pay_zone_costs_equip(g: &mut Game, card: u8, p: u8, i: usize) {
+pub fn pay_zone_costs_equip(g: &mut Game, card: CardId, p: u8, i: usize) {
     if card == BALANCE_OF_JUSTICE {
         g.destroy_character(p, i);
     }
@@ -149,7 +149,7 @@ pub fn pay_zone_costs_equip(g: &mut Game, card: u8, p: u8, i: usize) {
 
 /// DestroyCharacter の `$CombatChain->Remove(GetCombatChainIndex(...))`（CoreLogic.php:2880）: 今のリンクから取り除く。
 /// 見つからなければ何もしない。
-pub fn remove_from_chain(g: &mut Game, player: u8, card: u8) {
+pub fn remove_from_chain(g: &mut Game, player: u8, card: CardId) {
     let n = g.n_chain as usize;
     if let Some(k) = (1..n).find(|&k| g.chain[k].card == card && g.chain[k].player == player && g.chain[k].from == F_EQUIP) {
         g.chain.copy_within(k + 1..n, k);
@@ -216,7 +216,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
 
 /// OnBlockResolveEffects: Crown of Providence（CombatChain.php:969 → 1060）・Tricorn（AGBCards.php:100-102）は層に誘発を積む。
 /// 選択が無くても層と優先権は出る。
-pub fn on_block_resolve(g: &mut Game, card: u8, player: u8, _i: usize) {
+pub fn on_block_resolve(g: &mut Game, card: CardId, player: u8, _i: usize) {
     if card == CROWN_OF_PROVIDENCE || card == TRICORN_OF_SALTWATER_DEATH {
         g.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
     }
@@ -249,7 +249,7 @@ fn kn_hidden_to_bottom(g: &mut Game, p: u8) {
 
 /// 手札の i 枚目をデッキの底へ（非公開。ログ「A card was put on the bottom of the deck.」だけ。REMOVEMYHAND → ADDBOTDECK、
 /// GameLogic.php:727-735,1176-1181）。K1 の Sink Below もこれを使う。
-pub fn put_hand_card_on_bottom(g: &mut Game, p: u8, i: usize) -> u8 {
+pub fn put_hand_card_on_bottom(g: &mut Game, p: u8, i: usize) -> crate::types::CardId {
     let pl = p as usize;
     if i >= g.p[pl].hand.len() {
         return 0;
@@ -261,7 +261,7 @@ pub fn put_hand_card_on_bottom(g: &mut Game, p: u8, i: usize) -> u8 {
 }
 
 /// アーセナルのカードをデッキの底へ。裏向きなら非公開、表向き（全員が見ている）なら公開の下として数える。
-pub fn put_arsenal_card_on_bottom(g: &mut Game, p: u8) -> u8 {
+pub fn put_arsenal_card_on_bottom(g: &mut Game, p: u8) -> crate::types::CardId {
     let pl = p as usize;
     let c = g.p[pl].arsenal;
     if c == 0 {

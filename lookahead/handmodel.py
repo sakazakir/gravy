@@ -27,35 +27,42 @@ from train.envs import _import_gravy_py, cap_env_kwargs, make_env
 
 from .turn import split_records
 
-N_CARD_IDS = 256  # 札の番号は u8（0 = なし）
+# 点数の表の大きさ（札の番号 = カード ID の数）の下限。カード ID が u8 だった頃の 256 を下限に残す（今までのモデルと同じ形・同じ初期値）
+MIN_CARD_IDS = 256
+
+
+def n_card_ids() -> int:
+    """札の番号の表の大きさ: エンジンのカード表の大きさ（ID 0..N_CARDS-1）と MIN_CARD_IDS の大きい方。"""
+    return max(MIN_CARD_IDS, len(_import_gravy_py().gravy_card_ids()))
 
 
 class HandModel(nn.Module):
-    """obs（u8 の密な観測）→ 札の番号ごとの点数 s (…, 256)。手札 H（u8、0 で埋めた (…, L)）の点数は score(obs, H)。"""
+    """obs（u8 の密な観測）→ 札の番号ごとの点数 s (…, n_ids)。手札 H（カード ID、0 で埋めた (…, L)）の点数は score(obs, H)。"""
 
-    def __init__(self, obs_dim: int, width: int = 256):
+    def __init__(self, obs_dim: int, width: int = 256, n_ids: int | None = None):
         super().__init__()
         self.obs_dim = obs_dim
         self.width = width
+        self.n_ids = n_card_ids() if n_ids is None else n_ids
         self.net = nn.Sequential(nn.Linear(obs_dim, width), nn.ReLU(), nn.Linear(width, width), nn.ReLU(),
-                                 nn.Linear(width, N_CARD_IDS))
+                                 nn.Linear(width, self.n_ids))
 
     def card_scores(self, obs: torch.Tensor) -> torch.Tensor:
         s = self.net(obs.float() / 8.0)
-        return s.masked_fill(torch.arange(N_CARD_IDS, device=s.device) == 0, 0.0)  # 0 = 空き枠は点数 0
+        return s.masked_fill(torch.arange(self.n_ids, device=s.device) == 0, 0.0)  # 0 = 空き枠は点数 0
 
     def score(self, s: torch.Tensor, hands: torch.Tensor) -> torch.Tensor:
-        """s (B, 256)、hands (B, M, L) → (B, M)。"""
+        """s (B, n_ids)、hands (B, M, L)（カード ID。world_hands の uint16 も可）→ (B, M)。"""
         return torch.gather(s[:, None, :].expand(-1, hands.shape[1], -1), 2, hands.long()).sum(-1)
 
 
 def save(model: HandModel, path: str):
-    torch.save(dict(obs_dim=model.obs_dim, width=model.width, state=model.state_dict()), path)
+    torch.save(dict(obs_dim=model.obs_dim, width=model.width, n_ids=model.n_ids, state=model.state_dict()), path)
 
 
 def load(path: str, device="cpu") -> HandModel:
     d = torch.load(path, map_location=device, weights_only=True)
-    m = HandModel(d["obs_dim"], d["width"])
+    m = HandModel(d["obs_dim"], d["width"], d.get("n_ids", MIN_CARD_IDS))  # n_ids の無い古いモデルは 256
     m.load_state_dict(d["state"])
     return m.to(device).eval()
 
@@ -141,7 +148,7 @@ def train_model(d: dict, epochs: int = 4, width: int = 128, lr: float = 3e-4, bs
     tr_idx, va_idx = np.arange(S - n_val), np.arange(S - n_val, S)
     m = HandModel(int(d["obs_dim"]), width)
     opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=wd)
-    hands = torch.from_numpy(d["hands"])
+    hands = torch.from_numpy(d["hands"].astype(np.int64))  # world_hands は uint16（カード ID）
     rng = np.random.default_rng(seed)
 
     def evaluate(idx):

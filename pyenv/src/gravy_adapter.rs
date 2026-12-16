@@ -19,7 +19,7 @@ use crate::core::{splitmix64, DeckCfg, EnvCore};
 use gravy_engine::cards_gen::card_by_id;
 use gravy_engine::game::{ci, phase_name, Game, Player, MAX_ALLY, MAX_DECK};
 use gravy_engine::obs;
-use gravy_engine::types::{Action, ActionList, Rng, CL_GENERIC, N_ACTIONS as ENGINE_N_ACTIONS, SUB_ALLY, TY_EQUIP, TY_HERO, TY_TOKEN, TY_WEAPON};
+use gravy_engine::types::{Action, ActionList, CardId, Rng, CL_GENERIC, N_ACTIONS as ENGINE_N_ACTIONS, SUB_ALLY, TY_EQUIP, TY_HERO, TY_TOKEN, TY_WEAPON};
 use gravy_engine::view::CardView;
 use gravy_engine::{Config, SideConfig};
 
@@ -42,7 +42,7 @@ pub const MAX_WEAPONS: usize = 1;
 
 /// v2: カードをこのヒーローのデッキに入れられるか（CC の規則: カードのクラスがヒーローのクラスのどれか・Generic・クラスなしで、
 /// タレントがヒーローのタレントに含まれる）。Gravy のデッキに Levia のカード（Brute・Shadow）は入らない。
-pub fn class_allowed(hero: u8, c: u8) -> bool {
+pub fn class_allowed(hero: CardId, c: CardId) -> bool {
     let (h, x) = (ci(hero), ci(c));
     let cls = x.class & !CL_GENERIC;
     (cls == 0 || cls & h.class != 0) && (x.talent & !h.talent) == 0
@@ -58,7 +58,7 @@ pub fn banned_cc() -> Vec<&'static str> {
 
 /// 文字列 ID → カード ID（VecEnv 用）。表に無いカード・禁止カード・未実装のカードは拒否する。
 /// 開発用スイッチ（`GRAVY_ALLOW_UNIMPL`、`config::ALLOW_UNIMPLEMENTED`）は見ない: VecEnv では必ず拒否する。
-fn vec_card(s: &str) -> Result<u8, String> {
+fn vec_card(s: &str) -> Result<CardId, String> {
     if banned_cc().contains(&s) {
         return Err(format!("CC の禁止カード {s}"));
     }
@@ -510,7 +510,7 @@ impl EnvCore for GravyEnv {
         let me = self.g.to_act() as usize;
         let arg = a.arg() as usize;
         let c = match a.kind() {
-            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => arg as u8,
+            A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => a.card(),
             A_EQUIP => self.g.p[me].chr.get(arg).map(|e| e.card).unwrap_or(0),
             A_ALLY => self.g.p[me].allies.get(arg).map(|x| x.card).unwrap_or(0),
             A_ARS_PLAY => self.g.p[me].arsenal,
@@ -682,7 +682,7 @@ mod tests {
         let full = GravyCfg::from_paths(&[DEFAULT_DECK.to_string()], 3000).unwrap();
         let mut small = full.clone();
         let p = &full.pools[0].players[0];
-        let ids: Vec<u8> = p.chr[..p.n_chr as usize].iter().map(|e| e.card).chain(p.deck.as_slice().iter().copied()).collect();
+        let ids: Vec<CardId> = p.chr[..p.n_chr as usize].iter().map(|e| e.card).chain(p.deck.as_slice().iter().copied()).collect();
         small.view = CardView::from_ids(&ids).unwrap();
         assert!(GravyEnv::obs_dim(&small) < obs::OBS_DIM && GravyEnv::n_actions(&small) < ENGINE_N_ACTIONS);
         for s in 0..8 {
