@@ -102,7 +102,8 @@ pub fn pay_additional_costs(g: &mut Game, card: CardId, from: u8) {
     let p = g.current;
     // 相手の Runechant も選択肢になる（このプールの相手は Runechant を作らないが、両方にあれば選ぶ必要がある: TODO）
     if viserai::num_runechants(g, p) > 0 || viserai::num_runechants(g, 1 - p) > 0 {
-        g.add_dq(OP_V_USURP, p, 0, false);
+        g.add_dq(viserai_n::OP_N_USURP_OPTS, p, 0, false); // v3 担当 N
+        g.add_dq(OP_V_USURP, p, 0, true);
     }
 }
 
@@ -308,15 +309,8 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         OP_V_USURP => {
             // UsurpAwait: 自分の最初の Runechant（MYAURAS の最初の添字）を壊し、その誘発の層を消す（Stack::FindCardSourceUID → Negate。
             // Runechant の誘発はどれも同じなので、自分の Runechant の誘発の層を 1 つ消す）
-            let q = if viserai::num_runechants(g, p) > 0 { p } else { 1 - p };
-            let ql = q as usize;
-            if let Some(k) = g.p[ql].auras.find(RUNECHANT) {
-                g.p[ql].auras.remove(k);
-                let n = g.n_layers as usize;
-                if let Some(j) = (0..n).find(|&j| matches!(g.layers[j].kind, LK_TRIGGER | LK_PRETRIGGER) && g.layers[j].card == RUNECHANT && g.layers[j].player == q) {
-                    g.layers.copy_within(j + 1..n, j);
-                    g.n_layers -= 1;
-                }
+            // v3 担当 N: 選んだ IsRunechant のオーラ（OP_N_USURP_OPTS の答え。相手の Runechant はこのプールに無い）
+            if viserai_n::usurp_do(g, p, last) {
                 g.p[pl].usurped = true;
                 g.p[pl].usurps = g.p[pl].usurps.saturating_add(1); // IncrementClassState CS_UsurpedThisTurn（IARShared.php:75）
             }
@@ -370,10 +364,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             let i = i as usize;
             if i < g.p[pl].auras.len() {
                 // MZDESTROY → DestroyAura: トークン（Runechant）は消え、カードは墓地へ
-                let c = g.p[pl].auras.remove(i);
-                if ci(c).ty != TY_TOKEN {
-                    g.add_graveyard(c, p, false);
-                }
+                viserai_n::destroy_at(g, p, i); // v3 担当 N: Lust なら DESTROYED の誘発
             }
             viserai::play_runechant(g, p, f.p as u8);
             Ret::Static(last)

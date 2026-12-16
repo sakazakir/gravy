@@ -134,6 +134,8 @@ pub fn start_action_phase(g: &mut Game) {
     for i in (0..a.len()).rev() {
         if a.c[i] == RUNEBLOOD_BARRIER_YELLOW {
             g.add_layer(Layer { kind: LK_TRIGGER, player: m, card: RUNEBLOOD_BARRIER_YELLOW, ..Default::default() });
+        } else if a.c[i] == RUNECHANT_OF_LUST_YELLOW {
+            super::viserai_n::begin_action_phase(g, m); // v3 担当 N（IARCards.php:546-549）
         }
     }
 }
@@ -210,12 +212,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
     match f.op {
         OP_J_RC_OPTS => {
             // RunechantIndices（IARShared.php:3-20）: Runechant として数えるオーラを、同じカードは 1 つにまとめて。無ければ PASS
-            g.n_opts = 0;
-            let a = g.p[pl].auras;
-            if let Some(k) = a.find(RUNECHANT) {
-                g.opts[0] = Opt::new(super::levia_k3::Z_K3, k as u16);
-                g.n_opts = 1;
-            }
+            super::viserai_n::push_runechant_opts(g, f.player); // v3 担当 N: トークンと Lust
             if g.n_opts == 0 {
                 return Ret::Static(Lr::Pass);
             }
@@ -231,10 +228,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if let Lr::Mz(_, i) = last {
                 let i = i as usize;
                 if i < g.p[pl].auras.len() {
-                    let c = g.p[pl].auras.remove(i);
-                    if ci(c).ty != TY_TOKEN {
-                        g.add_graveyard(c, f.player, false);
-                    }
+                    super::viserai_n::destroy_at(g, f.player, i); // v3 担当 N: Lust なら DESTROYED の誘発
                 }
             }
             Ret::Static(last)

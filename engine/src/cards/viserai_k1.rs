@@ -147,6 +147,7 @@ pub fn pay_additional_costs(g: &mut Game, card: CardId, from: u8) {
     if viserai::num_runechants(g, p) == 0 {
         return; // 相手の Runechant はこのプールでは作られない（相手が Viserai でない）
     }
+    g.add_dq(viserai_n::OP_N_USURP_OPTS, p, 0, true); // v3 担当 N: Lust があれば選択肢が 2 つ
     g.add_dq(OP_VK1_USURP, p, 0, true);
 }
 
@@ -391,8 +392,8 @@ pub fn begin_end_phase_effects(g: &mut Game) {
             let mut i = g.p[pl].auras.len();
             while i > 0 {
                 i -= 1;
-                if g.p[pl].auras.c[i] == RUNECHANT {
-                    g.p[pl].auras.remove(i);
+                if viserai_n::is_runechant(g.p[pl].auras.c[i]) {
+                    viserai_n::destroy_at(g, e.player, i); // v3 担当 N: Lust も（DestroyAllThisAura、AuraAbilities.php:1760）
                 }
             }
         }
@@ -412,17 +413,8 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
     match f.op {
         OP_VK1_USURP => {
             // UsurpAwait: 最初の Runechant を壊し、その誘発の層を打ち消す（Stack.php:209-220 の Negate = 層を取り除く）
-            if let Some(k) = g.p[pl].auras.find(RUNECHANT) {
-                g.p[pl].auras.remove(k);
-            }
-            let n = g.n_layers as usize;
-            if let Some(i) = (0..n).find(|&i| {
-                let l = g.layers[i];
-                (l.kind == LK_TRIGGER || l.kind == LK_PRETRIGGER) && l.card == RUNECHANT && l.player == p
-            }) {
-                g.layers.copy_within(i + 1..n, i);
-                g.n_layers -= 1;
-            }
+            // v3 担当 N: 選んだ IsRunechant のオーラ（OP_N_USURP_OPTS の答え）。Lust なら DESTROYED・USURPED の誘発
+            viserai_n::usurp_do(g, p, last);
             g.p[pl].usurps = g.p[pl].usurps.saturating_add(1); // IncrementClassState CS_UsurpedThisTurn（IARShared.php:75）
             // CS_AdditionalCosts = "USURPED"（層の additionalCosts になる）
             let (c, fr) = (g.pend_card, g.pend_from);

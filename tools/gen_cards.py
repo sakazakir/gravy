@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (名前, ファイル)。後ろに足すだけ（並べ替えると ID が変わる）
 POOLS = [("v1", "data/pool.txt"), ("v11", "data/pool_v11.txt"), ("v2", "data/pool_levia.txt"), ("v3", "data/pool_viserai.txt")]
 # カード ID の上限（types::MAX_CARD_ID = 0xFFB。行動の引数・選択肢の添字の 12 ビット。0xFFC..=0xFFE は誘発の順番の鍵）
-MAX_CARD_ID = 0xFFB
+MAX_CARD_ID = 0xFFA  # v3 担当 N: 0xFFB は誘発の順番の鍵 "USURPED"
 
 TY = {"C": "TY_HERO", "E": "TY_EQUIP", "T": "TY_TOKEN", "A": "TY_ACTION", "AA": "TY_ATTACK", "DR": "TY_DR", "B": "TY_BLOCK", "R": "TY_RESOURCE",
       "W": "TY_WEAPON", "I": "TY_INSTANT", "AR": "TY_AR"}

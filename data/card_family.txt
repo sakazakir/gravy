@@ -211,5 +211,7 @@ shelter_from_the_storm_red
 
 [viserai_j]
 sonata_fantasmia_blue
-runechant_of_lust_yellow
 runeblood_barrier_yellow
+
+[viserai_n]
+runechant_of_lust_yellow

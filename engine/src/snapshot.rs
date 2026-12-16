@@ -89,7 +89,7 @@ impl Game {
         let lname: Vec<&str> = layers.iter().map(layer_name).collect();
         // v2: Blood Debt の誘発の層のカードは "BLOODDEBT"（CurrentEffectAbilities.php:2365）
         let lcards: Vec<&str> =
-            layers.iter().take(n.saturating_sub(1)).map(|l| if l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT { "BLOODDEBT" } else if crate::cards::levia_k3::is_cardless_trigger(l) { "INTIMIDATE" } else { id(l.card) }).collect();
+            layers.iter().take(n.saturating_sub(1)).map(|l| if l.card == 0 && l.ability == crate::cards::levia::TRIG_BLOOD_DEBT { "BLOODDEBT" } else if crate::cards::levia_k3::is_cardless_trigger(l) { "INTIMIDATE" } else if crate::cards::viserai_n::is_usurped_layer(l) { "USURPED" } else { id(l.card) }).collect();
         let lplayers: Vec<u8> = layers.iter().take(n.saturating_sub(1)).map(|l| l.player + 1).collect();
         let chain: Vec<&str> = self.chain[..self.n_chain as usize].iter().map(|c| id(c.card)).collect();
         // runner.php の Stride(array_slice($combatChain, 1)) も最後の 1 枚を含まない

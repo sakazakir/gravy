@@ -342,3 +342,19 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - 記録で見つけた、この担当のカードに依らないずれ（直していない）: 誘発の順番の並びが 24 個を超える（Malefic と Runechant 5〜6 個:
   /tmp/vk/rec_k3/g9426 #111、/tmp/vk/rec_k4/g9494 #147、/tmp/vk/rec_k/g9238 #152 は 9 個でエンジンは聞かずに進む）。Gate の対象の同名カードの
   自動選択（既知、/tmp/vk/rec_k2/g9268 #52・g9270 #98）。
+
+## v3 4 回目の担当 N（cards/viserai_n.rs、2026-12-16）
+- 実装: Runechant of Lust（IsRunechant のオーラ）。NumRunechants・Usurp の選択肢・Revel・Rune Gate・Grasp・Arknight Descendancy・
+  Runeblood Barrier は Lust も数える。AuraPlayAbilities の秘術ダメージの誘発と CS_NumRunechantsCreated はトークンだけ。
+  Usurp はトークンと Lust で選択肢 2 つ（ChooseMultiZone、prompt_card = Lust で MYAURAS）。USURPED の誘発の順番の鍵は 0xFFB
+  （名前 "runechant_of_lust_yellow-USURPED"。types::MAX_CARD_ID を 0xFFA に下げた）。
+  記録 rec_n・n2・n3・n4（n_a・n_b × 席の入れ替え、192 局）で下の既知のずれ以外は全部一致（Lust のプレイ 227 回、USURPED の順番 7 回、
+  2 択の Usurp 2 回）。
+- 推測: Quicken（viserai_l）と Lust の両方があるときの AuraPlayAbilities の最初のループの誘発の並び（オーラの位置で混ざる）は、
+  エンジンでは Quicken を全部先に積む。記録では出ていない。DESTROY の解決は uid ではなく最初の Lust を壊す。
+- 直した他のずれ: viserai_f::chain_playable（CS_NextNAAInstant の連鎖のアクションカード）は RequiresDiscard のカード（Bloodrush Bellow）
+  なら手札 0 枚で出せない（CardDictionary.php:1887-1891。記録 n g9646 #26）。
+- 残る、このカードに依らないずれ（直していない）: 誘発の順番の並びが 24 個を超える（n g9607 #143、n2 g9657 #93・g9685 #102、
+  n3 g96104 #109・g96122 #136、n4 g96200 #114）。Gate の対象の同名カード（n3 g96102 #46）。
+  Spellbound Creepers を相手のターンの D で起動した後、エンジンは Deadwood Dirge（A）を Instant として出せるとするが Talishar は出せない
+  （n3 g96145 #14。CS_NextNAAInstant の条件。未調査）。
