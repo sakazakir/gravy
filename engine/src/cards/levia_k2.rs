@@ -471,7 +471,13 @@ pub fn legal_modes(g: &Game, out: &mut ActionList) -> bool {
     if g.n_opts == 0 || g.opts[0].zone() != Z_K2_MISC {
         return false;
     }
+    // 払えない許可は行き止まり（Rune Gate 以外は印刷のコストを払う。v3: Rune Gate があると払えなくても追放から出せる。記録 g1311 #158）
+    let (p, c) = (g.current, g.pend_card);
+    let cost = ci(c).cost - if g.feat & FT_LEVIA != 0 { levia::cost_reduction(g, p, c, F_BANISH) } else { 0 };
     for o in &g.opts[..g.n_opts as usize] {
+        if o.idx() as u8 != MODE_RUNEGATE && !super::affordable(g, p, cost, 0) {
+            continue;
+        }
         out.push(Action::choose(Z_K2_MISC, o.idx() as CardId));
     }
     true

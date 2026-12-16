@@ -396,6 +396,15 @@ impl Game {
                 }
             }
         }
+        // v3: 連鎖の今のリンクの Cull も IsPlayable("CC") で見る（AI/PlayerMacros.php:565-570）。CanPlayAsInstant は $from に THEIR が
+        // 無ければ（"CC"）どちらかが失ったライフで真になる（CoreLogic.php:2062-2064）ので、持ち主を問わず自動パスされない（記録 g1221 #9）
+        if self.feat & FT_VISERAI != 0
+            && matches!(phase, PH_INSTANT | PH_M | PH_A | PH_D)
+            && (self.p[0].health_lost > 0 || self.p[1].health_lost > 0)
+            && self.chain[..self.n_chain as usize].iter().any(|c| c.card == crate::cards_gen::CULL_RED)
+        {
+            return true;
+        }
         if cards::v11_k4::chain_equip_playable(self, p, phase) {
             return true; // v1.1 K4: 連鎖上の Balance of Justice
         }

@@ -378,6 +378,12 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         }
         OP_V_CLEARCHAIN => {
             g.clear_past_to_grave();
+            // CloseCombatChainAwait（CombatChain.php:1631-1636）: 装備の「チェインにある」印を消す
+            for q in 0..2 {
+                for k in 0..g.p[q].n_chr as usize {
+                    g.p[q].chr[k].on_chain = false;
+                }
+            }
             Ret::Static(last)
         }
         _ => Ret::Static(last),

@@ -1346,23 +1346,26 @@ impl Game {
     pub fn reset_combat_chain_state(&mut self) {
         // 攻撃中のリンクが残っていれば先に解決済みへ
         // 先に装備（Blade Break の破壊・Battleworn）、その後でカードを墓地へ（照合で確認した順）
+        // v3: CombatChainClosedTriggers（Widespread。CombatChain.php:1648、装備の処理より先）が決定キューを積んだら、残ったカードを墓地へ
+        // 置くのは その後の Await ClearCombatChain（Constants.php:641、CombatChain.php:1599）、装備の「チェインにある」印を消すのは
+        // Await CloseCombatChain（CombatChain.php:1629-1636）。それまで解決済みのリンクは残る
+        let deferred = self.feat & FT_VISERAI != 0 && cards::viserai_basic::chain_closed_triggers(self);
         for i in 0..self.n_past as usize {
             let c = self.past[i];
             if c.still_on_chain && c.from == F_EQUIP {
                 if let Some(k) = self.p[c.player as usize].chr_slot(c.card) {
-                    self.p[c.player as usize].chr[k].on_chain = false;
+                    if !deferred {
+                        self.p[c.player as usize].chr[k].on_chain = false;
+                    }
                     cards::equip_leaves_chain(self, c);
                 }
             }
         }
-        // v3: CombatChainClosedTriggers（Widespread。CombatChain.php:1648）が決定キューを積んだら、残ったカードを墓地へ置くのは
-        // その後の Await ClearCombatChain（Constants.php:641、CombatChain.php:1599）。それまで解決済みのリンクは残る
-        if self.feat & FT_VISERAI != 0 && cards::viserai_basic::chain_closed_triggers(self) {
+        if deferred {
             self.add_dq(cards::viserai_basic::OP_V_CLEARCHAIN, self.main, 0, false);
         } else {
             self.clear_past_to_grave();
         }
-        self.links = 0;
         self.n_chain = 0;
         self.attack_target_ally = 0;
         cards::combat_chain_closed(self);
@@ -1377,6 +1380,7 @@ impl Game {
             }
         }
         self.n_past = 0;
+        self.links = 0;
     }
 
     // ======================= ターンの終わり =======================
