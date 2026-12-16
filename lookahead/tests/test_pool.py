@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from lookahead.pool import PoolSearcher, gumbel_from_keys, keys_to_tensor, make_pool, play_pool, sample_gumbel
-from lookahead.pool_ref import world_seed
+from lookahead.pool_ref import root_mix, world_seed
 from lookahead.turn import SearchConfig, TurnSearcher, _layout_offset, split_records
 from train import decks as D
 from train.envs import _import_gravy_py, cap_env_kwargs, make_env
@@ -76,7 +76,7 @@ def _turn_vs_pool(cfg, cap, capacity, n_env=4, times=(40, 70, 106)):
     ra, rb = _copy(roots), _copy(roots)
     a = ps.choose(ra)
     searched = [r for r in ra if "q" in r]
-    ts.rng = _Seeds([world_seed(ps.root_seed(i), w) for i in range(len(searched)) for w in range(cfg.n)])
+    ts.rng = _Seeds([world_seed(root_mix(ps.pool.seed, ps.root_seed(i)), w) for i in range(len(searched)) for w in range(cfg.n)])
     b = ts.choose(rb)
     assert len(searched) >= 3
     for x, y in zip(ra, rb):
@@ -181,3 +181,38 @@ def test_play_pool_counts_both_seats(cap):
     assert st["searches"] > 0
     # 待つ局がある間もほかの局を進める → 1 回の推論に本局と試し打ちの行が混ざる（行数 > 本局の数）
     assert st["infer_calls"] > 0 and st["infer_rows"] > st["pol_rows"]
+
+
+def test_rust_pool_equals_ref():
+    """rust と ref の溜まりは同じ種なら同じ世界・同じ抽選の雑音 → 抽選つきの試し打ちでも根ごとの q が一致する。"""
+    ag = _agent()
+    cap = norm_cap(dict(max_decisions=6000, max_rounds=30, life_win=False))
+    roots, dpool = _roots(ag, cap, n_env=4, times=(40, 70, 106))
+    qs = {}
+    for kind, cap_n in (("ref", 64), ("rust", 8), ("rust", 64)):
+        s = PoolSearcher(ag, SearchConfig(k=3, n=4, p_min=0.0, seed=5), cap, dpool, pool_kind=kind, capacity=cap_n)
+        rr = _copy(roots)
+        acts = s.choose(rr)
+        qs[(kind, cap_n)] = (acts, [r.get("q") for r in rr])
+        assert s.pool.pending() == 0
+    ref = qs[("ref", 64)]
+    assert sum(q is not None for q in ref[1]) >= 3
+    for key in (("rust", 8), ("rust", 64)):
+        acts, q = qs[key]
+        assert acts == ref[0], key
+        for x, y in zip(ref[1], q):
+            assert (x is None) == (y is None)
+            if x is not None:
+                np.testing.assert_allclose(x, y, atol=1e-5)
+
+
+def test_play_pool_rust_equals_ref():
+    """対局ループでも rust と ref は同じ手・同じ結果（先読みの種・雑音が同じ）。"""
+    decks, c, o, _, _ = deck_pairs(META, 2, 5, "holdout")
+    ag = _agent()
+    cap = dict(max_decisions=120, max_rounds=0, life_win=True)
+    rs = [play_pool(ag, "search", "plain0", decks, c, o, 5, SearchConfig(k=2, n=2, max_steps=20), cap=cap, capacity=16,
+                    pool_kind=k) for k in ("ref", "rust")]
+    for key in ("result", "len", "a_seat"):
+        assert rs[0][key].tolist() == rs[1][key].tolist(), key
+    assert rs[0]["search"]["search"]["changed"] == rs[1]["search"]["search"]["changed"]

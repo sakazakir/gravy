@@ -76,6 +76,31 @@ def test_illegal_action_rejected():
         e.step(np.full(16, 10_000, np.int64))
 
 
+def test_step_skip_neg():
+    """skip_neg=True: 行動 −1 の局は進めずエラーにもしない。ほかの局は普通に進む。−1 以外の非合法はエラーのまま。"""
+    e = g.ToyVecEnv(8, 2, 0)
+    f = g.ToyVecEnv(8, 2, 0)
+    a = np.zeros(8, np.int64)
+    e.random_actions(a, 0)
+    obs2 = e.obs[2].copy()
+    a2 = a.copy()
+    a2[2] = -1
+    e.step(a2, skip_neg=True)
+    np.testing.assert_array_equal(e.obs[2], obs2)
+    assert e.done[2] == 0
+    f.step(a)
+    keep = np.arange(8) != 2
+    np.testing.assert_array_equal(e.obs[keep], f.obs[keep])
+    with pytest.raises(ValueError):  # 既定では −1 も非合法
+        e.step(a2)
+    a3 = a2.copy()
+    e.random_actions(a3, 1)
+    a3[2] = -1
+    a3[5] = -2
+    with pytest.raises(ValueError, match="1 局"):
+        e.step(a3, skip_neg=True)
+
+
 def test_auto_reset_and_results():
     e = g.ToyVecEnv(512, 2, 3)
     hist = run(e, 300)

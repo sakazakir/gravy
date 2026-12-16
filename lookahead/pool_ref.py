@@ -31,14 +31,20 @@ def splitmix64(x: int) -> int:
     return x ^ (x >> 31)
 
 
-def world_seed(seed: int, w: int) -> int:
-    """submit の seed と世界の番号 → determinize の種。"""
-    return splitmix64((seed & M64) ^ splitmix64(w + 1))
+def root_mix(pool_seed: int, root_seed: int) -> int:
+    """プールの種と submit の seed → 根の種 rs（pyenv/src/pool.rs の root_mix と同じ式）。"""
+    return splitmix64((pool_seed & M64) ^ splitmix64((root_seed & M64) ^ 0x726F6F7400000001))
 
 
-def pol_key(pool_seed: int, rid: int, w: int, k: int) -> int:
-    """方策の行の抽選の種 = hash(rid, 世界 w, その道の k 回目の判断)。候補 c は入れない（同じ世界の道は k 回目で同じ雑音 = 共通乱数）。"""
-    return splitmix64(splitmix64(splitmix64((pool_seed & M64) ^ splitmix64(rid + 1)) ^ (w + 1)) ^ (k + 1))
+def world_seed(rs: int, w: int) -> int:
+    """根の種 rs と世界の番号 → determinize の種（pool.rs の world_seed と同じ）。"""
+    return splitmix64(rs ^ splitmix64(0x776F726C64000000 ^ w))
+
+
+def pol_key(rs: int, w: int, k: int) -> int:
+    """方策の行の抽選の種 = H(rs, 世界 w, その道の k 回目の判断)（pool.rs の pol_key と同じ）。候補 c は入れない
+    （同じ世界の道は k 回目で同じ雑音 = 共通乱数）。rust と ref は同じ seed なら同じ世界・同じ雑音になる。"""
+    return splitmix64(splitmix64(((rs + 0x6B65790000000000) & M64) ^ splitmix64(w)) ^ k)
 
 
 class _Root:
@@ -67,6 +73,7 @@ class PyRolloutPool:
         self.env.reset()
         self.det.reset()
         self._base_seed: bytes | None = None
+        self.rs: dict[int, int] = {}  # rid → 根の種
         self._next_rid = 0
         self.roots: dict[int, _Root] = {}
         self.queue: deque = deque()  # (rid, c, w, 行動, 世界の記録)
@@ -102,10 +109,12 @@ class PyRolloutPool:
         self._next_rid += 1
         sz = len(rec) - REC_EXTRA
         blob = np.uint64(1).tobytes() + np.uint64(sz).tobytes() + bytes(base_seed) + bytes(rec)
+        rs = root_mix(self.seed, int(seed))
+        self.rs[rid] = rs
         worlds = []
         for w in range(n_worlds):
             self.det.set_state(blob)
-            self.det.determinize(0, int(me), world_seed(int(seed), w))
+            self.det.determinize(0, int(me), world_seed(rs, w))
             worlds.append(self.det.get_state()[HDR:])
         self.roots[rid] = _Root(rid, int(me), int(owner), len(cands), int(n_worlds), int(max_steps))
         for c, a in enumerate(cands):
@@ -184,7 +193,7 @@ class PyRolloutPool:
             self._val_slots = np.zeros(0, np.int64)
             self._pol_slots = np.zeros(0, np.int64)
         ps, vs = self._pol_slots, self._val_slots
-        keys = np.array([pol_key(self.seed, int(self.rid[s]), int(self.wi[s]), int(self.kdec[s])) for s in ps], np.uint64)
+        keys = np.array([pol_key(self.rs[int(self.rid[s])], int(self.wi[s]), int(self.kdec[s])) for s in ps], np.uint64)
         out = dict(
             pol_obs=self.env.obs[ps].copy(), pol_mask=self.env.mask[ps].copy(), pol_key=keys,
             val_obs=self.env.obs[vs].copy(), val_cobs=self.env.cobs[vs].copy(),
@@ -192,6 +201,7 @@ class PyRolloutPool:
         )
         for rid in done_roots:
             r = self.roots.pop(rid)
+            self.rs.pop(rid, None)
             q = r.v.astype(np.float64).reshape(r.K, r.N).mean(1)
             out["done"].append((rid, q, r.v))
         return out

@@ -151,7 +151,7 @@ class PoolSearcher:
         return rid
 
     def root_seed(self, i: int) -> int:
-        """i 番目に入れた根の種（決定化の世界は pool_ref.world_seed(この種, w)）。"""
+        """i 番目に入れた根の種（決定化の世界は world_seed(root_mix(プールの種, この種), w)、rust と ref で同じ）。"""
         return (self.cfg.seed * 0x9E3779B1 + i * 1_000_003 + 12345) & ((1 << 63) - 1)
 
     def _resolve(self, rid: int, q: np.ndarray) -> dict:
@@ -237,16 +237,6 @@ class PoolSearcher:
 
 
 # ---- 対局ループ ----
-def _step_some(env, acts: np.ndarray):
-    """acts が −1 の局は進めない（GravyVecEnv.step は非合法な行動の局を進めずにエラーを出すので、その数を確かめて握りつぶす）。"""
-    n_skip = int((acts < 0).sum())
-    try:
-        env.step(acts)
-    except ValueError as e:
-        if n_skip == 0 or f"非合法な行動が {n_skip} 局" not in str(e):
-            raise
-
-
 @torch.inference_mode()
 def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg: SearchConfig, threads: int = 1, cap=None,
               log=None, pool_kind: str = "ref", capacity: int = 256, device=None, pool=None, a_seat0_only: bool = False) -> dict:
@@ -335,7 +325,7 @@ def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg
         go = pend >= 0
         if not go.any():
             continue
-        _step_some(env, np.where(go, pend, -1))
+        env.step(np.where(go, pend, -1), skip_neg=True)  # 待っている局（−1）は今回は進めない。ほかの非合法はエラー
         pend[go] = -1
         step += 1
         d = env.done.astype(bool) & go
