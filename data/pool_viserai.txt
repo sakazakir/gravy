@@ -1,4 +1,4 @@
-# v3（Viserai 対 Levia、12/7〜12/12 の人間の対 Levia の Viserai リストと Levia 側の残りを多く動かす順の 84 枚＋トークン（runechant・quicken）＋変身後のヒーロー viserai_usurper）。1行1枚、Talishar のカードID。
+# v3（Viserai 対 Levia、12/7〜12/12 の人間の対 Levia の Viserai リストと Levia 側の残りを多く動かす順の 84 枚。12-17 に使われの少ない 7 枚を、負けリストに偏らないよう人間のリストを多く動かす 7 枚に入れ替え＋トークン（runechant・quicken）＋変身後のヒーロー viserai_usurper）。1行1枚、Talishar のカードID。
 viserai_the_forsaken
 grasp_of_the_arknight
 reaping_blade
@@ -51,24 +51,24 @@ bloodsong_gloomblade_red
 mordred_tide_red
 enshrine_sin_red
 embrace_ursur_blue
-shadowrealm_ripper_red
+runeblood_barrier_yellow
 dam_the_shadowake_red
 swarming_gloomveil_red
 shelter_from_the_storm_red
 sigil_of_suffering_red
-vantom_wraith_yellow
+deep_recesses_of_existence_blue
 painful_passage_red
 snapdragon_scalers
 seven_sin_nebula
 haunting_rendition_red
 soul_of_existence_purple
 reach_of_the_abyss
-plunder_run_red
+command_and_conquer_red
 bloodfrenzy_gloomblade_red
-runic_reckoning_red
-shadowake_gloomblade_blue
-oath_of_the_arknight_blue
-deathly_wail_blue
+overcrowded_blue
+permanent_interment_blue
+spellblade_assault_yellow
+sinspeaker_gloomblade_red
 spoiled_skull
 nullrune_gloves
 dam_the_shadowake_yellow

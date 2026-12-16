@@ -174,24 +174,24 @@ pub const BLOODSONG_GLOOMBLADE_RED: CardId = 159;
 pub const MORDRED_TIDE_RED: CardId = 160;
 pub const ENSHRINE_SIN_RED: CardId = 161;
 pub const EMBRACE_URSUR_BLUE: CardId = 162;
-pub const SHADOWREALM_RIPPER_RED: CardId = 163;
+pub const RUNEBLOOD_BARRIER_YELLOW: CardId = 163;
 pub const DAM_THE_SHADOWAKE_RED: CardId = 164;
 pub const SWARMING_GLOOMVEIL_RED: CardId = 165;
 pub const SHELTER_FROM_THE_STORM_RED: CardId = 166;
 pub const SIGIL_OF_SUFFERING_RED: CardId = 167;
-pub const VANTOM_WRAITH_YELLOW: CardId = 168;
+pub const DEEP_RECESSES_OF_EXISTENCE_BLUE: CardId = 168;
 pub const PAINFUL_PASSAGE_RED: CardId = 169;
 pub const SNAPDRAGON_SCALERS: CardId = 170;
 pub const SEVEN_SIN_NEBULA: CardId = 171;
 pub const HAUNTING_RENDITION_RED: CardId = 172;
 pub const SOUL_OF_EXISTENCE_PURPLE: CardId = 173;
 pub const REACH_OF_THE_ABYSS: CardId = 174;
-pub const PLUNDER_RUN_RED: CardId = 175;
+pub const COMMAND_AND_CONQUER_RED: CardId = 175;
 pub const BLOODFRENZY_GLOOMBLADE_RED: CardId = 176;
-pub const RUNIC_RECKONING_RED: CardId = 177;
-pub const SHADOWAKE_GLOOMBLADE_BLUE: CardId = 178;
-pub const OATH_OF_THE_ARKNIGHT_BLUE: CardId = 179;
-pub const DEATHLY_WAIL_BLUE: CardId = 180;
+pub const OVERCROWDED_BLUE: CardId = 177;
+pub const PERMANENT_INTERMENT_BLUE: CardId = 178;
+pub const SPELLBLADE_ASSAULT_YELLOW: CardId = 179;
+pub const SINSPEAKER_GLOOMBLADE_RED: CardId = 180;
 pub const SPOILED_SKULL: CardId = 181;
 pub const NULLRUNE_GLOVES: CardId = 182;
 pub const DAM_THE_SHADOWAKE_YELLOW: CardId = 183;
@@ -392,24 +392,24 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "mordred_tide_red", name: "Mordred Tide", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
     CardInfo { id: "enshrine_sin_red", name: "Enshrine Sin", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
     CardInfo { id: "embrace_ursur_blue", name: "Embrace Ursur", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 3, power: 1, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
-    CardInfo { id: "shadowrealm_ripper_red", name: "Shadowrealm Ripper", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 5, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: 0, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "runeblood_barrier_yellow", name: "Runeblood Barrier", ty: TY_ACTION, sub: SUB_AURA, pirate: false, necro: false, cost: 3, pitch: 2, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
     CardInfo { id: "dam_the_shadowake_red", name: "Dam the Shadowake", ty: TY_BLOCK, sub: SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
     CardInfo { id: "swarming_gloomveil_red", name: "Swarming Gloomveil", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
     CardInfo { id: "shelter_from_the_storm_red", name: "Shelter from the Storm", ty: TY_DR, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
     CardInfo { id: "sigil_of_suffering_red", name: "Sigil of Suffering", ty: TY_DR, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
-    CardInfo { id: "vantom_wraith_yellow", name: "Vantom Wraith", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 2, power: 5, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "deep_recesses_of_existence_blue", name: "Deep Recesses of Existence", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 4, pitch: 3, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
     CardInfo { id: "painful_passage_red", name: "Painful Passage", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
     CardInfo { id: "snapdragon_scalers", name: "Snapdragon Scalers", ty: TY_EQUIP, sub: SUB_LEGS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
     CardInfo { id: "seven_sin_nebula", name: "Seven Sin Nebula", ty: TY_WEAPON, sub: SUB_SWORD, pirate: false, necro: false, cost: -1, pitch: 0, power: 3, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
     CardInfo { id: "haunting_rendition_red", name: "Haunting Rendition", ty: TY_BLOCK, sub: SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 1, power: 0, block: 4, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
     CardInfo { id: "soul_of_existence_purple", name: "Soul of Existence", ty: TY_RESOURCE, sub: SUB_GEM, pirate: false, necro: false, cost: -1, pitch: 4, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: true, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
     CardInfo { id: "reach_of_the_abyss", name: "Reach of the Abyss", ty: TY_EQUIP, sub: SUB_ARMS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
-    CardInfo { id: "plunder_run_red", name: "Plunder Run", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "command_and_conquer_red", name: "Command and Conquer", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 1, power: 6, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
     CardInfo { id: "bloodfrenzy_gloomblade_red", name: "Bloodfrenzy Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
-    CardInfo { id: "runic_reckoning_red", name: "Runic Reckoning", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
-    CardInfo { id: "shadowake_gloomblade_blue", name: "Shadowake Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
-    CardInfo { id: "oath_of_the_arknight_blue", name: "Oath of the Arknight", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 3, power: 0, block: 3, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
-    CardInfo { id: "deathly_wail_blue", name: "Deathly Wail", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 3, pitch: 3, power: 4, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "overcrowded_blue", name: "Overcrowded", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 1, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "permanent_interment_blue", name: "Permanent Interment", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: 0, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
+    CardInfo { id: "spellblade_assault_yellow", name: "Spellblade Assault", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 2, pitch: 2, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "sinspeaker_gloomblade_red", name: "Sinspeaker Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
     CardInfo { id: "spoiled_skull", name: "Spoiled Skull", ty: TY_EQUIP, sub: SUB_HEAD, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_BRUTE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: false },
     CardInfo { id: "nullrune_gloves", name: "Nullrune Gloves", ty: TY_EQUIP, sub: SUB_ARMS, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: 0, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
     CardInfo { id: "dam_the_shadowake_yellow", name: "Dam the Shadowake", ty: TY_BLOCK, sub: SUB_NONE, pirate: false, necro: false, cost: -1, pitch: 2, power: 0, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: false },
@@ -629,24 +629,24 @@ pub fn card_by_id(s: &str) -> Option<CardId> {
         "mordred_tide_red" => Some(160),
         "enshrine_sin_red" => Some(161),
         "embrace_ursur_blue" => Some(162),
-        "shadowrealm_ripper_red" => Some(163),
+        "runeblood_barrier_yellow" => Some(163),
         "dam_the_shadowake_red" => Some(164),
         "swarming_gloomveil_red" => Some(165),
         "shelter_from_the_storm_red" => Some(166),
         "sigil_of_suffering_red" => Some(167),
-        "vantom_wraith_yellow" => Some(168),
+        "deep_recesses_of_existence_blue" => Some(168),
         "painful_passage_red" => Some(169),
         "snapdragon_scalers" => Some(170),
         "seven_sin_nebula" => Some(171),
         "haunting_rendition_red" => Some(172),
         "soul_of_existence_purple" => Some(173),
         "reach_of_the_abyss" => Some(174),
-        "plunder_run_red" => Some(175),
+        "command_and_conquer_red" => Some(175),
         "bloodfrenzy_gloomblade_red" => Some(176),
-        "runic_reckoning_red" => Some(177),
-        "shadowake_gloomblade_blue" => Some(178),
-        "oath_of_the_arknight_blue" => Some(179),
-        "deathly_wail_blue" => Some(180),
+        "overcrowded_blue" => Some(177),
+        "permanent_interment_blue" => Some(178),
+        "spellblade_assault_yellow" => Some(179),
+        "sinspeaker_gloomblade_red" => Some(180),
         "spoiled_skull" => Some(181),
         "nullrune_gloves" => Some(182),
         "dam_the_shadowake_yellow" => Some(183),
