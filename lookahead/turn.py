@@ -38,11 +38,17 @@ def _layout_offset(name: str) -> int:
 class SearchConfig:
     k: int = 6  # 試す手の数（方策の上位）
     n: int = 8  # 世界の数（手ごとに同じ世界）
-    p_min: float = 0.03  # 候補に入れる確率の下限（上位 1 手は必ず入る）
-    c_q: float = 25.0  # log π に足す q の重み（q は −1..1）。6 → 57%、25 → 68%（対 温度 0、12-15）
+    p_min: float = 0.01  # 候補に入れる確率の下限（上位 1 手は必ず入る）。0.03 → 0.01 と c_q 25 → 100 で h2h 54.7 ± 1.2%（train）、52.7 ± 1.1%（holdout）、12-16
+    c_q: float = 100.0  # log π に足す q の重み（q は −1..1）。6 → 57%、25 → 68%（対 温度 0、12-15）、100 は上の行
     rollout_greedy: bool = False  # 試し打ちの中の手: False = 方策の分布から引く（温度 1）、True = 最大確率
     max_steps: int = 200  # 1 本の試し打ちの手の上限（超えたら葉として価値ネット）
     seed: int = 0
+    # 以下は lookahead/pool.py の PoolSearcher だけが使う（TurnSearcher は見ない。既定で今までと同じ）
+    rollout_greedy_me: bool = False  # 試し打ちの中で根の me の席の手だけ最大確率（相手は rollout_greedy に従う）
+    n_extra: int = 0  # 僅差の根に足す世界の数（0 = 足さない）
+    z_extend: float = 0.0  # 1 位と 2 位の点差 < z_extend·c_q·SE なら n_extra 世界を足す（SE は世界ごとの q の差から）
+    z_gate: float = 0.0  # 方策の 1 位と違う手に替えるのは、点差 > z_gate·c_q·SE のときだけ（0 = 関門なし）
+    hand_m: int = 0  # 手札の推理: 一様な世界を hand_m 個作り、手札モデルの重みで n 個を選び直す（0 = しない。PoolSearcher.hand_model が要る）
 
 
 @dataclass
@@ -55,6 +61,9 @@ class SearchStats:
     leaves_value: int = 0
     leaves_terminal: int = 0
     leaves_cap: int = 0
+    extended: int = 0  # 僅差で世界を足した根（PoolSearcher の n_extra）
+    gated: int = 0  # 関門で方策の 1 位に戻した根（PoolSearcher の z_gate）
+    hand_resampled: int = 0  # 手札の推理で世界を選び直した根（PoolSearcher の hand_m）
     sec: float = 0.0
     depth_hist: list = field(default_factory=list)  # 試し打ち 1 本の手の数
 

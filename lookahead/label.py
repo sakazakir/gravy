@@ -99,7 +99,7 @@ def main(argv=None):
     ap.add_argument("--pairs", type=int, default=32)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--meta", default=META)
-    ap.add_argument("--c-q", type=float, default=25.0)
+    ap.add_argument("--c-q", type=float, default=25.0)  # 蒸留の目標の鋭さ。探索の既定（100）とは別に、古いラベルと揃える
     ap.add_argument("--torch-threads", type=int, default=4)
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
