@@ -13,7 +13,9 @@ pub mod obs;
 pub mod rig;
 pub mod snapshot;
 pub mod types;
+pub mod view;
 
 pub use config::{Config, SideConfig};
 pub use game::Game;
 pub use types::{Action, ActionList, N_ACTIONS};
+pub use view::CardView;

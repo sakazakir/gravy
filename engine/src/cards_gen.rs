@@ -1,6 +1,6 @@
 // 自動生成（tools/gen_cards.py）。手で書き換えない。
 // カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt → data/pool_levia.txt）に 1 から。0 は「なし」。
-// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 127（types::MAX_CARD_ID）。
+// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 250（types::MAX_CARD_ID）。
 #![allow(dead_code)]
 
 use crate::types::*;

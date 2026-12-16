@@ -14,6 +14,24 @@ use std::time::Instant;
 
 const STEP_CAP: u32 = 6000;
 
+/// 案 2・6 の前（e65161c まで）の行動番号（カードの区間は 128 枚ぶんの固定）。ハッシュをリファクタの前後で比べるため、手順はこの番号で混ぜる
+/// （今の行動番号はビューの関数で、全カードのビューでも区間の大きさが違う）。
+fn legacy_index(a: Action) -> usize {
+    const MC: usize = 128;
+    let mut start = [0usize; N_KINDS + 1];
+    for k in 0..N_KINDS {
+        let b = if CARD_BLOCK_MUL[k] != 0 { CARD_BLOCK_MUL[k] * MC } else { FIXED_BLOCKS[k] };
+        start[k + 1] = start[k] + b;
+    }
+    let k = a.kind() as usize;
+    let arg = a.arg() as usize;
+    if CARD_BLOCK_MUL[k] != 0 {
+        start[k] + (arg >> 8) * MC + (arg & 255)
+    } else {
+        start[k] + arg % FIXED_BLOCKS[k]
+    }
+}
+
 fn main() {
     // 開発用: GRAVY_ALLOW_UNIMPL=1 なら、未実装の印のカードを含むデッキも受け付ける（config.rs）
     if gravy_engine::config::allow_unimplemented_from_env() {
@@ -146,7 +164,7 @@ fn main() {
         }
         total_steps += steps as u64;
         for a in &hist {
-            for b in a.index().to_le_bytes() {
+            for b in legacy_index(*a).to_le_bytes() {
                 mix(&mut fnv, b);
             }
         }

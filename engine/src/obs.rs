@@ -22,6 +22,7 @@
 use crate::cards_gen::*;
 use crate::game::*;
 use crate::types::*;
+use crate::view::{CardView, ALL, DROP};
 
 /// 観測の版。中身・並びを変えたら上げる（学習済みのネットは版が違うと使えない）。
 /// 版 3（v1.1）: フェイズ 25 種（CHOOSETRIGGERS・OPT）、効果 27 種（v1.1 のカードの効果）と Give No Quarter の残り回数、
@@ -30,7 +31,10 @@ use crate::types::*;
 /// Levia のカードの効果 7 種、Blood Debt の誘発）。
 /// 版 5（v2 の 47 枚の統合）: カードの表が 110 種に（Hunger・Gate・Vigor のトークン）、Ally の種類に Hunger、v2 の区間の後ろに
 /// K1（k1.*）・K2（k2.*）・K3（v2k3.*）の区間。
-pub const OBS_VERSION: u32 = 5;
+/// 版 6（案 2・6）: カードの区間（枚数・one-hot）と Ally・装備の one-hot をビュー（view.rs `CardView`、その学習のカードの集合）だけで作る。
+/// 全カードのビューの観測は版 5 と 1 バイトも同じ（名前・並び・OBS_DIM 5808）。行動番号もビューの関数になり、全カードのビューでも
+/// カードの区間が 128 → 111（カード ID 0..=110）に縮んだ（N_ACTIONS 3260 → 2852）。版 5 のチェックポイントは train/remap.py が写す。
+pub const OBS_VERSION: u32 = 6;
 
 /// カードの種類の数（ID 1..N_CARDS-1。0 は「なし」なので入れない）。
 pub const NC: usize = N_CARDS - 1;
@@ -64,19 +68,37 @@ const EFF_SLOT: [u8; 256] = {
 /// OPT（Eye of Ophidia）で見るカードの枚数の上限。
 const OPT_SEEN: usize = 2;
 
-// Ally・装備スロットの one-hot の並びは cards_gen::ALLY_CARDS・EQUIP_CARDS（表にある Ally・ヒーローと装備、ID 順）。それ以外は「その他」。
+// Ally・装備スロットの one-hot の並びは cards_gen::ALLY_CARDS・EQUIP_CARDS のうちビューにあるもの。それ以外は「その他」。
+// カードの区間（枚数・one-hot）はビュー（view.rs）のローカル番号で並ぶ。全カードのビューではカード ID 順（NC）。
 
 // ---------------- 長さ（手で数えた値。tests/obs.rs で obs_layout() の合計と一致を確かめる） ----------------
-const EQUIP_SLOT_DIM: usize = (EQUIP_CARDS.len() + 2) + 3 + 2 + 3; // カード(なし・6種・その他)、状態、防御±、uses・on_chain・tapped
-const ALLY_SLOT_DIM: usize = (ALLY_CARDS.len() + 1) + 7; // カード(Ally の種類・その他)、life・power・used・tapped・chum・attacking・targeted
+// カードの区間の幅 nc（ビューの width）、装備・Ally の one-hot の長さ（ビューの equip_len・ally_len）の関数。
+const fn equip_slot_dim(v: &CardView) -> usize {
+    v.equip_len() + 3 + 2 + 3 // カード(なし・種類・その他)、状態、防御±、uses・on_chain・tapped
+}
+const fn ally_slot_dim(v: &CardView) -> usize {
+    v.ally_len() + 7 // カード(Ally の種類・その他)、life・power・used・tapped・chum・attacking・targeted
+}
 const PLAYER_SCALARS: usize = 24;
-const PLAYER_DIM: usize = PLAYER_SCALARS + 3 + OBS_EQUIP * EQUIP_SLOT_DIM + OBS_ALLIES * ALLY_SLOT_DIM;
-const GLOBAL_DIM: usize = N_PHASES * 2 + 4 + (NC + 1) * 3 + N_FROM + 3 + 4 + 2 * (N_EFF_IDS + 1);
+const fn player_dim(v: &CardView) -> usize {
+    PLAYER_SCALARS + 3 + OBS_EQUIP * equip_slot_dim(v) + OBS_ALLIES * ally_slot_dim(v)
+}
+const fn global_dim(nc: usize) -> usize {
+    N_PHASES * 2 + 4 + (nc + 1) * 3 + N_FROM + 3 + 4 + 2 * (N_EFF_IDS + 1)
+}
 const TARGET_DIM: usize = MAX_ALLY + 1; // ヒーロー、守る側の Ally スロット 0..MAX_ALLY-1
-const CHAIN_DIM: usize = 4 + (NC + 1) + 1 + N_FROM + TARGET_DIM + 2 + NC * 2 + 11;
-const LAYER_DIM: usize = 1 + N_LK + (NC + 1) + 1 + N_LK + NC * 2;
-const CARDVEC_DIM: usize = NC * 12;
-const KNOW_DIM: usize = 2 * KN_TOP * (NC + 1) + 5 + 6 * NC + OPT_SEEN * (NC + 1);
+const fn chain_dim(nc: usize) -> usize {
+    4 + (nc + 1) + 1 + N_FROM + TARGET_DIM + 2 + nc * 2 + 11
+}
+const fn layer_dim(nc: usize) -> usize {
+    1 + N_LK + (nc + 1) + 1 + N_LK + nc * 2
+}
+const fn cardvec_dim(nc: usize) -> usize {
+    nc * 12
+}
+const fn know_dim(nc: usize) -> usize {
+    2 * KN_TOP * (nc + 1) + 5 + 6 * nc + OPT_SEEN * (nc + 1)
+}
 /// v2（Levia）の今ターンの効果（宣言表 src/effects.rs の区間 V2。この並びが区間の並び）
 const V2_EFF_IDS: [u8; crate::effects::N_OBS_V2] = crate::effects::OBS_V2_IDS;
 const V2_EFF_NAMES: [&str; crate::effects::N_OBS_V2] = crate::effects::OBS_V2_NAMES;
@@ -98,10 +120,20 @@ const K2_DIM: usize = 2 * 8 + 4;
 /// 全体に Exorcism の数（このリンク）
 const V2K3_DIM: usize = 2 * (crate::effects::OBS_K3_IDS.len() + 3) + 1;
 
-/// 方策の観測の長さ。
-pub const OBS_DIM: usize = GLOBAL_DIM + 2 * PLAYER_DIM + CHAIN_DIM + LAYER_DIM + CARDVEC_DIM + KNOW_DIM + V2_DIM + K1_DIM + K2_DIM + V2K3_DIM;
-/// critic 用の追加の長さ。
-pub const COBS_DIM: usize = NC * 3 + 2 * TOP_K * (NC + 1);
+/// ビュー v での方策の観測の長さ。
+pub const fn obs_dim(v: &CardView) -> usize {
+    let nc = v.width();
+    global_dim(nc) + 2 * player_dim(v) + chain_dim(nc) + layer_dim(nc) + cardvec_dim(nc) + know_dim(nc) + V2_DIM + K1_DIM + K2_DIM + V2K3_DIM
+}
+/// ビュー v での critic 用の追加の長さ。
+pub const fn cobs_dim(v: &CardView) -> usize {
+    let nc = v.width();
+    nc * 3 + 2 * TOP_K * (nc + 1)
+}
+/// 全カードのビューでの方策の観測の長さ。
+pub const OBS_DIM: usize = obs_dim(&ALL);
+/// 全カードのビューでの critic 用の追加の長さ。
+pub const COBS_DIM: usize = cobs_dim(&ALL);
 
 /// 符号化の受け手（書き込み / 区間の名前の記録）。
 trait Sink {
@@ -111,7 +143,11 @@ trait Sink {
     fn signed(&mut self, pre: &'static str, name: &'static str, v: i32, max: u8);
     /// one-hot（idx が len 以上なら何も立てない）。
     fn oh(&mut self, pre: &'static str, name: &'static str, len: usize, idx: usize);
-    /// カードの種類ごとの枚数の区間（NC 次元）を開き、そこへ数えるための先頭位置を返す。
+    /// カードの one-hot（長さ ビューの幅 + 1。0 = なし、ローカル番号の位置を立てる。None・表に無い ID は何も立てない）。
+    fn card_oh(&mut self, pre: &'static str, name: &'static str, card: Option<u8>);
+    /// ビュー（装備・Ally の one-hot の添字を引く）。
+    fn view(&self) -> &CardView;
+    /// カードの種類ごとの枚数の区間（ビューの幅の次元）を開き、そこへ数えるための先頭位置を返す。
     fn cards(&mut self, pre: &'static str, name: &'static str, max: u8) -> usize;
     /// `cards` で開いた区間に 1 枚足す（ID 0 は無視。裏向きのビットは落とす）。
     fn add(&mut self, base: usize, card: u8);
@@ -120,6 +156,7 @@ trait Sink {
 struct Writer<'a> {
     out: &'a mut [u8],
     i: usize,
+    v: &'a CardView,
 }
 
 impl Sink for Writer<'_> {
@@ -142,32 +179,65 @@ impl Sink for Writer<'_> {
         self.i += len;
     }
     #[inline(always)]
+    fn card_oh(&mut self, _: &'static str, _: &'static str, card: Option<u8>) {
+        let len = self.v.width() + 1;
+        if let Some(c) = card {
+            let l = self.v.loc(c);
+            debug_assert!(l == DROP || l as usize <= self.v.n(), "ビューに無いカード {c}");
+            // DROP（255）は len（≤ 251）以上なので立たない
+            if (l as usize) < len {
+                self.out[self.i + l as usize] = 1;
+            }
+        }
+        self.i += len;
+    }
+    #[inline(always)]
+    fn view(&self) -> &CardView {
+        self.v
+    }
+    #[inline(always)]
     fn cards(&mut self, _: &'static str, _: &'static str, _: u8) -> usize {
         let b = self.i;
-        self.i += NC;
+        self.i += self.v.width();
         b
     }
     #[inline(always)]
     fn add(&mut self, base: usize, card: u8) {
-        let c = (card) as usize;
-        if c >= 1 && c <= NC {
-            let x = &mut self.out[base + c - 1];
+        // ローカル番号 1..=幅 だけ数える（0 = なし、DROP = 表に無い ID は数えない）
+        let l = self.v.loc(card) as usize;
+        debug_assert!(l == DROP as usize || l <= self.v.n(), "ビューに無いカード {card}");
+        if l.wrapping_sub(1) < self.v.width() {
+            let x = &mut self.out[base + l - 1];
             *x = x.saturating_add(1);
         }
     }
 }
 
-struct Layout {
+struct Layout<'a> {
     v: Vec<(String, usize, u8)>,
+    /// 区間の種類（SEG_*。v と同じ並び）
+    kinds: Vec<u8>,
+    view: &'a CardView,
 }
 
-impl Layout {
+/// 区間の種類（`obs_seg_kinds`）: 添字の区間、カードの枚数の区間、カードの one-hot、装備の one-hot、Ally の one-hot。
+pub const SEG_INDEX: u8 = 0;
+pub const SEG_COUNT: u8 = 1;
+pub const SEG_ONEHOT: u8 = 2;
+pub const SEG_EQUIP: u8 = 3;
+pub const SEG_ALLY: u8 = 4;
+
+impl Layout<'_> {
     fn push(&mut self, pre: &str, name: &str, len: usize, max: u8) {
+        self.push_k(pre, name, len, max, SEG_INDEX);
+    }
+    fn push_k(&mut self, pre: &str, name: &str, len: usize, max: u8, kind: u8) {
         self.v.push((format!("{pre}{name}"), len, max.max(1)));
+        self.kinds.push(kind);
     }
 }
 
-impl Sink for Layout {
+impl Sink for Layout<'_> {
     fn s(&mut self, pre: &'static str, name: &'static str, _: i32, max: u8) {
         self.push(pre, name, 1, max);
     }
@@ -176,10 +246,23 @@ impl Sink for Layout {
         self.push(pre, &format!("{name}-"), 1, max);
     }
     fn oh(&mut self, pre: &'static str, name: &'static str, len: usize, _: usize) {
-        self.push(pre, name, len, 1);
+        let k = if name == "equip.card" {
+            SEG_EQUIP
+        } else if name == "ally.card" {
+            SEG_ALLY
+        } else {
+            SEG_INDEX
+        };
+        self.push_k(pre, name, len, 1, k);
+    }
+    fn card_oh(&mut self, pre: &'static str, name: &'static str, _: Option<u8>) {
+        self.push_k(pre, name, self.view.width() + 1, 1, SEG_ONEHOT);
+    }
+    fn view(&self) -> &CardView {
+        self.view
     }
     fn cards(&mut self, pre: &'static str, name: &'static str, max: u8) -> usize {
-        self.push(pre, name, NC, max);
+        self.push_k(pre, name, self.view.width(), max, SEG_COUNT);
         0
     }
     fn add(&mut self, _: usize, _: u8) {}
@@ -248,12 +331,9 @@ fn encode_player<S: Sink>(g: &Game, p: u8, pre: &'static str, s: &mut S) {
     for k in 0..OBS_EQUIP {
         let e = pl.chr[k];
         let present = k < pl.n_chr as usize && e.card != 0;
-        let cidx = if !present {
-            0
-        } else {
-            1 + EQUIP_CARDS.iter().position(|&x| x == e.card).unwrap_or(EQUIP_CARDS.len())
-        };
-        s.oh(pre, "equip.card", EQUIP_CARDS.len() + 2, cidx);
+        let cidx = if !present { 0 } else { s.view().equip_idx(e.card) };
+        let elen = s.view().equip_len();
+        s.oh(pre, "equip.card", elen, cidx);
         s.oh(pre, "equip.status", 3, if present { e.status as usize } else { usize::MAX });
         s.signed(pre, "equip.def_counters", if present { e.def_counters as i32 } else { 0 }, 2);
         s.s(pre, "equip.uses", if present { e.uses as i32 } else { 0 }, 1);
@@ -269,8 +349,9 @@ fn encode_player<S: Sink>(g: &Game, p: u8, pre: &'static str, s: &mut S) {
     for k in 0..OBS_ALLIES {
         let present = k < pl.n_allies as usize;
         let a = pl.allies[k.min(MAX_ALLY - 1)];
-        let cidx = if present { ALLY_CARDS.iter().position(|&x| x == a.card).unwrap_or(ALLY_CARDS.len()) } else { usize::MAX };
-        s.oh(pre, "ally.card", ALLY_CARDS.len() + 1, cidx);
+        let cidx = if present { s.view().ally_idx(a.card) } else { usize::MAX };
+        let alen = s.view().ally_len();
+        s.oh(pre, "ally.card", alen, cidx);
         s.s(pre, "ally.life", if present { a.life as i32 } else { 0 }, 6);
         s.s(pre, "ally.power", if present { a.power as i32 } else { 0 }, 3); // +1 力カウンター（Moray le Fay）
         s.s(pre, "ally.used", (present && a.status == 1) as i32, 1);
@@ -302,10 +383,10 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     s.s("", "my_turn", (g.main == v) as i32, 1);
     s.s("", "i_went_first", (g.first == v) as i32, 1);
     s.s("", "turn_no", g.turn_no as i32, 24);
-    s.oh("", "prompt_card", NC + 1, (g.prompt_card) as usize);
-    s.oh("", "pend_card", NC + 1, (g.pend_card) as usize);
+    s.card_oh("", "prompt_card", Some(g.prompt_card));
+    s.card_oh("", "pend_card", Some(g.pend_card));
     // 解決ステップ中に出そうとした自分の手札のアクション（相手のものは手札の中身なので入れない）
-    s.oh("", "my_pending_naa", NC + 1, (g.pending_naa[v as usize]) as usize);
+    s.card_oh("", "my_pending_naa", Some(g.pending_naa[v as usize]));
     s.oh("", "pend_from", N_FROM, if g.pend_card != 0 { g.pend_from as usize } else { usize::MAX });
     s.oh("", "pend_ability", 3, if g.pend_card != 0 { ability_idx(g.pend_ability) } else { usize::MAX });
     s.s("", "pend_target_ally", (g.pend_card != 0 && g.pend_target == 1) as i32, 1);
@@ -346,7 +427,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     s.s("chain.", "n_past", g.n_past as i32, 6);
     s.s("chain.", "past_on_chain", past_on, 4);
     let atk = if nch > 0 { Some(g.chain[0]) } else { None };
-    s.oh("chain.", "attack_card", NC + 1, atk.map(|c| (c.card) as usize).unwrap_or(usize::MAX));
+    s.card_oh("chain.", "attack_card", atk.map(|c| c.card));
     s.s("chain.", "attacker_is_me", atk.map(|c| (c.player == v) as i32).unwrap_or(0), 1);
     s.oh("chain.", "attack_from", N_FROM, atk.map(|c| c.from as usize).unwrap_or(usize::MAX));
     // 対象: なし（何も立てない）/ ヒーロー / 守る側の Ally スロット 0..MAX_ALLY-1
@@ -389,7 +470,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     s.s("layer.", "n_layers", layers.len() as i32, 6);
     let top = layers.first();
     s.oh("layer.", "top_kind", N_LK, top.map(|l| l.kind as usize).unwrap_or(usize::MAX));
-    s.oh("layer.", "top_card", NC + 1, top.map(|l| (l.card) as usize).unwrap_or(usize::MAX));
+    s.card_oh("layer.", "top_card", top.map(|l| l.card));
     s.s("layer.", "top_is_mine", top.map(|l| (l.player == v) as i32).unwrap_or(0), 1);
     let mut kinds = [0i32; N_LK];
     for l in layers {
@@ -460,7 +541,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     let mk = &me.kn;
     let own_n = mk.top_owner().min(me.deck.len());
     for k in 0..KN_TOP {
-        s.oh("me.known_", TOP_NAMES[k], NC + 1, if k < own_n { (me.deck.c[k]) as usize } else { usize::MAX });
+        s.card_oh("me.known_", TOP_NAMES[k], if k < own_n { Some(me.deck.c[k]) } else { None });
     }
     // 相手が自分について知っていること
     s.s("me.", "kn.top_pub", mk.top_pub as i32, 2);
@@ -479,7 +560,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     let ok = &op.kn;
     let pub_n = (ok.top_pub as usize).min(op.deck.len());
     for k in 0..KN_TOP {
-        s.oh("op.known_", TOP_NAMES[k], NC + 1, if k < pub_n { (op.deck.c[k]) as usize } else { usize::MAX });
+        s.card_oh("op.known_", TOP_NAMES[k], if k < pub_n { Some(op.deck.c[k]) } else { None });
     }
     s.s("op.", "kn.top_pub", ok.top_pub as i32, 2);
     s.s("op.", "kn.top_own", ok.top_own as i32, 2); // 相手が自分のデッキの上を何枚見たか（中身は入れない）
@@ -508,7 +589,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
         }
     }
     for (j, name) in OPT_NAMES.iter().enumerate() {
-        s.oh("me.", name, NC + 1, if j < k { seen[j] as usize } else { usize::MAX });
+        s.card_oh("me.", name, if j < k { Some(seen[j]) } else { None });
     }
 
     // ---------------- v2（Levia）: 追放・Blood Debt・無作為・効果 ----------------
@@ -650,8 +731,8 @@ fn encode_critic<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     for (who, pre) in [(v, "c.me."), (o, "c.op.")] {
         let d = &g.p[who as usize].deck;
         for k in 0..TOP_K {
-            let c = if k < d.len() { d.c[k] as usize } else { usize::MAX };
-            s.oh(pre, TOP_NAMES[k], NC + 1, c);
+            let c = if k < d.len() { Some(d.c[k]) } else { None };
+            s.card_oh(pre, TOP_NAMES[k], c);
         }
     }
 }
@@ -677,38 +758,71 @@ const LK_NAMES: [&str; N_LK] = [
     "kind.ability",
 ];
 
-/// 方策の観測を書く（`out.len() >= OBS_DIM`）。席 `viewer` から見える情報だけ。確保なし。
+/// 方策の観測を書く（全カードのビュー。`out.len() >= OBS_DIM`）。席 `viewer` から見える情報だけ。確保なし。
 pub fn write_policy_obs(g: &Game, viewer: u8, out: &mut [u8]) {
-    let out = &mut out[..OBS_DIM];
+    write_policy_obs_view(g, viewer, &crate::view::ALL_VIEW, out)
+}
+
+/// 方策の観測をビュー v で書く（`out.len() >= obs_dim(v)`）。確保なし。
+pub fn write_policy_obs_view(g: &Game, viewer: u8, v: &CardView, out: &mut [u8]) {
+    let n = obs_dim(v);
+    let out = &mut out[..n];
     out.fill(0);
-    let mut w = Writer { out, i: 0 };
+    let mut w = Writer { out, i: 0, v };
     encode_policy(g, viewer, &mut w);
-    debug_assert_eq!(w.i, OBS_DIM);
+    debug_assert_eq!(w.i, n);
 }
 
-/// critic 用の追加（隠れ情報）を書く（`out.len() >= COBS_DIM`）。
+/// critic 用の追加（隠れ情報）を書く（全カードのビュー。`out.len() >= COBS_DIM`）。
 pub fn write_critic_extra(g: &Game, viewer: u8, out: &mut [u8]) {
-    let out = &mut out[..COBS_DIM];
+    write_critic_extra_view(g, viewer, &crate::view::ALL_VIEW, out)
+}
+
+/// critic 用の追加をビュー v で書く（`out.len() >= cobs_dim(v)`）。
+pub fn write_critic_extra_view(g: &Game, viewer: u8, v: &CardView, out: &mut [u8]) {
+    let n = cobs_dim(v);
+    let out = &mut out[..n];
     out.fill(0);
-    let mut w = Writer { out, i: 0 };
+    let mut w = Writer { out, i: 0, v };
     encode_critic(g, viewer, &mut w);
-    debug_assert_eq!(w.i, COBS_DIM);
+    debug_assert_eq!(w.i, n);
 }
 
-/// 方策の観測の区間の表（名前、長さ、最大値の目安）。長さの合計は OBS_DIM。対局の経路の外（確保あり）。
+/// 方策の観測の区間の表（全カードのビュー。名前、長さ、最大値の目安）。長さの合計は OBS_DIM。対局の経路の外（確保あり）。
 pub fn obs_layout() -> Vec<(String, usize, u8)> {
-    let g = Game::new(&crate::Config::default(), 0);
-    let mut l = Layout { v: Vec::new() };
-    encode_policy(&g, 0, &mut l);
-    l.v
+    obs_layout_view(&crate::view::ALL_VIEW)
 }
 
-/// critic 用の追加の区間の表。長さの合計は COBS_DIM。
+/// ビュー v での方策の観測の区間の表。長さの合計は obs_dim(v)。名前と並びはビューに依らない（長さだけが変わる）。
+pub fn obs_layout_view(v: &CardView) -> Vec<(String, usize, u8)> {
+    layout_of(v, true).v
+}
+
+/// critic 用の追加の区間の表（全カードのビュー）。長さの合計は COBS_DIM。
 pub fn critic_layout() -> Vec<(String, usize, u8)> {
+    critic_layout_view(&crate::view::ALL_VIEW)
+}
+
+/// ビュー v での critic 用の追加の区間の表。
+pub fn critic_layout_view(v: &CardView) -> Vec<(String, usize, u8)> {
+    layout_of(v, false).v
+}
+
+/// 区間の種類（SEG_*）の列（方策の観測なら policy、critic の追加ならそれ以外。obs_layout_view・critic_layout_view と同じ並び）。
+/// 写し（train/remap.py）が区間を長さでなく種類で見分けるのに使う。
+pub fn seg_kinds(v: &CardView, policy: bool) -> Vec<u8> {
+    layout_of(v, policy).kinds
+}
+
+fn layout_of(v: &CardView, policy: bool) -> Layout<'_> {
     let g = Game::new(&crate::Config::default(), 0);
-    let mut l = Layout { v: Vec::new() };
-    encode_critic(&g, 0, &mut l);
-    l.v
+    let mut l = Layout { v: Vec::new(), kinds: Vec::new(), view: v };
+    if policy {
+        encode_policy(&g, 0, &mut l);
+    } else {
+        encode_critic(&g, 0, &mut l);
+    }
+    l
 }
 
 /// 方策の観測の j 番目の次元の区間の名前（診断用。確保あり）。

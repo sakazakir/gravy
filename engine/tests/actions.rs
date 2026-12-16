@@ -6,42 +6,51 @@ use gravy_engine::{Config, Game};
 
 #[test]
 fn index_roundtrip_and_fixed_layout() {
-    assert_eq!(N_ACTIONS, 3260); // v1.1 K2: A_OPT（8）、v2: A_ALT（3×128）を足した
+    // 全カードのビュー: カードの区間はカード ID 0..N_CARDS-1（N_CARDS = 111）。案 2 の前は 128 枚ぶんの固定で 3260
+    assert_eq!(N_CARDS, 111);
+    assert_eq!(N_ACTIONS, 2852);
     for i in 0..N_ACTIONS {
         let a = Action::from_index(i);
         assert_eq!(a.index(), i, "番号 {i}");
     }
-    // 番号はカード ID の上限で固定（プールが増えても変わらない）。README の表と同じ値
+    // README の表と同じ値
     assert_eq!(Action::PASS.index(), 0);
     assert_eq!(Action::new(A_HAND, 1).index(), 2);
-    assert_eq!(Action::new(A_HAND, 127).index(), 128);
-    assert_eq!(Action::new(A_EQUIP, 0).index(), 129);
-    assert_eq!(Action::new(A_ITEM, 0).index(), 137);
-    assert_eq!(Action::new(A_ALLY, 0).index(), 265);
-    assert_eq!(Action::new(A_GRAVE, 0).index(), 297);
-    assert_eq!(Action::new(A_ARS_PLAY, 0).index(), 425);
-    assert_eq!(Action::new(A_TO_ARS, 0).index(), 426);
-    assert_eq!(Action::new(A_PDECK, 0).index(), 554);
-    assert_eq!(Action::new(A_YES, 0).index(), 682);
-    assert_eq!(Action::new(A_NO, 0).index(), 683);
-    assert_eq!(Action::choose(0, 0).index(), 684);
-    assert_eq!(Action::choose(Z_THEIRALLY, 5).index(), 684 + 7 * 128 + 5);
-    assert_eq!(Action::choose(15, 127).index(), 2731);
-    assert_eq!(Action::new(A_TARGET, 0).index(), 2732);
-    assert_eq!(Action::new(A_BUTTON, 0).index(), 2764);
-    assert_eq!(Action::new(A_ORDER, 0).index(), 2772);
-    assert_eq!(Action::new(A_EFFECT, 0).index(), 2804);
-    assert_eq!(Action::new(A_EFFECT, 63).index(), 2867);
-    assert_eq!(Action::new(A_OPT, 0).index(), 2868);
-    assert_eq!(Action::new(A_OPT, 7).index(), 2875);
-    assert_eq!(Action::alt(1, 0).index(), 2876);
-    assert_eq!(Action::alt(1, 127).index(), 3003);
-    assert_eq!(Action::alt(3, 127).index(), 3259);
+    assert_eq!(Action::new(A_HAND, 110).index(), 111);
+    assert_eq!(Action::new(A_EQUIP, 0).index(), 112);
+    assert_eq!(Action::new(A_ITEM, 0).index(), 120);
+    assert_eq!(Action::new(A_ALLY, 0).index(), 231);
+    assert_eq!(Action::new(A_GRAVE, 0).index(), 263);
+    assert_eq!(Action::new(A_ARS_PLAY, 0).index(), 374);
+    assert_eq!(Action::new(A_TO_ARS, 0).index(), 375);
+    assert_eq!(Action::new(A_PDECK, 0).index(), 486);
+    assert_eq!(Action::new(A_YES, 0).index(), 597);
+    assert_eq!(Action::new(A_NO, 0).index(), 598);
+    assert_eq!(Action::choose(0, 0).index(), 599);
+    assert_eq!(Action::choose(Z_THEIRALLY, 5).index(), 599 + 7 * 111 + 5);
+    assert_eq!(Action::choose(15, 110).index(), 2374);
+    assert_eq!(Action::new(A_TARGET, 0).index(), 2375);
+    assert_eq!(Action::new(A_BUTTON, 0).index(), 2407);
+    assert_eq!(Action::new(A_ORDER, 0).index(), 2415);
+    assert_eq!(Action::new(A_EFFECT, 0).index(), 2447);
+    assert_eq!(Action::new(A_EFFECT, 63).index(), 2510);
+    assert_eq!(Action::new(A_OPT, 0).index(), 2511);
+    assert_eq!(Action::new(A_OPT, 7).index(), 2518);
+    assert_eq!(Action::alt(1, 0).index(), 2519);
+    assert_eq!(Action::alt(1, 110).index(), 2629);
+    assert_eq!(Action::alt(3, 110).index(), 2851);
     let a = Action::alt(2, FALLEN_HERALD_YELLOW);
     assert_eq!((a.kind(), a.alt_v(), a.card()), (A_ALT, 2, FALLEN_HERALD_YELLOW));
     // A_CHOOSE の分解
     let a = Action::choose(Z_MYDECK, BACK_ALLEY_BREAKLINE_BLUE);
     assert_eq!((a.kind(), a.zone(), a.card()), (A_CHOOSE, Z_MYDECK, BACK_ALLEY_BREAKLINE_BLUE));
+    // 案 6: 引数のカードは 8 ビット（カード ID 250 まで表せる）
+    let a = Action::choose(Z_THEIRGRAVE, 250);
+    assert_eq!((a.kind(), a.zone(), a.card()), (A_CHOOSE, Z_THEIRGRAVE, 250));
+    let a = Action::alt(3, 250);
+    assert_eq!((a.kind(), a.alt_v(), a.card()), (A_ALT, 3, 250));
+    let a = Action::new(A_HAND, 250);
+    assert_eq!((a.kind(), a.arg()), (A_HAND, 250));
 }
 
 #[test]
@@ -60,7 +69,7 @@ fn action_table_matches_index() {
             A_PASS | A_ARS_PLAY | A_YES | A_NO => assert_eq!((z, c, x), (-1, -1, -1)),
             _ => assert_eq!((z, c, x as u16), (-1, -1, a.arg())),
         }
-        assert!(c < MAX_CARD_ID as i16);
+        assert!(c < N_CARDS as i16);
     }
     // 各種類の区間は連続で、ACTION_START の順
     for k in 0..N_KINDS {
@@ -68,6 +77,38 @@ fn action_table_matches_index() {
         assert_eq!(n, ACTION_BLOCKS[k]);
         assert_eq!(t[ACTION_START[k]].0 as usize, k);
     }
+}
+
+/// 小さいビュー（案 2）: 行動番号の往復、区間の大きさ、表のカードの列がローカル番号、ビューに無いカードは「その他」。
+#[test]
+fn small_view_actions() {
+    use gravy_engine::view::CardView;
+    let v = CardView::from_ids(&[GRAVY_BONES_SHIPWRECKED_LOOTER, SWABBIE_YELLOW, FALLEN_HERALD_YELLOW]).unwrap();
+    let tokens = CARDS.iter().filter(|c| c.ty == TY_TOKEN).count();
+    assert!(tokens >= 4);
+    assert_eq!(v.n(), 3 + tokens);
+    assert_eq!(v.width(), v.n() + 1); // 「その他」
+    assert!(!v.is_all() && v.contains(GOLD) && v.contains(SWABBIE_YELLOW) && !v.contains(AVAST_YE_BLUE));
+    let cb = v.card_block();
+    assert_eq!(v.n_actions(), N_ACTIONS - (N_CARDS - cb) * 24);
+    // ローカル番号は ID 順
+    let cs = v.cards().to_vec();
+    assert!(cs.windows(2).all(|w| w[0] < w[1]));
+    for i in 0..v.n_actions() {
+        let a = v.from_index(i);
+        let t = v.action_table()[i];
+        // 「その他」（ローカル番号 = 幅）以外は往復する
+        if t.2 != v.width() as i16 {
+            assert_eq!(v.index(a), i, "番号 {i}");
+        }
+    }
+    let t = v.action_table();
+    let i = v.index(Action::choose(Z_THEIRGRAVE, SWABBIE_YELLOW));
+    assert_eq!(t[i], (A_CHOOSE, Z_THEIRGRAVE as i16, v.loc(SWABBIE_YELLOW) as i16, -1));
+    // 全カードのビューは今までの番号の関数と同じ
+    assert_eq!(CardView::all().index(Action::new(A_HAND, 5)), Action::new(A_HAND, 5).index());
+    assert!(CardView::from_ids(&[N_CARDS as u8]).is_err());
+    assert_eq!(CardView::from_names(&["gravy_bones_shipwrecked_looter"]).unwrap().n(), 1 + tokens);
 }
 
 #[test]
@@ -97,7 +138,7 @@ fn card_table_ids_and_implemented() {
     assert_eq!(GRAVY_BONES_SHIPWRECKED_LOOTER, 1);
     assert_eq!(RICHES_OF_TROPAL_DHANI_YELLOW, 30);
     assert_eq!(N_V1, 30);
-    assert!(N_CARDS <= MAX_CARD_ID);
+    assert!(N_CARDS <= MAX_CARD_ID + 1);
     assert_eq!(N_V11, 59);
     for (i, c) in CARDS.iter().enumerate().skip(1) {
         // v1.1 までのプールは全カードが実装済み。v2（Levia）は実装したものだけ

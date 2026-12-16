@@ -24,8 +24,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (名前, ファイル)。後ろに足すだけ（並べ替えると ID が変わる）
 POOLS = [("v1", "data/pool.txt"), ("v11", "data/pool_v11.txt"), ("v2", "data/pool_levia.txt")]
-# 行動番号の 7 ビット（types::MAX_CARD_ID）の上限。状態の上限（types::MAX_STATE_CARD_ID = 250）より小さいので今はこちらが効く
-MAX_CARD_ID = 127
+# カード ID の上限（types::MAX_CARD_ID = MAX_STATE_CARD_ID = 250。状態のバイトと行動の引数の 8 ビット。251..=255 は誘発の順番の鍵）
+MAX_CARD_ID = 250
 
 TY = {"C": "TY_HERO", "E": "TY_EQUIP", "T": "TY_TOKEN", "A": "TY_ACTION", "AA": "TY_ATTACK", "DR": "TY_DR", "B": "TY_BLOCK", "R": "TY_RESOURCE",
       "W": "TY_WEAPON", "I": "TY_INSTANT"}
@@ -126,7 +126,7 @@ def gen(order):
     w = out.append
     w("// 自動生成（tools/gen_cards.py）。手で書き換えない。")
     w("// カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt → data/pool_levia.txt）に 1 から。0 は「なし」。")
-    w("// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 127（types::MAX_CARD_ID）。")
+    w("// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 250（types::MAX_CARD_ID）。")
     w("#![allow(dead_code)]")
     w("")
     w("use crate::types::*;")
