@@ -56,7 +56,7 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
     OP_V_CLEARCHAIN（ClearCombatChain・CloseCombatChain の Await）まで残す。積まないときは今までどおりすぐ（ミラーの道は変わらない）。
   - 定数: COMMON の範囲 OP 170..=181 のうち 170..=172 は v11_k2 の OPT（OP_C_OPT_*）が使っていたので 173..=178 を使った。効果 ID は 1..=127 までなので 121・122。
 - **v3 K3（担当 D、cards/viserai_k3.rs）の残り**:
-  - 未実装（implemented = false）: Call for Backup（防御時の誘発で墓地の攻撃 1〜2 枚を MULTICHOOSEDISCARD、相手が 1 枚を選んで追放・残りを
+  - 未実装（implemented = false。**担当 H が Call for Backup・Permanent Interment・Deep Recesses を実装**、下の「v3 担当 H」）: Call for Backup（防御時の誘発で墓地の攻撃 1〜2 枚を MULTICHOOSEDISCARD、相手が 1 枚を選んで追放・残りを
     デッキの上。CardLogic.php:4066-4092。複数選択の判断点の作りが要る）、Permanent Interment（攻撃時に払う量の BUTTONINPUT →
     MULTICHOOSEBANISH で Shadow を裏向き。IARCards.php:8195-8247。複数選択）、Shelter from the Storm（手札から I と DR を選ぶ・
     防ぐ効果の残り 3 回。CardDictionary.php:1254 など）、Painful Passage（手札の攻撃を追放 → ボタンで +3 か go again の
@@ -218,6 +218,26 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
     エンジンは INTIMIDATE と BLOODDEBT の 2 つの誘発の順番を聞く（ORDERTRIGGERS）が、Talishar は聞かずに Blood Debt を解決する
     （levia_all_b 対 c_c の 48 局のうち 23 局、例 /tmp/vk/rec_c4 g3314 #19）。Gate の対象の同名カードの自動選択（上の「新しい記録で見つかった違い」の 1 つ目）も
     Viserai の対局で 4 局。
+## v3 担当 H（cards/viserai_h.rs、2026-12-16）
+- 実装: Call for Backup（防御時の誘発 → MULTICHOOSEDISCARD、名前の違う 2 枚 → 相手が追放する方を選び残りはデッキの上）、
+  Deep Recesses of Existence（チェインが閉じたときの YESNO、viserai_basic::chain_closed_triggers の走査から。Rune Gate も）、
+  Permanent Interment（攻撃時の BUTTONINPUT の支払い → MULTICHOOSEBANISH で Shadow を裏向き、1 枚ごとに +1）。
+  記録 192 局（rec_h〜rec_h4、h_a 対 levia_all_a の両席）で 190 局一致。残る 2 局はこの担当のカードでない（下）。
+- 複数選択は Soul Harvest と同じく 1 枚ずつ（PH 33 MULTICHOOSEDISCARD・34 MULTICHOOSEBANISH）。Call for Backup の名前の同じ組
+  （Talishar は VALIDATEALLDIFFERENTNAME で巻き戻す）は合法手に出さない。legal.php は次が VALIDATEALLDIFFERENTNAME なら
+  multi_pool に "distinct" を付け、record.py は名前の違う組だけを選ぶ（名前は ID の色を除いた部分で比べる）。
+- Permanent Interment の払えない量（資源＋手札のピッチ値を超える）は合法手に出さない（Talishar は巻き戻し。記録 g8025 #73 で確認）。
+  払う量 3 と MULTICHOOSEBANISH の 3 枚は記録に出ていない（2 までは出た）。Call for Backup の 1 枚だけの選択（名前が 1 種類で
+  同名が 2 枚以上）も記録に出ていない。
+- 観測: 複数選択の印は v2 K2 の `k2.phase_multi`・`k2.multi_picked` を共用（フェイズの one-hot には入らない）。
+- 未実装（implemented false）: Shelter from the Storm（I と DR の選択、ダメージの回ごとに 1 点・3 回の防ぐ効果。
+  CurrentEffectAbilities.php:1109、1387、CoreLogic.php:890）、Painful Passage（手札の攻撃を追放 → buff / go_again の
+  ADDLIMITEDCURRENTEFFECT。追放したカードそのものは追放からプレイできず（PlayableFromBanish に当たらない）、Rune Gate・Gate などで
+  出したときだけ効く。効果を追放のカードの uid に結び付け、追放からのプレイで攻撃のカードへ移す仕組みが要る。SUPCards.php:2775-2806、
+  IsCombatEffectLimited CardLogic.php:268-289）、Sinspeaker Gloomblade の MaySearchDeck（担当 B のメモのまま）。
+- 記録で見つけたこの担当のカード以外の違い（直していない）: Ally（Blasmophet, the Insatiable Hunger）を対象にした攻撃中に Unique の規則で
+  その Ally が場を離れると Talishar はチェインを閉じるがエンジンは閉じない（/tmp/vk/rec_h/g8017 #85）。Gate の対象の同名カードの
+  自動選択（既知、/tmp/vk/rec_h4/g8305 #24）。
 ## v3 K5（cards/viserai_k5.rs、担当 E、2026-12-16）
 
 - 未実装（implemented = false）: Consuming Appetite（Blasmophet, the Insatiable Hunger を AA・コスト 0・タップの攻撃にする。
