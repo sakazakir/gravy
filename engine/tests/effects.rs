@@ -51,6 +51,6 @@ fn obs_and_effect_tables_unchanged() {
 // 3 回目の担当 J: フェイズの one-hot（phase・turn2）を 36 DYNPITCH まで広げて（N_PHASES 33 → 37）9264 → 9272（前は 0x5537ee5c35b55544）
 // 4 回目の担当 O: k1. の区間に Painful Passage（buff・go_again の 2 種、2 人分）を足して 9284 → 9288
 // （前は 0x9066631123673962・0x2d3eb2ea489ed1ef）
-const OBS_DIM_BEFORE: usize = 9288;
-const LAYOUT_BEFORE: u64 = 0x9b65192eb856e042;
+const OBS_DIM_BEFORE: usize = 9320;
+const LAYOUT_BEFORE: u64 = 0x4e095e32732a172c;
 const EFFECTS_BEFORE: u64 = 0xcf3cc03c83fb0c97;

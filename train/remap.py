@@ -181,10 +181,16 @@ def _mode_zones() -> frozenset:
     return frozenset(int(z) for z in gp.GRAVY_CHOOSE_MODE_ZONES), int(gp.GRAVY_CHOOSE_MODE_ARGS)  # 古い .so なら止める
 
 
+def mode_args_of(info: dict) -> int:
+    """その表で番号そのもののゾーンが使う番号の数。版 6 以前は 5（view.rs の N_MODE_ARGS。版 7 で Sonata Fantasmia の X/2 のために 16 に
+    広げた）。古い表の 5..15 の行は合法にならないので写さない（新しい DYNPITCH の行へ学習されていない行を写さない。PR 32 のレビュー）。"""
+    return 5 if int(info.get("obs_version", 7)) < 7 else _mode_zones()[1]
+
+
 def _action_keys(info: dict) -> list:
     cards = info["cards"]
     out = []
-    mz, n_mode = _mode_zones()
+    mz, n_mode = _mode_zones()[0], mode_args_of(info)
     for kind, zone, card, arg in (list(r[:3]) + [r[3] if len(r) > 3 else -1] for r in info["action_table"]):
         if zone in mz and card >= 0 and arg < 0:
             # 古い表（PR #30 より前・ビューの前）はこのゾーンの番号をカードの欄に入れていた → 今の形（カード -1、番号は引数）にそろえる

@@ -83,8 +83,8 @@ def test_every_old_element_and_action_has_a_place():
     assert lost_a == 0 and [ko[i] for i in ao] == [kn[j] for j in an]
     # 表にあるカードに結び付く行動（と ID 0・カードなし）だけ写す（表に無いカードの番号は合法にならない）
     t = np.asarray(V3["action_table"])
-    mz, n_mode = remap._mode_zones()
-    # 番号そのもののゾーン（Levia の許可の選択）は番号 n_mode 個だけが使われる（PR #30 レビュー 重大1）
+    mz, n_mode = remap._mode_zones()[0], remap.mode_args_of(V3)
+    # 番号そのもののゾーン（Levia の許可の選択）は番号 n_mode 個だけが使われる（PR #30 レビュー 重大1。版 6 以前の表は 5 個）
     unused_mode = (t[:, 0] == _choose_kind()) & np.isin(t[:, 1], list(mz)) & (t[:, 2] >= n_mode)
     named = (t[:, 2] < len(V3["cards"])) & ~unused_mode
     assert set(ao.tolist()) == set(np.flatnonzero(named).tolist())
@@ -321,7 +321,7 @@ def test_v5_layout_is_e65161c_full_view():
     ao, an, lost_a = remap.action_map(V5, V6)
     # 版 6 の全行動に古い行動が 1 つずつ写る（番号そのもののゾーンの使われない番号を除く）
     t = np.asarray(V6["action_table"])
-    mz, n_mode = remap._mode_zones()
+    mz, n_mode = remap._mode_zones()[0], remap.mode_args_of(V6)
     unused = int(((t[:, 0] == _choose_kind()) & np.isin(t[:, 1], list(mz)) & (t[:, 3] >= n_mode)).sum())
     assert lost_a == 0 and len(an) == V6["n_actions"] - unused and unused > 0
     # 版 7 へは観測の位置がずれるが、版 6 の要素は全部写る（新しい要素はカード・v3 の区間だけ）
