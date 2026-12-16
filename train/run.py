@@ -63,6 +63,8 @@ def build_parser():
                     help="gravy: 観測と行動番号のカードのビュー（案 2）。all = 全カード（既定。今までと同じ観測）、pool = この実行のデッキ"
                          "（--decks・--deck-pool・--opps-meta の train の側・--opp-pool）と入れ替え候補（--swap-pool の本体・装備）＋トークン"
                          "（小さい観測と行動で速い）、またはカードの名前の JSON の列のファイル。再開はチェックポイントのビューのまま")
+    ap.add_argument("--print-card-view", action="store_true",
+                    help="学習せず、この引数の --card-view（all なら全カード）のビューの名前の列を JSON で出して終わる（train.remap --view-json 用）")
     ap.add_argument("--envs", type=int, default=4096)
     ap.add_argument("--threads", type=int, default=2, help="VecEnv のスレッド数")
     ap.add_argument("--torch-threads", type=int, default=0, help="0 なら torch の既定")
@@ -386,6 +388,19 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
         view = list(ck["net_config"]["card_view"])
     elif args.env == "gravy" and (getattr(args, "card_view", None) or "all") != "all":
         view = resolve_card_view(args, dist)
+    if getattr(args, "print_card_view", False):
+        names = view_names(resolve_card_view(args, dist) if args.card_view != "all" else None)
+        print(json.dumps(names, ensure_ascii=False))
+        return {"card_view": names}
+    if view is not None:
+        # この実行のデッキ（--decks・分布の全カード）がビューに入っているか（入っていないと VecEnv がデッキを拒否する）
+        have = set(view_names(view))
+        need = deck_files_card_names(args.decks or [DEFAULT_DECK]) | (dist.card_names() if dist is not None else set())
+        miss = sorted(need - have)
+        if miss:
+            raise ValueError(f"この実行のデッキ・入れ替え候補のカード {miss[:8]}{'…' if len(miss) > 8 else ''}（{len(miss)} 枚）が"
+                             "チェックポイントのカードのビューに無い。同じ引数に --print-card-view を付けてビューを JSON に書き、"
+                             "python3 -m train.remap SRC DST --view-json そのファイル で写してから --fresh-env で再開する")
     obs_dim, cobs_dim, n_actions = dims(args.env, view)
     net_config = dict(obs_dim=obs_dim, cobs_dim=cobs_dim, n_actions=n_actions, width=args.width, depth=args.depth,
                       v_width=args.v_width, v_depth=args.v_depth, obs_scale=args.obs_scale,
