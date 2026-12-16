@@ -603,7 +603,8 @@ impl LanePool {
     }
 
     /// write_rows の疎な版（転送を軽くする）: 方策の行の観測を非零の (列, 値)、マスクを合法手の番号のリストで書く。
-    /// 出力先の長さが足りなければ何も書かずに Err((必要な非零の数, 必要な合法手の数)) を返す（呼び出し側が広げて呼び直す）。
+    /// cols・vals・lact の長さが足りなければそれらには書かずに Err((必要な非零の数, 必要な合法手の数)) を返す（ptr・lptr・keys・own・rid は
+    /// 書いた後。呼び直しで上書きされる。呼び出し側が広げて呼び直す）。
     /// 何度呼んでも同じ内容（pump の状態を変えない）。Ok((非零の数, 合法手の数))。
     pub fn write_csr(&mut self, b: CsrBufs<'_>) -> Result<(usize, usize), (usize, usize)> {
         let t0 = std::time::Instant::now();

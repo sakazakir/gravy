@@ -131,7 +131,8 @@ def _dense(d: dict, idx: np.ndarray) -> np.ndarray:
 
 def train_model(d: dict, epochs: int = 4, width: int = 128, lr: float = 3e-4, bs: int = 512, seed: int = 0,
                 val_frac: float = 0.1, wd: float = 1e-4, evals_per_epoch: int = 4, log=print) -> tuple[HandModel, dict]:
-    """本当の手札（0 番）を当てる softmax の交差エントロピー。検証は後ろの val_frac（局の順に並んでいるので、局をまたいだ分け方に近い）。
+    """本当の手札（0 番）を当てる softmax の交差エントロピー。検証は後ろの val_frac（記録の後ろ = 後で打った局面。同じ局の前半が
+    学習側に入ることがあるので、検証の値は少し甘い）。
     過学習が早い（近い局面が続くため）ので、1 周に evals_per_epoch 回検証し、検証の交差エントロピーが一番低い重みを返す（早期終了）。
     戻り値の指標: 検証の交差エントロピーと、一様（log(1+K)）との差、本当の手札が 1 位になる割合（同点が多いので 1 位は甘い。交差エントロピーで見る）。"""
     torch.manual_seed(seed)

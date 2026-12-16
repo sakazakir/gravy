@@ -267,14 +267,15 @@ class PoolSearcher:
         return r
 
     def _greedy_me_rows(self, out: dict) -> np.ndarray | None:
-        """rollout_greedy_me の根の、me の席の方策の行（bool (P,)）。どの根も使っていなければ None。"""
+        """rollout_greedy_me の根の、me の席の方策の行（bool (P,)）。どの根も使っていなければ None。
+        根ごとに (r["cfg"] か self.cfg) を見る（h2h で A だけ self.cfg に付けたとき B の根に効かないように）。"""
+        return self._greedy_me_mask(out["pol_own"], out["pol_rid"])
+
+    def _greedy_me_mask(self, own: np.ndarray, rids: np.ndarray) -> np.ndarray | None:
         if not (self.cfg.rollout_greedy_me or self._any_greedy_me):
             return None
-        own = out["pol_own"].astype(bool)
-        if not self._any_greedy_me:
-            return own
-        flag = np.array([bool((self._roots[int(x)].get("cfg") or self.cfg).rollout_greedy_me) for x in out["pol_rid"]], bool)
-        return own & flag
+        flag = np.array([bool((self._roots[int(x)].get("cfg") or self.cfg).rollout_greedy_me) for x in rids], bool)
+        return own.astype(bool) & flag
 
     def busy(self) -> bool:
         return bool(self._roots)
@@ -414,12 +415,9 @@ class PoolSearcher:
                     sc = torch.full_like(lp, float("-inf"))
                     sc[lrow, lact] = lp[lrow, lact] + _gumbel(keys[lrow], lact)
                     acts_t = sc.argmax(-1)
-                    if self.cfg.rollout_greedy_me or self._any_greedy_me:
-                        own = self._buf["own"][:P].astype(bool)
-                        if self._any_greedy_me:
-                            own &= np.array([bool((self._roots[int(x)].get("cfg") or self.cfg).rollout_greedy_me)
-                                             for x in self._buf["rid"][:P]], bool)
-                        acts_t = torch.where(torch.from_numpy(own).to(dev), lp.argmax(-1), acts_t)
+                    gm = self._greedy_me_mask(self._buf["own"][:P], self._buf["rid"][:P])
+                    if gm is not None:
+                        acts_t = torch.where(torch.from_numpy(gm).to(dev), lp.argmax(-1), acts_t)
         if V:
             vals_t = self.agent.value(self._dev("vobs", V), self._dev("vcobs", V)).float()
             self.prof["val_calls"] += 1

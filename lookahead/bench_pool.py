@@ -417,8 +417,8 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("q", "play", "h2h"):
         p = sub.add_parser(name)
-        p.add_argument("--split", default="holdout", choices=["holdout", "train"],
-                       help="Levia のリストの側。方式の調整は train、holdout は最終確認だけ")
+        p.add_argument("--split", default="train" if name == "h2h" else "holdout", choices=["holdout", "train"],
+                       help="Levia のリストの側。方式の調整は train（h2h の既定）、holdout は最終確認だけ")
         p.add_argument("--ckpt", default=CKPT)
         p.add_argument("--gravy", default=GRAVY)
         p.add_argument("--meta", default=LEVIA_META)

@@ -331,8 +331,11 @@ def test_fast_equals_slow():
     capg = dict(max_decisions=120, max_rounds=0, life_win=True)
     rs = [play_pool(ag, "search", "plain0", decks, c, o, 5, SearchConfig(k=2, n=2, max_steps=20), cap=capg, capacity=16,
                     pool_kind="rust", fast=f) for f in (False, True)]
-    for key in ("result", "len", "a_seat"):
-        assert sorted(rs[0][key].tolist()) == sorted(rs[1][key].tolist()), key
+    def rows(x):
+        o = np.lexsort((x["ep"], x["env"]))
+        return [x[k][o].tolist() for k in ("env", "ep", "result", "len", "a_seat", "first")]
+
+    assert rows(rs[0]) == rows(rs[1])
     assert rs[0]["search"]["search"]["changed"] == rs[1]["search"]["search"]["changed"]
     assert rs[0]["search"]["search"]["searches"] == rs[1]["search"]["search"]["searches"]
 
@@ -369,3 +372,22 @@ def test_hand_resample_neutral_and_world_hands():
         hs = p.world_hands(r["rec"], r["me"], np.arange(8, dtype=np.uint64))
         assert hs.shape == (8, tr.shape[1])
         assert ((hs != 0).sum(1) == (tr != 0).sum()).all()
+
+
+def test_greedy_me_only_on_its_roots():
+    """rollout_greedy_me を self.cfg（A）だけに付け、B の根に cfg_b（付けない）を渡したとき、B の根の q は付けない場合と同じ。"""
+    ag = _agent()
+    cap = norm_cap(dict(max_decisions=6000, max_rounds=30, life_win=False))
+    roots, dpool = _roots(ag, cap, n_env=4, times=(40, 70, 106))
+    base = SearchConfig(k=3, n=4, p_min=0.0, seed=5)
+    _, r0, _ = _choose("rust", base, roots, dpool, cap)
+    for fast in (False, True):
+        s = PoolSearcher(ag, SearchConfig(k=3, n=4, p_min=0.0, seed=5, rollout_greedy_me=True), cap, dpool,
+                         pool_kind="rust", capacity=16, fast=fast)
+        rr = _copy(roots)
+        for r in rr:
+            r["cfg"] = base  # 全部 B の根
+        s.choose(rr)
+        for a, b in zip(r0, rr):
+            if "q" in a:
+                np.testing.assert_allclose(a["q"], b["q"], atol=1e-6)
