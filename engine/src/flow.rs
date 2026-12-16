@@ -909,7 +909,7 @@ impl Game {
         let cur = self.current;
         let pl = cur as usize;
         let card = self.pend_card;
-        self.ctx = card; // PlayCard の支払いの後（NetworkingLibraries.php:2928）
+        self.ctx = card as u16; // PlayCard の支払いの後（NetworkingLibraries.php:2928）
         let from = self.pend_from;
         let idx = self.pend_idx;
         let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
@@ -949,7 +949,7 @@ impl Game {
             cards::pay_additional_costs(self, card, from, idx);
             // 墓地からプレイしたら取り除く
             if from == F_GY {
-                if let Some(i) = self.p[pl].grave.find(card) {
+                if let Some(i) = self.p[pl].grave.find_up(card) {
                     self.p[pl].grave.remove(i);
                 }
             }
@@ -1044,7 +1044,7 @@ impl Game {
             cards::resolve_permanent(self, card, from, player);
         }
         if !is_block {
-            self.ctx = card; // PlayCardEffect（NetworkingLibraries.php:5038）
+            self.ctx = card as u16; // PlayCardEffect（NetworkingLibraries.php:5038）
             if from == F_PLAY && ci(card).sub == SUB_ALLY && opened_chain {
                 cards::ally_attack_abilities(self, card, l.idx);
             }
@@ -1265,7 +1265,7 @@ impl Game {
         // ResolveCombatDamage の末尾の ResolveWagers が $EffectContext を攻撃のカードにする（Keywords.php:479、
         // NetworkingLibraries.php:2117。ヒットしてもしなくても）
         if self.n_chain > 0 {
-            self.ctx = self.chain[0].card;
+            self.ctx = self.chain[0].card as u16;
         }
         self.current = self.main;
         self.process_dq();
@@ -1390,7 +1390,7 @@ impl Game {
         cards::begin_end_phase_abilities(self);
         // BeginEndPhaseEffects は今ターンの効果を順に $EffectContext にする（CurrentEffectAbilities.php:2287-2293）
         if self.n_eff > 0 {
-            self.ctx = CTX_EFFECT | self.eff[self.n_eff as usize - 1].id;
+            self.ctx = CTX_EFFECT | self.eff[self.n_eff as usize - 1].id as u16;
         }
         self.add_dq(OP_PASSTURN, self.main, 0, false);
         self.process_dq();
@@ -1529,9 +1529,9 @@ impl Game {
         // 手番のオーラを後ろから $EffectContext にする（AuraAbilities.php:643-655、880-891、915-923）
         let nm = (1 - self.main) as usize;
         if !self.p[nm].auras.is_empty() {
-            self.ctx = self.p[nm].auras.c[0];
+            self.ctx = self.p[nm].auras.c[0] as u16;
         } else if !self.p[1 - nm].auras.is_empty() {
-            self.ctx = self.p[1 - nm].auras.c[0];
+            self.ctx = self.p[1 - nm].auras.c[0] as u16;
         }
         self.ab_idx = [AB_NONE, AB_NONE]; // ResetMainClassState を両者に（NetworkingLibraries.php:2556,2594）
         self.main = 1 - self.main;

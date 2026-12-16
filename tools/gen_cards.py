@@ -24,6 +24,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (名前, ファイル)。後ろに足すだけ（並べ替えると ID が変わる）
 POOLS = [("v1", "data/pool.txt"), ("v11", "data/pool_v11.txt"), ("v2", "data/pool_levia.txt")]
+# 行動番号の 7 ビット（types::MAX_CARD_ID）の上限。状態の上限（types::MAX_STATE_CARD_ID = 250）より小さいので今はこちらが効く
 MAX_CARD_ID = 127
 
 TY = {"C": "TY_HERO", "E": "TY_EQUIP", "T": "TY_TOKEN", "A": "TY_ACTION", "AA": "TY_ATTACK", "DR": "TY_DR", "B": "TY_BLOCK", "R": "TY_RESOURCE",
@@ -175,11 +176,11 @@ def gen(order):
     w("")
     allies = [cid for cid, _ in order if SUB[cards[cid]["subtype"]] == "SUB_ALLY"]
     equips = [cid for cid, _ in order if cards[cid]["type"] in ("C", "E", "W")]
-    w("/// カード ID → 処理のモジュール（FAM_*）。カード ID の上限（128）ぶんの表で、添字は `c & 0x7f`（`game::family`）。")
-    w("pub static FAMILY: [u8; 128] = [")
+    w("/// カード ID → 処理のモジュール（FAM_*）。u8 の全部（256）ぶんの表で、添字はカード ID そのもの（`game::family`。境界の確認が要らない）。")
+    w("pub static FAMILY: [u8; 256] = [")
     fams = ["FAM_BASE"] + [fam_const(fam_names, fam.get(cid, 0)) for cid, _ in order]
-    fams += ["FAM_BASE"] * (128 - len(fams))
-    for i in range(0, 128, 8):
+    fams += ["FAM_BASE"] * (256 - len(fams))
+    for i in range(0, 256, 8):
         w("    " + ", ".join(fams[i:i + 8]) + ",")
     w("];")
     w("")

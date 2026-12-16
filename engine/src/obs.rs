@@ -149,7 +149,7 @@ impl Sink for Writer<'_> {
     }
     #[inline(always)]
     fn add(&mut self, base: usize, card: u8) {
-        let c = (card & 0x7f) as usize;
+        let c = (card) as usize;
         if c >= 1 && c <= NC {
             let x = &mut self.out[base + c - 1];
             *x = x.saturating_add(1);
@@ -206,9 +206,7 @@ fn ability_idx(a: u8) -> usize {
 fn encode_player<S: Sink>(g: &Game, p: u8, pre: &'static str, s: &mut S) {
     let pl = &g.p[p as usize];
     let mut down = 0;
-    for &c in pl.grave.as_slice() {
-        down += (c & FACE_DOWN != 0) as i32;
-    }
+    down += pl.grave.n_down() as i32;
     let mut gold = 0;
     let mut rum = 0;
     let mut items_other = 0;
@@ -304,10 +302,10 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     s.s("", "my_turn", (g.main == v) as i32, 1);
     s.s("", "i_went_first", (g.first == v) as i32, 1);
     s.s("", "turn_no", g.turn_no as i32, 24);
-    s.oh("", "prompt_card", NC + 1, (g.prompt_card & 0x7f) as usize);
-    s.oh("", "pend_card", NC + 1, (g.pend_card & 0x7f) as usize);
+    s.oh("", "prompt_card", NC + 1, (g.prompt_card) as usize);
+    s.oh("", "pend_card", NC + 1, (g.pend_card) as usize);
     // 解決ステップ中に出そうとした自分の手札のアクション（相手のものは手札の中身なので入れない）
-    s.oh("", "my_pending_naa", NC + 1, (g.pending_naa[v as usize] & 0x7f) as usize);
+    s.oh("", "my_pending_naa", NC + 1, (g.pending_naa[v as usize]) as usize);
     s.oh("", "pend_from", N_FROM, if g.pend_card != 0 { g.pend_from as usize } else { usize::MAX });
     s.oh("", "pend_ability", 3, if g.pend_card != 0 { ability_idx(g.pend_ability) } else { usize::MAX });
     s.s("", "pend_target_ally", (g.pend_card != 0 && g.pend_target == 1) as i32, 1);
@@ -348,7 +346,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     s.s("chain.", "n_past", g.n_past as i32, 6);
     s.s("chain.", "past_on_chain", past_on, 4);
     let atk = if nch > 0 { Some(g.chain[0]) } else { None };
-    s.oh("chain.", "attack_card", NC + 1, atk.map(|c| (c.card & 0x7f) as usize).unwrap_or(usize::MAX));
+    s.oh("chain.", "attack_card", NC + 1, atk.map(|c| (c.card) as usize).unwrap_or(usize::MAX));
     s.s("chain.", "attacker_is_me", atk.map(|c| (c.player == v) as i32).unwrap_or(0), 1);
     s.oh("chain.", "attack_from", N_FROM, atk.map(|c| c.from as usize).unwrap_or(usize::MAX));
     // 対象: なし（何も立てない）/ ヒーロー / 守る側の Ally スロット 0..MAX_ALLY-1
@@ -391,7 +389,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     s.s("layer.", "n_layers", layers.len() as i32, 6);
     let top = layers.first();
     s.oh("layer.", "top_kind", N_LK, top.map(|l| l.kind as usize).unwrap_or(usize::MAX));
-    s.oh("layer.", "top_card", NC + 1, top.map(|l| (l.card & 0x7f) as usize).unwrap_or(usize::MAX));
+    s.oh("layer.", "top_card", NC + 1, top.map(|l| (l.card) as usize).unwrap_or(usize::MAX));
     s.s("layer.", "top_is_mine", top.map(|l| (l.player == v) as i32).unwrap_or(0), 1);
     let mut kinds = [0i32; N_LK];
     for l in layers {
@@ -417,8 +415,8 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     }
     let gu = s.cards("me.", "cards.grave_up", 3);
     let gd = s.cards("me.", "cards.grave_down", 3);
-    for &c in me.grave.as_slice() {
-        s.add(if c & FACE_DOWN != 0 { gd } else { gu }, c);
+    for (c, d) in me.grave.iter_down() {
+        s.add(if d { gd } else { gu }, c);
     }
     let b = s.cards("me.", "cards.pitch", 2);
     for &c in me.pitch.as_slice() {
@@ -437,8 +435,8 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     }
     let gu = s.cards("op.", "cards.grave_up", 3);
     let gd = s.cards("op.", "cards.grave_down", 3);
-    for &c in op.grave.as_slice() {
-        s.add(if c & FACE_DOWN != 0 { gd } else { gu }, c);
+    for (c, d) in op.grave.iter_down() {
+        s.add(if d { gd } else { gu }, c);
     }
     let b = s.cards("op.", "cards.pitch", 2);
     for &c in op.pitch.as_slice() {
@@ -462,7 +460,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     let mk = &me.kn;
     let own_n = mk.top_owner().min(me.deck.len());
     for k in 0..KN_TOP {
-        s.oh("me.known_", TOP_NAMES[k], NC + 1, if k < own_n { (me.deck.c[k] & 0x7f) as usize } else { usize::MAX });
+        s.oh("me.known_", TOP_NAMES[k], NC + 1, if k < own_n { (me.deck.c[k]) as usize } else { usize::MAX });
     }
     // 相手が自分について知っていること
     s.s("me.", "kn.top_pub", mk.top_pub as i32, 2);
@@ -481,7 +479,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     let ok = &op.kn;
     let pub_n = (ok.top_pub as usize).min(op.deck.len());
     for k in 0..KN_TOP {
-        s.oh("op.known_", TOP_NAMES[k], NC + 1, if k < pub_n { (op.deck.c[k] & 0x7f) as usize } else { usize::MAX });
+        s.oh("op.known_", TOP_NAMES[k], NC + 1, if k < pub_n { (op.deck.c[k]) as usize } else { usize::MAX });
     }
     s.s("op.", "kn.top_pub", ok.top_pub as i32, 2);
     s.s("op.", "kn.top_own", ok.top_own as i32, 2); // 相手が自分のデッキの上を何枚見たか（中身は入れない）
@@ -504,7 +502,7 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
     if mine {
         for o in &g.opts[..g.n_opts as usize] {
             if o.zone == crate::cards::v11_k2::Z_OPT && k < OPT_SEEN {
-                seen[k] = o.idx & 0x7f;
+                seen[k] = o.idx;
                 k += 1;
             }
         }
@@ -519,8 +517,8 @@ fn encode_policy<S: Sink>(g: &Game, viewer: u8, s: &mut S) {
         let pl = &g.p[who as usize];
         let mut down = 0;
         let mut tt = 0;
-        for (i, &c) in pl.banish.as_slice().iter().enumerate() {
-            down += (c & FACE_DOWN != 0) as i32;
+        for i in 0..pl.banish.len() {
+            down += pl.banish.is_down(i) as i32;
             tt += (i < 128 && pl.ban_tt >> i & 1 != 0) as i32;
         }
         s.s(pre, "banish_down", down, 10);

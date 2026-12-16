@@ -33,8 +33,11 @@ pub const CL_BRUTE: u8 = 8; // v2（Levia）
 /// タレント（CardInfo.talent のビット、Talishar の CardTalent）。
 pub const TL_SHADOW: u8 = 1;
 
-/// カード ID の上限（ID は 1..MAX_CARD_ID、0 は「なし」）。墓地の裏向きの印（game::FACE_DOWN = 0x80）が
-/// ID の最上位ビットを使うので 7 ビットまで。行動番号（Action::index）もこの上限で固定して割り当てる。
+/// 状態（ゾーン・層・効果の元など）が持てるカード ID の上限。ID は u8 の 1..=250 で、裏向きの印などはカードのバイトに入れない
+/// （墓地・追放の裏向きは `DZone` の bitset、効果の元 `Game::ctx` は u16）。251..=255 は誘発の順番の鍵（`ORDER_KEY_*`）に取ってある。
+pub const MAX_STATE_CARD_ID: usize = 250;
+/// 行動番号の区間で使うカード ID の上限（行動の引数のカードは 7 ビット）。今はこちらが実際の上限（127 枚）。
+/// 案 2・6（観測・行動を学習のプールだけで作る、行動を u32 に）で外す。
 pub const MAX_CARD_ID: usize = 128;
 
 /// カード表の 1 行（tools/gen_cards.py が data/cards.json から生成）。
@@ -68,6 +71,124 @@ pub struct CardInfo {
     pub talent: u8,
     /// エンジンが効果を実装済みか（data/cards.json の implemented）。未実装のカードを含むデッキは Config が拒否する
     pub implemented: bool,
+}
+
+/// 裏向きの印つきの固定長ゾーン（墓地・追放）。カード ID は 8 ビット全部を使い、裏向きは位置ごとの bitset `down`（ビット i = 添字 i）に持つ。
+/// 読むときは `Deref` で `Zone<N>` として読める（カードの列には印が入らない）。書くときは必ずこの型の関数を通す（印の位置を詰めるため）。
+/// 「表向きの同じカード」を探すときは `find_up`（以前は裏向きのカードは ID に印が付いていて一致しなかった）。
+#[derive(Clone, Copy)]
+pub struct DZone<const N: usize> {
+    z: Zone<N>,
+    /// 裏向きの bitset（u128 の little endian）。u128 のままだと 16 バイト境界に揃えられて詰め物が増えるので、バイト列で持つ
+    down: [u8; 16],
+}
+
+impl<const N: usize> Default for DZone<N> {
+    fn default() -> Self {
+        const { assert!(N <= 128) };
+        DZone { z: Zone::default(), down: [0; 16] }
+    }
+}
+
+impl<const N: usize> core::ops::Deref for DZone<N> {
+    type Target = Zone<N>;
+    #[inline]
+    fn deref(&self) -> &Zone<N> {
+        &self.z
+    }
+}
+
+impl<const N: usize> DZone<N> {
+    #[inline]
+    fn bits(&self) -> u128 {
+        u128::from_le_bytes(self.down)
+    }
+    #[inline]
+    fn set_bits(&mut self, x: u128) {
+        self.down = x.to_le_bytes();
+    }
+    /// 添字 i が裏向きか。
+    #[inline]
+    pub fn is_down(&self, i: usize) -> bool {
+        i < 128 && self.bits() >> i & 1 != 0
+    }
+    /// 裏向きの bitset（ビット i = 添字 i）。
+    #[inline]
+    pub fn down_bits(&self) -> u128 {
+        self.bits()
+    }
+    /// 裏向きの枚数。
+    #[inline]
+    pub fn n_down(&self) -> usize {
+        self.bits().count_ones() as usize
+    }
+    #[inline]
+    pub fn push(&mut self, x: u8, down: bool) {
+        let n = self.z.len();
+        self.z.push(x);
+        if down && n < N {
+            self.set_bits(self.bits() | 1u128 << n);
+        }
+    }
+    /// 添字 i を裏向きにする（Ally の裏向きの墓地・Intimidate など）。
+    #[inline]
+    pub fn set_down(&mut self, i: usize, down: bool) {
+        if i < 128 {
+            if down {
+                self.set_bits(self.bits() | 1u128 << i);
+            } else {
+                self.set_bits(self.bits() & !(1u128 << i));
+            }
+        }
+    }
+    /// 添字 i のカードを置き換える（印はそのまま）。
+    #[inline]
+    pub fn set(&mut self, i: usize, x: u8) {
+        self.z.c[i] = x;
+    }
+    #[inline]
+    pub fn remove(&mut self, i: usize) -> u8 {
+        self.set_bits(crate::game::bits_remove(self.bits(), i));
+        self.z.remove(i)
+    }
+    #[inline]
+    pub fn insert(&mut self, i: usize, x: u8, down: bool) {
+        let n = self.z.len();
+        if n >= N {
+            self.z.insert(i, x); // 溢れの印だけ立てる
+            return;
+        }
+        let d = self.bits();
+        let low = d & ((1u128 << i) - 1);
+        let high = if i + 1 >= 128 { 0 } else { (d >> i) << (i + 1) };
+        self.set_bits(low | high | ((down as u128) << i));
+        self.z.insert(i, x);
+    }
+    #[inline]
+    pub fn clear(&mut self) {
+        self.z.clear();
+        self.down = [0; 16];
+    }
+    /// 表向きの x の最初の位置。
+    #[inline]
+    pub fn find_up(&self, x: u8) -> Option<usize> {
+        self.z.as_slice().iter().enumerate().position(|(i, &y)| y == x && !self.is_down(i))
+    }
+    /// 表向きの x の枚数。
+    #[inline]
+    pub fn count_up(&self, x: u8) -> usize {
+        self.z.as_slice().iter().enumerate().filter(|&(i, &y)| y == x && !self.is_down(i)).count()
+    }
+    /// (カード, 裏向きか) の列。
+    #[inline]
+    pub fn iter_down(&self) -> impl Iterator<Item = (u8, bool)> + '_ {
+        self.z.as_slice().iter().enumerate().map(|(i, &c)| (c, self.is_down(i)))
+    }
+    /// 溢れの印（Zone::over）を立てる（設定の読み込みが上限を超えたとき）。
+    #[inline]
+    pub fn mark_over(&mut self) {
+        self.z.over = true;
+    }
 }
 
 /// 上限つきの固定長ゾーン（カード ID の列）。並びは Talishar の配列と同じ（先頭 = 添字 0）。
@@ -487,3 +608,9 @@ impl Rng {
         ((self.next() >> 33) as usize) % n.max(1)
     }
 }
+
+// 誘発の順番の鍵（u8）がカード ID と重ならないこと（状態のカード ID は 1..=MAX_STATE_CARD_ID）
+const _: () = assert!(crate::cards::v11_k3::ORDER_KEY_WG as usize > MAX_STATE_CARD_ID);
+const _: () = assert!(crate::cards::levia::ORDER_KEY_BD as usize > MAX_STATE_CARD_ID);
+const _: () = assert!(crate::cards::levia_k3::ORDER_KEY_INT as usize > MAX_STATE_CARD_ID);
+const _: () = assert!(crate::cards_gen::N_CARDS <= MAX_STATE_CARD_ID + 1);

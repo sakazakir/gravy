@@ -20,8 +20,6 @@ pub const MAX_OPTS: usize = 2 * MAX_GRAVE; // 両方の墓地（各 MAX_GRAVE）
 pub const MAX_BANISH: usize = 96;
 const _: () = assert!(MAX_BANISH <= 128);
 
-/// 墓地のカードの裏向きの印（カード ID の最上位ビット）。
-pub const FACE_DOWN: u8 = 0x80;
 
 /// どこからプレイ・ブロックしたか（Talishar の $from）。
 pub const F_NONE: u8 = 0;
@@ -204,10 +202,10 @@ pub struct Player {
     pub life: i16,
     pub hand: Zone<MAX_HAND>,
     pub deck: Zone<MAX_DECK>, // 添字 0 が一番上（Talishar と同じ）
-    pub grave: Zone<MAX_GRAVE>, // FACE_DOWN ビットつき
+    pub grave: DZone<MAX_GRAVE>, // 裏向きは DZone の bitset
     pub pitch: Zone<16>,
-    /// 追放（Talishar の banish。並びは配列と同じ）。FACE_DOWN ビット = 裏向き（mod "DOWN"）
-    pub banish: Zone<MAX_BANISH>,
+    /// 追放（Talishar の banish。並びは配列と同じ）。裏向き（mod "DOWN"・"INT"）は DZone の bitset
+    pub banish: DZone<MAX_BANISH>,
     /// 追放の各位置の「このターンにプレイしてよい」印（mod "TT" など。ビット i = banish の添字 i）。v2 の後の担当
     /// （Shadowrealm Horror など）が使う。`banish_remove` が添字に合わせて詰める。ターンの終わりに消える
     pub ban_tt: u128,
@@ -326,9 +324,9 @@ pub struct Game {
     /// CS_AbilityIndex（能力の種類 "I,AA" の添字。AB_NONE が "-"）。ボタンの選択と層の解決で書かれ、ターンの終わりに戻る
     pub ab_idx: [u8; 2],
     pub pending_naa: [u8; 2], // 解決ステップ中に出そうとした手札のアクション（StorePendingNAA）
-    /// $EffectContext（効果の元）。0 = "-"、1..=127 カード、CTX_EFFECT|効果 ID = 今ターンの効果の名前、CTX_WATERYGRAVE。
+    /// $EffectContext（効果の元）。0 = "-"、1..=255 カード、CTX_EFFECT|効果 ID = 今ターンの効果の名前、CTX_WATERYGRAVE など（0x200 以上）。カード ID が 8 ビット全部を使えるように u16。
     /// 自動選択の判定（AI/PlayerMacros.php:351-380 の「Gravy Bones が元で選択肢が全部同じカード」）に使う
-    pub ctx: u8,
+    pub ctx: u16,
     pub rng: Rng,
     /// v2: 無作為の結果の上書き（再生で Talishar の結果に合わせる入口。`Rig`）。空なら状態の中の rng で選ぶ
     pub rig: Rig,
@@ -396,18 +394,18 @@ pub fn bits_remove(x: u128, i: usize) -> u128 {
     low | high
 }
 
-pub const CTX_EFFECT: u8 = 0x80;
-pub const CTX_WATERYGRAVE: u8 = 0xFE;
+pub const CTX_EFFECT: u16 = 0x100;
+pub const CTX_WATERYGRAVE: u16 = 0x2FE;
 
 #[inline]
 pub fn ci(c: u8) -> &'static CardInfo {
-    &CARDS[(c & 0x7f) as usize]
+    &CARDS[(c) as usize]
 }
 
 /// カードの処理のモジュール（FAM_*。data/card_family.txt から生成した FAMILY の表）。cards/mod.rs の入口はこれで 1 回 match して振り分ける。
 #[inline]
 pub fn family(c: u8) -> u8 {
-    FAMILY[(c & 0x7f) as usize]
+    FAMILY[(c) as usize]
 }
 
 /// 色（1 赤、2 黄、3 青、0 なし）。Talishar の ColorContains はピッチ値で決まる。
@@ -552,7 +550,7 @@ impl Game {
         if self.feat & FT_LEVIA_K2 != 0 {
             crate::cards::levia_k2::grave_trigger(self, card, player, from, from_deck_by_effect); // v2 K2: Beast Within
         }
-        self.p[pl].grave.push(card);
+        self.p[pl].grave.push(card, false);
     }
 
     // ---------------- 追放（v2: Levia） ----------------
@@ -565,12 +563,12 @@ impl Game {
     /// `cards::levia::on_banish6` が積む。装備を追放するときの破壊（:160-166）は呼ぶ側が先に `destroy_character_banished` で行う。
     pub fn banish_card(&mut self, card: u8, player: u8, from: u8, mode: u8, banisher: u8, pow: i16) {
         let pl = player as usize;
-        let c = card & 0x7f;
+        let c = card;
         let info = ci(c);
         if info.ty != TY_TOKEN {
             let i = self.p[pl].banish.len();
             let down = mode == BM_DOWN || mode == BM_INT;
-            self.p[pl].banish.push(if down { c | FACE_DOWN } else { c });
+            self.p[pl].banish.push(c, down);
             if i < 128 {
                 if mode == BM_TT {
                     self.p[pl].ban_tt |= 1u128 << i;
@@ -596,7 +594,7 @@ impl Game {
         }
     }
 
-    /// 追放領域の添字 i のカードを取り除く（印の bitset も詰める）。戻り値は FACE_DOWN を落としたカード。
+    /// 追放領域の添字 i のカードを取り除く（印の bitset も詰める）。戻り値はカード（裏向きの印は DZone の bitset と一緒に詰める）。
     pub fn banish_remove(&mut self, player: u8, i: usize) -> u8 {
         if self.feat & FT_LEVIA_K2 != 0 {
             crate::cards::levia_k2::on_banish_remove(self, player, i); // v2 K2: 追放からプレイする許可の位置を直す
@@ -605,12 +603,12 @@ impl Game {
         let c = p.banish.remove(i);
         p.ban_tt = bits_remove(p.ban_tt, i);
         p.ban_int = bits_remove(p.ban_int, i);
-        c & 0x7f
+        c
     }
 
     /// 追放領域の表向きの Blood Debt のカードの数（SearchBanish(bloodDebtOnly)。裏向きは数えない: Search.php:212）。
     pub fn blood_debt_count(&self, player: u8) -> usize {
-        self.p[player as usize].banish.as_slice().iter().filter(|&&c| c & FACE_DOWN == 0 && ci(c).blood_debt).count()
+        self.p[player as usize].banish.iter_down().filter(|&(c, d)| !d && ci(c).blood_debt).count()
     }
 
     // ---------------- 無作為（v2: Levia） ----------------
@@ -653,7 +651,7 @@ impl Game {
             let want = self.rig.grave[0] as usize;
             self.rig.grave.copy_within(1.., 0);
             self.rig.n_grave -= 1;
-            if want < n && self.p[player as usize].grave.c[want] & FACE_DOWN == 0 {
+            if want < n && !self.p[player as usize].grave.is_down(want) {
                 return want;
             }
         }

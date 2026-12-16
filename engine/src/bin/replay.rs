@@ -151,7 +151,7 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
             if pool["t"] == "multi_pool" {
                 // 記録は選べるカードの一覧と枚数の範囲だけを持つ（legal.php）。エンジンの選択肢（墓地の表向きのカード）と名前の多重集合で比べる
                 let mut tn: Vec<String> = pool["items"].as_array().map(|a| a.iter().map(|x| x["card"].as_str().unwrap_or("").to_string() + if x["down"] == true { "(down)" } else { "" }).collect()).unwrap_or_default();
-                let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone == Z_MYGRAVE).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize & 0x7f].id.to_string()).collect();
+                let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone == Z_MYGRAVE).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize].id.to_string()).collect();
                 tn.sort();
                 en.sort();
                 if tn != en || pool["min"] != 6 || pool["max"] != 6 {

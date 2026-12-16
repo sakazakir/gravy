@@ -240,7 +240,7 @@ fn gravy_context_auto_chooses_same_cards() {
     act(&mut g, hand(BACK_ALLEY_BREAKLINE_BLUE));
     pay(&mut g);
     pass_until(&mut g, PH_D, 1);
-    g.ctx = GRAVY_BONES_SHIPWRECKED_LOOTER;
+    g.ctx = GRAVY_BONES_SHIPWRECKED_LOOTER as u16;
     act(&mut g, PASS);
     pass_until(&mut g, PH_M, 0);
     assert_eq!(g.p[1].life, life - 1);
@@ -461,7 +461,8 @@ fn scenario_zones_are_read_or_rejected() {
     // v2: 追放は置ける（":down" は裏向き）。置いた分は今ターンの数に入れない
     let ban = format!(r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#, side(r#","banish":["avast_ye_blue","jittery_bones_blue:down"]"#), side(""));
     let g = Game::new(&gravy_engine::Config::from_scenario_json(&ban).unwrap(), 1);
-    assert_eq!(g.p[0].banish.as_slice(), &[AVAST_YE_BLUE, JITTERY_BONES_BLUE | FACE_DOWN]);
+    assert_eq!(g.p[0].banish.as_slice(), &[AVAST_YE_BLUE, JITTERY_BONES_BLUE]);
+    assert_eq!(g.p[0].banish.down_bits(), 0b10);
     assert_eq!(g.p[0].banished_n, 0);
     // まだ置けないゾーン（オーラ）とインベントリは拒否する
     let bad = format!(r#"{{"p1":{},"p2":{},"first":1,"turn":1}}"#, side(r#","auras":["loan_shark_yellow"]"#), side(""));

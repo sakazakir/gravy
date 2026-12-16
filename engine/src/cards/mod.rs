@@ -952,7 +952,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
 
 /// CONVERTLAYERTOABILITY 後の層の解決（ProcessAbility）。
 pub fn process_ability(g: &mut Game, l: Layer) {
-    g.ctx = l.card; // ProcessAbility（CardLogic.php:1810）
+    g.ctx = l.card as u16; // ProcessAbility（CardLogic.php:1810）
     if levia_k1::modal(l.card) {
         return levia_k1::process_ability(g, l); // v2 K1
     }
@@ -1147,14 +1147,14 @@ pub fn effect_name(id: u8) -> &'static str {
 }
 
 /// $EffectContext の値を Talishar の文字列に（照合用）。
-pub fn ctx_name(c: u8) -> &'static str {
+pub fn ctx_name(c: u16) -> &'static str {
     match c {
         0 => "-",
         CTX_WATERYGRAVE => "WATERYGRAVE",
         levia::CTX_BLOODDEBT => "BLOODDEBT", // v2
         levia_k3::CTX_INTIMIDATE => "INTIMIDATE", // v2 K3
-        c if c & CTX_EFFECT != 0 => effect_name(c & !CTX_EFFECT),
-        c => ci(c).id,
+        c if c & CTX_EFFECT != 0 => effect_name((c & 0xff) as u8),
+        c => ci(c as u8).id,
     }
 }
 
@@ -1280,12 +1280,12 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
         return;
     }
     // ProcessTrigger（CardLogic.php:1953）: $EffectContext = 誘発のパラメータ
-    g.ctx = if l.ability == TRIG_WATERY_GRAVE { CTX_WATERYGRAVE } else { l.card };
+    g.ctx = if l.ability == TRIG_WATERY_GRAVE { CTX_WATERYGRAVE } else { l.card as u16 };
     if l.ability == TRIG_WATERY_GRAVE {
         let gi = l.idx as usize;
         let gr = &mut g.p[pl].grave;
-        if gi < gr.len() && gr.c[gi] & 0x7f == l.card {
-            gr.c[gi] |= FACE_DOWN;
+        if gi < gr.len() && gr.c[gi] == l.card {
+            gr.set_down(gi, true);
         }
         return;
     }
@@ -1588,12 +1588,12 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             let mg = g.p[pl].grave;
             g.n_opts = 0;
             for i in 0..tg.len() {
-                if tg.c[i] & FACE_DOWN == 0 && color(tg.c[i]) == 2 {
+                if !tg.is_down(i) && color(tg.c[i]) == 2 {
                     push_opt(g, Z_THEIRGRAVE, i);
                 }
             }
             for i in 0..mg.len() {
-                if mg.c[i] & FACE_DOWN == 0 && color(mg.c[i]) == 2 {
+                if !mg.is_down(i) && color(mg.c[i]) == 2 {
                     push_opt(g, Z_MYGRAVE, i);
                 }
             }
@@ -1610,7 +1610,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             };
             let ol = owner as usize;
             if i < g.p[ol].grave.len() {
-                let c = g.p[ol].grave.remove(i) & 0x7f;
+                let c = g.p[ol].grave.remove(i);
                 g.p[ol].deck.push(c);
                 g.kn_put_bottom(owner);
             }
@@ -1622,12 +1622,12 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             let mg = g.p[pl].grave;
             g.n_opts = 0;
             for i in 0..tg.len() {
-                if tg.c[i] & FACE_DOWN == 0 {
+                if !tg.is_down(i) {
                     push_opt(g, Z_THEIRGRAVE, i);
                 }
             }
             for i in 0..mg.len() {
-                if mg.c[i] & FACE_DOWN == 0 {
+                if !mg.is_down(i) {
                     push_opt(g, Z_MYGRAVE, i);
                 }
             }
@@ -1645,7 +1645,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             let ol = owner as usize;
             if i < g.p[ol].grave.len() {
                 let c = g.p[ol].grave.c[i];
-                g.p[ol].grave.c[i] = c | FACE_DOWN;
+                g.p[ol].grave.set_down(i, true);
                 if color(c) == 2 {
                     g.put_item(GOLD, p, 1);
                 }

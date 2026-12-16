@@ -209,7 +209,8 @@ fn wailer_kills_oysten_order_triggers() {
         assert_eq!(g.p[1].count_gold(), 1);
         assert_eq!(g.p[1].gold_created, 1);
         assert_eq!(g.p[1].n_allies, 0);
-        assert_eq!(g.p[1].grave.as_slice().last().copied(), Some(OYSTEN_HEART_OF_GOLD_YELLOW | FACE_DOWN));
+        assert_eq!(g.p[1].grave.as_slice().last().copied(), Some(OYSTEN_HEART_OF_GOLD_YELLOW));
+        assert!(g.p[1].grave.is_down(g.p[1].grave.len() - 1));
     }
 }
 

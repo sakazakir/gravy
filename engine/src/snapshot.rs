@@ -147,7 +147,7 @@ impl Game {
                 "grave": ids(p.grave.as_slice()),
                 // runner.php: 裏向き（mod "DOWN"）は ":down"、威圧（"INT"）は ":int" を付ける
                 "banish": p.banish.as_slice().iter().enumerate().map(|(i, &c)| {
-                    if i < 128 && p.ban_int >> i & 1 != 0 { format!("{}:int", id(c)) } else if c & FACE_DOWN != 0 { format!("{}:down", id(c)) } else { id(c).to_string() }
+                    if i < 128 && p.ban_int >> i & 1 != 0 { format!("{}:int", id(c)) } else if p.banish.is_down(i) { format!("{}:down", id(c)) } else { id(c).to_string() }
                 }).collect::<Vec<_>>(),
                 "pitch": ids(p.pitch.as_slice()),
                 "arsenal": if p.arsenal != 0 { vec![id(p.arsenal)] } else { vec![] },
@@ -206,7 +206,7 @@ impl Game {
             let p = &self.p[k];
             out[format!("p{}", k + 1)] = json!({
                 "resources": [p.res.to_string(), p.need.to_string()],
-                "grave_down": p.grave.as_slice().iter().map(|&c| c & FACE_DOWN != 0).collect::<Vec<_>>(),
+                "grave_down": p.grave.iter_down().map(|(_, d)| d).collect::<Vec<_>>(),
                 "arsenal_face": if p.arsenal != 0 { vec![if p.arsenal_up { "UP" } else { "DOWN" }] } else { vec![] },
                 "allies": p.allies().iter().map(|a| json!([id(a.card), a.status.to_string(), a.life.to_string(), (a.tapped as u8).to_string(), a.power.to_string()])).collect::<Vec<_>>(),
                 "char": p.chr[..p.n_chr as usize].iter().map(|e| json!([id(e.card), e.status.to_string(), e.def_counters.to_string(),
@@ -354,7 +354,7 @@ pub fn normalize(&self, a: Action) -> Value {
             // 選択肢が指すカードの名前を使う（記録の正規化入力は MYDECK-0 のカード名）
             if let Some(o) = g.opts[..g.n_opts as usize].iter().find(|o| o.zone == z && g.is_hidden_deck_top(**o)) {
                 if c == 0 {
-                    c = g.opt_card(*o) & 0x7f;
+                    c = g.opt_card(*o);
                 }
             }
             let zn = if z == crate::cards::levia_k3::Z_K3 { crate::cards::levia_k3::zone_name(g) } else { zone_name(z) }; // v2 K3
@@ -362,7 +362,7 @@ pub fn normalize(&self, a: Action) -> Value {
             if z == Z_MYALLY || z == Z_THEIRALLY {
                 // 選択肢の添字を slot に
                 for o in &g.opts[..g.n_opts as usize] {
-                    if o.zone == z && (g.opt_card(*o) & 0x7f) == c {
+                    if o.zone == z && (g.opt_card(*o)) == c {
                         v["slot"] = json!(o.idx);
                         break;
                     }

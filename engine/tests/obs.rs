@@ -333,7 +333,7 @@ fn policy_obs_sees_public_changes() {
         h.p[o].life -= 1;
         assert_ne!(pobs(g, v), pobs(&h, v));
         let mut h = *g;
-        h.p[o].grave.push(MURDEROUS_RABBLE);
+        h.p[o].grave.push(MURDEROUS_RABBLE, false);
         assert_ne!(pobs(g, v), pobs(&h, v));
     }
 }

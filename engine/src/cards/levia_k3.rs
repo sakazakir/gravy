@@ -50,7 +50,7 @@ pub const TR_K3_INTIMIDATE: u8 = 71;
 pub const TR_K3_GUSTO_ATTACK: u8 = 72;
 pub const TR_K3_GUSTO_HIT: u8 = 73;
 pub const ORDER_KEY_INT: u8 = 0xFC;
-pub const CTX_INTIMIDATE: u8 = 0xFC;
+pub const CTX_INTIMIDATE: u16 = 0x2FC;
 
 // ---- 選択のゾーン（Z_*、K3 は 15 の 1 つ）----
 /// K3 の選択肢のゾーン。意味は聞いているカード（`Game.prompt_card`）で決まる: Circlet は相手の追放（THEIRBANISH-i、idx = 追放の添字）。
@@ -110,7 +110,7 @@ pub fn mz_string(g: &Game, o: Opt) -> String {
 pub fn opt_card(g: &Game, o: Opt) -> u8 {
     let th = 1 - g.current as usize;
     match g.prompt_card {
-        CIRCLET_OF_ETERNAL_END => g.p[th].banish.c[o.idx as usize] & 0x7f,
+        CIRCLET_OF_ETERNAL_END => g.p[th].banish.c[o.idx as usize],
         SCOWLING_FLESH_BAG => g.p[1 - th].hero(),
         VIOLENT_GUSTO_RED => g.p[th].auras.c[o.idx as usize],
         _ => 0,
@@ -127,10 +127,10 @@ fn banish_turn_down(g: &mut Game, player: u8, i: usize, keep_int: bool) {
         return;
     }
     let bit = if i < 128 { 1u128 << i } else { 0 };
-    if keep_int && p.banish.c[i] & FACE_DOWN != 0 {
+    if keep_int && p.banish.is_down(i) {
         return;
     }
-    p.banish.c[i] |= FACE_DOWN;
+    p.banish.set_down(i, true);
     p.ban_tt &= !bit;
     p.ban_int &= !bit;
 }
@@ -646,7 +646,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             let int = g.p[o as usize].ban_int;
             g.n_opts = 0;
             for i in 0..ob.len() {
-                if ob.c[i] & FACE_DOWN == 0 && !(i < 128 && int >> i & 1 != 0) {
+                if !ob.is_down(i) && !(i < 128 && int >> i & 1 != 0) {
                     push_opt(g, Z_K3, i);
                 }
             }

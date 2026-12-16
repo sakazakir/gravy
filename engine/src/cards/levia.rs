@@ -25,7 +25,7 @@ pub const TRIG_BLOOD_DEBT: u8 = 253;
 /// ORDERTRIGGERS の並べ替えの鍵（"BLOODDEBT"）
 pub const ORDER_KEY_BD: u8 = 0xFD;
 /// $EffectContext = "BLOODDEBT"（ProcessTrigger が誘発のパラメータにする）
-pub const CTX_BLOODDEBT: u8 = 0xFD;
+pub const CTX_BLOODDEBT: u16 = 0x2FD;
 
 #[inline]
 pub fn is_weapon(c: u8) -> bool {
@@ -70,7 +70,7 @@ pub fn highest_weapon_power(g: &Game, player: u8) -> i16 {
 /// `*` のカードは CS_Num6PowBan（自分が 6 以上を追放した）を見る Diabolic Offering と、武器の最大の Rockyard Rodeo。
 /// アイテムの修正（ItemsPowerModifiers）はこのプールに無い。
 pub fn modified_power(g: &Game, c: u8, player: u8) -> i16 {
-    let c = c & 0x7f;
+    let c = c;
     match c {
         DIABOLIC_OFFERING_BLUE => {
             if g.p[player as usize].num6_ban > 0 {
@@ -167,7 +167,7 @@ pub fn banish_equipment(g: &mut Game, player: u8, i: usize) {
 
 // ======================= 合法手 =======================
 fn grave_face_up(g: &Game, p: u8) -> usize {
-    g.p[p as usize].grave.as_slice().iter().filter(|&&c| c & FACE_DOWN == 0).count()
+    g.p[p as usize].grave.len() - g.p[p as usize].grave.n_down()
 }
 
 /// IsPlayRestricted（CardDictionary.php:2576-2601）と RequiresDiscard の手札の枚数（CardDictionary.php:1887-1891）。
@@ -352,7 +352,7 @@ pub fn random_banish3_gy(g: &mut Game, p: u8) -> u8 {
         }
         let i = g.random_grave_index(p);
         let c = g.p[pl].grave.c[i];
-        if c & FACE_DOWN != 0 {
+        if g.p[pl].grave.is_down(i) {
             continue; // 引き直し（$i--）
         }
         if modified_power(g, c, p) >= 6 {

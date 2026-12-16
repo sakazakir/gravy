@@ -173,7 +173,7 @@ pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8,
 
 #[inline]
 fn grave_face_up(g: &Game, p: u8) -> usize {
-    g.p[p as usize].grave.as_slice().iter().filter(|&&c| c & FACE_DOWN == 0).count()
+    g.p[p as usize].grave.len() - g.p[p as usize].grave.n_down()
 }
 
 /// PH_K2_MULTI の合法手: まだ選んでいないカードのうち、直前に選んだカード以上の ID で、そこから先の残りで 6 枚に届くもの。
@@ -184,7 +184,7 @@ pub fn legal_multi(g: &Game, out: &mut ActionList) {
     for o in opts {
         if o.zone == ZM_PICKED {
             picked += 1;
-            last = last.max(g.p[g.current as usize].grave.c[o.idx as usize] & 0x7f);
+            last = last.max(g.p[g.current as usize].grave.c[o.idx as usize]);
         }
     }
     let need = 6usize.saturating_sub(picked);
@@ -294,7 +294,7 @@ fn window_effect(g: &Game, p: u8, id: u8, pos: usize) -> Option<usize> {
 pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
     let me = &g.p[p as usize];
     let c = me.banish.c[pos];
-    if c & FACE_DOWN != 0 {
+    if me.banish.is_down(pos) {
         return 0;
     }
     let info = ci(c);
@@ -344,7 +344,7 @@ pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, sho
     let mut vs = VariantSet::default();
     for pos in 0..me.banish.len() {
         let c = me.banish.c[pos];
-        if c & FACE_DOWN != 0 || banish_modes(g, p, pos) == 0 {
+        if me.banish.is_down(pos) || banish_modes(g, p, pos) == 0 {
             continue;
         }
         if checked >> c & 1 == 0 {
@@ -371,7 +371,7 @@ pub fn banish_play_pos(g: &Game, v: u8, card: u8) -> Option<usize> {
     let me = &g.p[p as usize];
     let mut vs = VariantSet::default();
     for pos in 0..me.banish.len() {
-        if me.banish.c[pos] != card || banish_modes(g, p, pos) == 0 {
+        if me.banish.c[pos] != card || me.banish.is_down(pos) || banish_modes(g, p, pos) == 0 {
             continue;
         }
         let (k, new) = vs.add(card, banish_class(g, p, pos));
@@ -452,7 +452,7 @@ pub fn remove_played_from_banish(g: &mut Game, card: u8, idx: u8) {
     let p = g.current;
     let me = &g.p[p as usize];
     let i = idx as usize;
-    let pos = if i < me.banish.len() && me.banish.c[i] == card { Some(i) } else { me.banish.find(card) };
+    let pos = if i < me.banish.len() && me.banish.c[i] == card && !me.banish.is_down(i) { Some(i) } else { me.banish.find_up(card) };
     if let Some(i) = pos {
         g.banish_remove(p, i);
     }
@@ -628,6 +628,7 @@ pub fn interchangeable(g: &Game) -> Option<bool> {
         // シナリオ tools/talishar/test_record.py test_banish_classes_match_engine で確認）
         if o.zone != Z_MYBANISH
             || me.banish.c[i] != me.banish.c[f]
+            || me.banish.is_down(i) != me.banish.is_down(f)
             || tt(i) != tt(f)
             || window_effect(g, p, E_GATE, i).is_some()
             || window_effect(g, p, E_HORROR_PLAY, i).is_some()
@@ -683,8 +684,8 @@ pub fn ally_removed(g: &mut Game, a: Ally) {
 // ======================= トークン: オーラ（Gate to i'Arathael）=======================
 /// Gate の対象（MYBANISH:bloodDebtOnly=true;type=A / AA、IARCards.php:914-920。裏向きは出ない）。
 #[inline]
-fn gate_target_ok(c: u8) -> bool {
-    c & FACE_DOWN == 0 && ci(c).blood_debt && matches!(ci(c).ty, TY_ACTION | TY_ATTACK)
+fn gate_target_ok(c: u8, down: bool) -> bool {
+    !down && ci(c).blood_debt && matches!(ci(c).ty, TY_ACTION | TY_ATTACK)
 }
 
 /// オーラの起動（mode 22。行動は A_ITEM(GATE_TO_IARATHAEL)、正規化入力 {"t":"aura"}）。Instant（AbilityType "I"）・コスト 1・
@@ -694,7 +695,7 @@ pub fn aura_moves(g: &Game, p: u8, phase: u8, strict: bool, out: &mut ActionList
     if me.auras.find(GATE_TO_IARATHAEL).is_none() || !matches!(phase, PH_M | PH_A | PH_D | PH_INSTANT) {
         return;
     }
-    if !me.banish.as_slice().iter().any(|&c| gate_target_ok(c)) || (strict && !super::affordable(g, p, 1, 0)) {
+    if !me.banish.iter_down().any(|(c, d)| gate_target_ok(c, d)) || (strict && !super::affordable(g, p, 1, 0)) {
         return;
     }
     out.push(Action::new(A_ITEM, GATE_TO_IARATHAEL));
@@ -738,12 +739,12 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             let tg = g.p[o as usize].grave;
             g.n_opts = 0;
             for i in 0..mg.len() {
-                if mg.c[i] & FACE_DOWN == 0 {
+                if !mg.is_down(i) {
                     push_opt(g, Z_MYGRAVE, i);
                 }
             }
             for i in 0..tg.len() {
-                if tg.c[i] & FACE_DOWN == 0 {
+                if !tg.is_down(i) {
                     push_opt(g, Z_THEIRGRAVE, i);
                 }
             }
@@ -761,7 +762,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             };
             let ol = owner as usize;
             if i < g.p[ol].grave.len() {
-                let c = g.p[ol].grave.remove(i) & 0x7f;
+                let c = g.p[ol].grave.remove(i);
                 let pow = levia::modified_power(g, c, owner);
                 g.banish_card(c, owner, F_GY, BM_NONE, owner, pow);
             }
@@ -831,7 +832,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             let mg = g.p[pl].grave;
             g.n_opts = 0;
             for i in 0..mg.len() {
-                if mg.c[i] & FACE_DOWN == 0 {
+                if !mg.is_down(i) {
                     push_opt(g, Z_MYGRAVE, i);
                 }
             }
@@ -871,7 +872,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 if o.zone != ZM_PICKED || o.idx as usize >= g.p[pl].grave.len() {
                     continue;
                 }
-                let c = g.p[pl].grave.remove(o.idx as usize) & 0x7f;
+                let c = g.p[pl].grave.remove(o.idx as usize);
                 bd += ci(c).blood_debt as u8;
                 let pow = levia::modified_power(g, c, p);
                 g.banish_card(c, p, F_GY, BM_NONE, p, pow);
@@ -893,7 +894,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         OP_K2_GATE_OPTS => {
             g.n_opts = 0;
             for i in 0..g.p[pl].banish.len() {
-                if gate_target_ok(g.p[pl].banish.c[i]) {
+                if gate_target_ok(g.p[pl].banish.c[i], g.p[pl].banish.is_down(i)) {
                     push_opt(g, Z_MYBANISH, i);
                 }
             }
@@ -942,7 +943,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if n == 0 {
                 return Ret::Static(Lr::Pass);
             }
-            g.ctx = BLASMOPHET_THE_INSATIABLE_HUNGER;
+            g.ctx = BLASMOPHET_THE_INSATIABLE_HUNGER as u16;
             prompt(g, PH_MAYCHOOSEMZ, BLASMOPHET_THE_INSATIABLE_HUNGER)
         }
         OP_K2_HUNGER_CHECK => {

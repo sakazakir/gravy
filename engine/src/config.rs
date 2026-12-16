@@ -377,7 +377,7 @@ impl Game {
                 np += 1;
             }
             for &i in &int_pos[..n_int] {
-                pool[np] = pl.banish.c[i as usize] & 0x7f;
+                pool[np] = pl.banish.c[i as usize];
                 np += 1;
             }
             for j in lo..hi {
@@ -417,7 +417,7 @@ impl Game {
             hs[nrh..n_hs].copy_from_slice(&pool[..take_h]);
             // 威圧の枠 = 山の続き
             for (j, &i) in int_pos[..n_int].iter().enumerate() {
-                pl.banish.c[i as usize] = pool[take_h + j] | FACE_DOWN;
+                pl.banish.set(i as usize, pool[take_h + j]); // 威圧の枠は裏向きのまま
             }
             let take_h = take_h + n_int;
             let mut ds = [0u8; MAX_DECK];
