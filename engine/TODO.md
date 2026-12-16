@@ -48,13 +48,24 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
   - 記録 144 局（a_basic_a/b 対 a_levia・levia_all_a、席の入れ替え込み、seed 1000〜1523）で 141 局が最後まで一致。残り 3 局:
     g1305・g1315 は上の「Gate の対象（同名・mod の違い）」、g1309 #7 は Levia 側の Fearless Confrontation（攻撃の層が一番下にあるのに
     手札の 2 枚目を Ability で出せる。CardDictionary.php:1543 の BottomLayer の読みと合わない。原因は切り分けていない）。
-  - 未実装: Spellbound Creepers・Spoiled Skull・Runeblood Barrier（implemented false）。
+  - 未実装: Spoiled Skull・Runeblood Barrier（implemented false。Spellbound Creepers は 2 回目の担当 F が実装）。
   - Usurp（IARShared.php:22-76）の選択肢は自分と相手の Runechant 1 つずつ。このプールの相手は Runechant を作らないので選ばずに自分の
     最初の Runechant を壊す（両方にあるときの CHOOSEMULTIZONE は未実装）。誘発の層は Runechant の uid でなく「自分の Runechant の誘発を 1 つ」消す。
   - Widespread Ruin のデッキの上の追放で Back Alley Breakline の誘発を出すかは $EffectContext（ctx）が A・AA かで決めた（推測。記録では未確認）。
   - Widespread が決定キューを積んだときだけ、チェインに残ったカードの墓地行き・リンク数・装備の「チェインにある」印を後の
     OP_V_CLEARCHAIN（ClearCombatChain・CloseCombatChain の Await）まで残す。積まないときは今までどおりすぐ（ミラーの道は変わらない）。
   - 定数: COMMON の範囲 OP 170..=181 のうち 170..=172 は v11_k2 の OPT（OP_C_OPT_*）が使っていたので 173..=178 を使った。効果 ID は 1..=127 までなので 121・122。
+- **v3 担当 F（2 回目、cards/viserai_f.rs）**:
+  - 実装: Spellbound Creepers・Machinations of Dominion・Seven Sin Nebula・Vantom Wraith 青（has_runegate に足しただけ）。記録 96 局
+    （f_a 対 levia_all_a、席の入れ替え込み、seed 6000〜6047・6100〜6147）で 93 局一致。残り 3 局は g6112（既知の Gate の対象の自動選択）、
+    g6123・g6145（誘発の順番が 24 通りを超える ORDERTRIGGERS: Malefic 2 種＋Runechant 4〜5。下の A_ORDER の上限）。
+  - 未実装（implemented = false）: Runechant of Lust（IsRunechant で NumRunechants・Usurp の選択肢・Rune Gate などの数え方が全部変わる。
+    DESTROY・DESTROYED・USURPED の誘発とオーラの uid が要る。IARCards.php:533-577,732-765、AuraAbilities.php:1935-1940）、Runeblood Barrier
+    （ダメージを防ぐ選択に MYAURAS のオーラが出て、Runechant を壊す選択が続く。CRUCards.php:1909-1971、AuraAbilities.php:1287、
+    GameLogic.php:3198。防ぐ選択は今 A_EFFECT だけ）、Sonata Fantasmia（X コスト = DYNPITCH の判断点と数の入力の行動が要る。
+    NetworkingLibraries.php:2857-2862、CardDictionary.php:780-785、PlayAbilities.php:804-811。行動の種類を足すかの判断は親に任せる）。
+  - CS_NumAttackCardsBlocked はブロックの確定（on_block_resolve）でまとめて数える（Talishar は B の PlayCard ごと。B の間に読む所は無い）。
+  - Overpower は Machinations の効果だけ見る（このプールで Overpower を与える他のカードは無い）。CachedNumActionBlocked でなく今の値を数える。
 - **v3 K3（担当 D、cards/viserai_k3.rs）の残り**:
   - 未実装（implemented = false）: Call for Backup（防御時の誘発で墓地の攻撃 1〜2 枚を MULTICHOOSEDISCARD、相手が 1 枚を選んで追放・残りを
     デッキの上。CardLogic.php:4066-4092。複数選択の判断点の作りが要る）、Permanent Interment（攻撃時に払う量の BUTTONINPUT →
