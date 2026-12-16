@@ -134,16 +134,6 @@ pub fn play_cost(g: &Game, card: CardId, from: u8) -> Option<i8> {
     Some((ci(card).cost + self_cost_modifier(g, g.current, card, from, gate)).max(0))
 }
 
-/// 追放からのプレイで Pay_resources を選んだとき払えるか（このモジュールでコストの変わるカードだけ見る。他は true）。
-pub fn pay_mode_affordable(g: &Game) -> bool {
-    let c = g.pend_card;
-    if c != ENSHRINE_SIN_RED || g.pend_from != F_BANISH {
-        return true;
-    }
-    let p = g.current;
-    super::affordable(g, p, (ci(c).cost + self_cost_modifier(g, p, c, F_BANISH, false)).max(0), 0)
-}
-
 /// 手札・アーセナル・追放からプレイできるか（コストの変わるカードだけ。他は共通の判定へ）。
 pub fn hand_playable(g: &Game, p: u8, c: CardId, _phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
     if !matches!(c, ARKNIGHT_DESCENDANCY_BLUE | ENSHRINE_SIN_RED) {
