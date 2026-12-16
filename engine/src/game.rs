@@ -249,6 +249,8 @@ pub fn phase_name(p: u8) -> &'static str {
         crate::cards::levia_k2::PH_K2_MULTI => "MULTICHOOSEDISCARD", // v2 K2
         crate::cards::viserai::PH_CHOOSEARCANE => "CHOOSEARCANE", // v3
         crate::cards::viserai::PH_CHOOSEHANDCANCEL => "CHOOSEHANDCANCEL", // v3
+        crate::cards::viserai_g::PH_VG_BOTTOM => "CHOOSEBOTTOM", // v3 担当 G
+        crate::cards::viserai_g::PH_VG_MULTI => "MULTICHOOSETHEIRDISCARD", // v3 担当 G
         _ => "?",
     }
 }
@@ -304,6 +306,8 @@ pub struct Player {
     pub bd_attacks: u8, // CS_NumBloodDebtAttacksPlayed（NetworkingLibraries.php:3102）
     /// CS_AdditionalCosts = USURPED（Usurp した。プレイの解決で読む。cards/viserai_basic.rs）
     pub usurped: bool,
+    /// CS_UsurpedThisTurn（このターンに Usurp した回数。UsurpAwait、IARShared.php:75。v3 担当 G: Usurp the Shadow Throne が読む）
+    pub usurps: u8,
     pub arc_dealt: u8, // CS_ArcaneDamageDealt（このターンに与えた秘術ダメージ。ARCANEHITEFFECT、GameLogic.php:1867-1869。v3 K3: Sigil of Suffering が読む）
     /// CS_OriginalHero（変身する前のヒーロー。0 = "-"。ターンをまたいで残る: ResetMainClassState が戻さない）
     pub orig_hero: CardId,

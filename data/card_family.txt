@@ -147,19 +147,14 @@ become_the_shadow_lord_blue
 become_the_arknight_blue
 arknight_shard_blue
 arknight_descendancy_blue
-usurp_the_shadow_throne_blue
-invert_existence_blue
 open_the_gate_to_iarathael_red
-dimenxxional_ferryman_blue
 corrupt_and_conquer_red
 embrace_ursur_red
 embrace_ursur_blue
 shadow_of_ursur_blue
 enshrine_sin_red
 otherworldly_sins_red
-succumb_to_temptation_yellow
 machinations_of_dominion_blue
-haunting_rendition_red
 soul_of_existence_purple
 
 [viserai_k3]
@@ -197,3 +192,10 @@ dyadic_carapace
 snapdragon_scalers
 reach_of_the_abyss
 seven_sin_nebula
+
+[viserai_g]
+usurp_the_shadow_throne_blue
+dimenxxional_ferryman_blue
+invert_existence_blue
+succumb_to_temptation_yellow
+haunting_rendition_red

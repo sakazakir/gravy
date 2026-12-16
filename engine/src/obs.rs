@@ -51,7 +51,7 @@ pub const OBS_ALLIES: usize = MAX_ALLY;
 pub const OBS_EQUIP: usize = 6;
 /// フェイズの one-hot の長さ（PH_M(0)..=PH_OPT(24)。21 = CHOOSETRIGGERS、22・23 は空き）。新しいフェイズを足したら広げる
 /// （`uncovered` が範囲外を見つける）。
-const N_PHASES: usize = PH_OPT as usize + 1;
+const N_PHASES: usize = crate::cards::viserai_g::PH_VG_MULTI as usize + 1; // v3 担当 G: 31 CHOOSEBOTTOM・32 MULTICHOOSETHEIRDISCARD まで
 const N_LK: usize = 13; // 層の種類 0..=12
 const N_FROM: usize = 7; // F_NONE..=F_DECK
 /// 観測に入れる今ターンの効果の ID（この並びが区間の並び。名前は EFF_NAMES）。宣言表 src/effects.rs の区間 G の行の順

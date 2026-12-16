@@ -234,6 +234,7 @@ impl Game {
                     "IARGatesMadeorUsed": p.gates.to_string(),
                     "HealthLost": p.health_lost.to_string(),
                     "NumBloodDebtAttacksPlayed": p.bd_attacks.to_string(),
+                    "UsurpedThisTurn": p.usurps.to_string(), // v3 担当 G
                     "OriginalHero": if p.orig_hero == 0 { "-" } else { id(p.orig_hero) },
                 },
                 // v2: 追放の各位置の「このターンにプレイしてよい」（mod "TT"）
@@ -296,6 +297,7 @@ pub fn talishar_x(t: &Value) -> Value {
                 "IARGatesMadeorUsed": csv("IARGatesMadeorUsed"),
                 "HealthLost": csv("HealthLost"),
                 "NumBloodDebtAttacksPlayed": csv("NumBloodDebtAttacksPlayed"),
+                "UsurpedThisTurn": csv("UsurpedThisTurn"), // v3 担当 G
                 // 古い記録に無ければ "-"（既定値）
                 "OriginalHero": if cs["OriginalHero"].is_null() || cs["OriginalHero"] == "0" { "-".to_string() } else { s(&cs["OriginalHero"]) },
             },
@@ -366,6 +368,7 @@ pub fn normalize(&self, a: Action) -> Value {
             let (z, mut c) = (a.zone(), a.card());
             if let Some(v) = crate::cards::levia_k2::normalize_choose(g, z, c) { return v; } // v2 K2
             if let Some(v) = crate::cards::viserai_k2::normalize_choose(g, z) { return v; } // v3 C: CARDID-SKIP
+            if let Some(v) = crate::cards::viserai_g::normalize_choose(g, c) { return v; } // v3 担当 G: CHOOSEBOTTOM
             // 裏向きで出る「デッキの上」は行動番号にカードを持たない（legal.rs opt_action_card）。Talishar の入力との照合には
             // 選択肢が指すカードの名前を使う（記録の正規化入力は MYDECK-0 のカード名）
             if let Some(o) = g.opts[..g.n_opts as usize].iter().find(|o| o.zone() == z && g.is_hidden_deck_top(**o)) {

@@ -315,7 +315,7 @@ pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
         }
     }
     if (pos < 128 && me.ban_tt >> pos & 1 != 0)
-        || (g.feat & FT_VISERAI != 0 && (super::viserai_k1::playable_from_banish(c) || super::viserai_k2::playable_from_banish(c)))
+        || (g.feat & FT_VISERAI != 0 && (super::viserai_k1::playable_from_banish(c) || super::viserai_k2::playable_from_banish(c) || super::viserai_g::playable_from_banish(g, p, c)))
     {
         m |= 1 << MODE_PAY; // v3 担当 B: Gloomblade の PlayableFromBanish（常に真）。担当 C: Shadow of Ursur・Enshrine Sin
     }

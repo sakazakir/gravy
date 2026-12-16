@@ -70,7 +70,8 @@ pub fn runegate_free(g: &Game, p: u8, c: CardId, mode: u8) -> bool {
 /// CanPlayAsInstant（CoreLogic.php:2058-2064）: Cull は自分か相手がこのターンにライフを失っていれば Instant で出せる。
 #[inline]
 pub fn can_play_as_instant(g: &Game, card: CardId, from: u8) -> bool {
-    card == CULL_RED && from != F_NONE && (g.p[g.current as usize].health_lost > 0 || g.p[1 - g.current as usize].health_lost > 0)
+    (card == CULL_RED && from != F_NONE && (g.p[g.current as usize].health_lost > 0 || g.p[1 - g.current as usize].health_lost > 0))
+        || super::viserai_g::can_play_as_instant(g, card) // v3 担当 G: Succumb to Temptation
 }
 
 /// IsPlayable のこのモジュールのカードの分（手札・アーセナル・追放から）。None なら共通の判定。
@@ -317,6 +318,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                     g.n_layers -= 1;
                 }
                 g.p[pl].usurped = true;
+                g.p[pl].usurps = g.p[pl].usurps.saturating_add(1); // IncrementClassState CS_UsurpedThisTurn（IARShared.php:75）
             }
             Ret::Static(last)
         }

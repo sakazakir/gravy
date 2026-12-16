@@ -73,6 +73,7 @@ pub fn reset_turn(p: &mut Player) {
     p.health_lost = 0;
     p.bd_attacks = 0;
     p.usurped = false;
+    p.usurps = 0; // v3 担当 G: CS_UsurpedThisTurn
     viserai_k1::reset_turn(p); // v3 担当 B
     p.arc_dealt = 0;
 }

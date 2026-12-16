@@ -150,12 +150,23 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
             let pool = &row["legal"][0];
             if pool["t"] == "multi_pool" {
                 // 記録は選べるカードの一覧と枚数の範囲だけを持つ（legal.php）。エンジンの選択肢（墓地の表向きのカード）と名前の多重集合で比べる
+                // v3 担当 G: Invert Existence（MULTICHOOSETHEIRDISCARD、0〜2 枚）
+                if let Some((cards, max)) = gravy_engine::cards::viserai_g::multi_pool(&g) {
+                    let mut tn: Vec<String> = pool["items"].as_array().map(|a| a.iter().map(|x| x["card"].as_str().unwrap_or("").to_string() + if x["down"] == true { "(down)" } else { "" }).collect()).unwrap_or_default();
+                    let mut en: Vec<String> = cards.iter().map(|&c| gravy_engine::cards_gen::CARDS[c as usize].id.to_string()).collect();
+                    tn.sort();
+                    en.sort();
+                    if tn != en || pool["min"] != 0 || pool["max"] != max {
+                        return (matched, format!("合法手 #{} (複数選択の一覧): engine {:?} max {} / talishar {:?} min {} max {}", row["k"], en, max, tn, pool["min"], pool["max"]));
+                    }
+                } else {
                 let mut tn: Vec<String> = pool["items"].as_array().map(|a| a.iter().map(|x| x["card"].as_str().unwrap_or("").to_string() + if x["down"] == true { "(down)" } else { "" }).collect()).unwrap_or_default();
                 let mut en: Vec<String> = g.opts[..g.n_opts as usize].iter().filter(|o| o.zone() == Z_MYGRAVE).map(|o| gravy_engine::cards_gen::CARDS[g.opt_card(*o) as usize].id.to_string()).collect();
                 tn.sort();
                 en.sort();
                 if tn != en || pool["min"] != 6 || pool["max"] != 6 {
                     return (matched, format!("合法手 #{} (複数選択の一覧): engine {:?} / talishar {:?} min {} max {}", row["k"], en, tn, pool["min"], pool["max"]));
+                }
                 }
             } else {
                 let tk: BTreeSet<String> = row["legal"].as_array().map(|a| a.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
@@ -176,6 +187,10 @@ fn replay(path: &str, verbose: bool, strict: bool) -> (usize, String) {
                     return (matched, format!("入力が見つからない #{}（複数選択の {}）", row["k"], c));
                 };
                 g.step(a);
+            }
+            // v3 担当 G: 上限まで選ばなかったら、パスで選び終える
+            if g.phase == gravy_engine::cards::viserai_g::PH_VG_MULTI {
+                g.step(Action::PASS);
             }
             matched += 1;
             continue;

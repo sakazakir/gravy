@@ -33,7 +33,7 @@ pub fn is_my_op(op: u8) -> bool {
 
 #[inline]
 pub fn is_my_effect(id: u8) -> bool {
-    (181..=200).contains(&id)
+    (181..=184).contains(&id) // 185..=195 は viserai_g（2 回目の担当 G）
 }
 
 // ---- 誘発の引数（Layer.ability）----

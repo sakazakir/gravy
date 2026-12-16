@@ -229,3 +229,13 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - Reach of the Abyss（IARCards.php:4688-4699）: Talishar は Remove 済み（もうチェインに無い）防御のカードも追放するが、
   エンジンはチェインに残っているものだけ追放する（カードの保存のため）。記録ではまだ出ていない。
 - Dyadic Carapace の Arcane Barrier 2 は viserai::barrier_amount にあるが、記録（Levia・Gravy 相手）では秘術ダメージを受けないので照合されていない。
+
+## v3 2 回目の担当 G（cards/viserai_g.rs、2026-12-16）
+- 未実装: Haunting Rendition（赤、種類 "B,I"）。手札から能力として使う（SETABILITYTYPEABILITY → DISCARDCARD HAND → CONVERTLAYERTOABILITY、
+  NetworkingLibraries.php:3687-3692、コスト 0: CardDictionary.php:674-676、CanPlayAsInstant は手札から: CoreLogic.php:2173）と、
+  解決で "haunting_rendition_red-2"（CardLogic.php:1852-1854）。その効果のダメージ軽減（CurrentEffectAbilities.php:1098-1100、
+  1367-1373: 残りが 2 のとき Runechant、軽減した分を減らし ADDCURRENTTURNEFFECT）の挙動を runner で確かめていない。implemented = false。
+- 意図した違い: Invert Existence の MULTICHOOSETHEIRDISCARD は 1 枚ずつ（カード ID の昇順）選び、パスで終える（PH_VG_MULTI。levia_k2 の
+  PH_K2_MULTI と同じ考え方）。Talishar は組を 1 回の入力で選ぶ。
+- 推測: Succumb to Temptation の CHOOSEMULTIZONE THEIRHAND で相手の手札が見える（選ぶ側の観測に入る）ことを know.rs に入れていない
+  （選んだカードは墓地に入るので公開。残りの手札の既知は増やしていない）。

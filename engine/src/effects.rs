@@ -253,6 +253,12 @@ effects! {
         /// Pummel「この攻撃 +4、ヒーローに命中したら相手は 1 枚捨てる」（WTRShared.php:93,143,363-365、CardLogic.php:1431-1438）
         E_PUMMEL = 184, "pummel_red", PUMMEL_RED, G("eff.pummel");
     }
+    /// v3 担当 G（cards/viserai_g.rs、範囲 185〜195）
+    mod viserai_g {
+        /// Succumb to Temptation: Runeblade の攻撃アクションがヒーローに当たったら相手の手札を 1 枚選んで捨てさせる（ROSShared.php:226-229、
+        /// CurrentEffectAbilities.php:50-55,1367-1372,2253）
+        E_SUCCUMB = 185, "succumb_to_temptation_yellow", SUCCUMB_TO_TEMPTATION_YELLOW, G("eff.succumb");
+    }
     /// v3 K5（cards/viserai_k5.rs、範囲 201〜220。観測は v2 K1 の区間 k1.* の末尾）
     mod viserai_k5 {
         /// "consuming_strength_yellow": 次の攻撃 +2（IARCards.php:2357-2367。AddCurrentTurnEffectNextAttack）

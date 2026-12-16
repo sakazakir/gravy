@@ -422,6 +422,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 g.layers.copy_within(i + 1..n, i);
                 g.n_layers -= 1;
             }
+            g.p[pl].usurps = g.p[pl].usurps.saturating_add(1); // IncrementClassState CS_UsurpedThisTurn（IARShared.php:75）
             // CS_AdditionalCosts = "USURPED"（層の additionalCosts になる）
             let (c, fr) = (g.pend_card, g.pend_from);
             if let Some(l) = g.layers[..g.n_layers as usize].iter_mut().find(|l| l.kind == LK_CARD && l.card == c && l.from == fr && l.player == p) {
