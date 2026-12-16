@@ -63,12 +63,14 @@ def test_v3_layout_matches_its_checkpoint_shape():
 
 
 def test_every_old_element_and_action_has_a_place():
-    """古い観測の要素はすべて写る（写せない要素なし）。行動は表にあるカードの分がすべて写り、番号は変わらない（後ろに足しただけ）。"""
+    """古い観測の要素はすべて写る（写せない要素なし）。行動は表にあるカードの分がすべて写る（版 6 からは行動番号がカードのビューの
+    関数なので番号は変わる。写った先は同じ名前の行動）。"""
     a, b, lost = remap.input_map(V3, CUR)
     assert lost == [] and len(a) == V3["obs_dim"] + V3["cobs_dim"]
     assert len(set(b.tolist())) == len(b)
     ao, an, lost_a = remap.action_map(V3, CUR)
-    assert lost_a == 0 and (ao == an).all()
+    ko, kn = remap._action_keys(V3), remap._action_keys(CUR)
+    assert lost_a == 0 and [ko[i] for i in ao] == [kn[j] for j in an]
     # 表にあるカードに結び付く行動（と ID 0・カードなし）だけ写す（表に無いカードの番号は合法にならない）
     t = np.asarray(V3["action_table"])
     named = (t[:, 2] < len(V3["cards"]))
@@ -263,3 +265,115 @@ def test_same_positions_on_old_and_new_engine(tmp_path, tmp_path_factory):
     finally:
         if wt:
             remap.remove_worktree(wt)
+
+
+# ---------------------------------------------------------------- カードのビュー（案 2）
+
+ROOT_DECKS = os.path.join(remap.ROOT, "data", "decks")
+GRAVY = os.path.join(ROOT_DECKS, "gravy_best_1207.json")
+LEVIA = os.path.join(ROOT_DECKS, "levia_1207", "l01.json")
+
+
+def _view(*paths):
+    from train.envs import deck_files_card_names
+
+    return sorted(deck_files_card_names(list(paths)))
+
+
+def ckpt_for(info: dict, head="linear", seed=1, version=None) -> dict:
+    """並び info の型の小さな無作為のチェックポイント（v3_ckpt と同じ作り。net_config に info のビューを入れる）。"""
+    cfg = dict(obs_dim=info["obs_dim"], cobs_dim=info["cobs_dim"], n_actions=info["n_actions"], width=16, depth=2, v_width=None,
+               v_depth=None, obs_scale=0.125, scale=remap.layout_scale(info).tolist(), obs_version=version or info["obs_version"],
+               head=head, action_table=info["action_table"] if head == "shared" else None, card_dim=8)
+    if info.get("card_view") is not None:
+        cfg["card_view"] = list(info["card_view"])
+    net = randomize(net_from_config(cfg), seed)
+    return {"iter": 3, "model": net.state_dict(), "net_config": cfg, "opt": None, "env_state": b"xx", "league": None,
+            "args": {"env": "gravy"}}
+
+
+def test_v5_layout_is_e65161c_full_view():
+    """版 5（案 2 の前、e65161c）の並び: 観測は今の全カードのビューと同じ（名前・長さ・並び・最大値）、行動は 128 枚ぶんの固定。"""
+    V5 = remap.saved_layout(5)
+    assert V5["commit"] == "e65161c" and (V5["obs_dim"], V5["cobs_dim"], V5["n_actions"]) == (5808, 1218, 3260)
+    assert V5["obs_layout"] == CUR["obs_layout"] and V5["critic_layout"] == CUR["critic_layout"]
+    assert V5["cards"] == CUR["cards"] and CUR["card_view"][-1] == "<no-other>"
+    a, b, lost = remap.input_map(V5, CUR)
+    assert lost == [] and (a == b).all()  # 観測は 1 要素も動かない
+    ao, an, lost_a = remap.action_map(V5, CUR)
+    assert lost_a == 0 and len(an) == CUR["n_actions"]  # 今の全行動に古い行動が 1 つずつ写る
+
+
+@pytest.mark.parametrize("head", ["linear", "shared"])
+def test_v5_to_small_view(head, tmp_path):
+    """版 5 の（ビューの無い）チェックポイントを小さいビュー（Gravy のデッキだけ）へ写す: 出力が同じ（max_diff）、ビューに無い
+    カードの重みは捨てる、net_config にビューが残り、同じビューでは写す必要が無い。load_agent も同じビューへ写す。"""
+    V5 = remap.saved_layout(5)
+    ck = ckpt_for(V5, head)
+    view = _view(GRAVY)
+    new = remap.current_layout(view)
+    assert new["obs_dim"] < V5["obs_dim"] and new["n_actions"] < CUR["n_actions"]
+    assert remap.needs_remap(ck["net_config"]) and remap.needs_remap(ck["net_config"], view)
+    out = remap.remap_ckpt(ck, view=view)
+    ncfg = out["net_config"]
+    assert ncfg["card_view"] == new["card_view"] and ncfg["obs_dim"] == new["obs_dim"] and ncfg["obs_version"] == CUR["obs_version"]
+    assert out["remap"][-1]["logit_diff"] < remap.TOL and out["remap"][-1]["value_diff"] < remap.TOL
+    assert not remap.needs_remap(ncfg, view) and remap.needs_remap(ncfg)
+    a, b, lost = remap.input_map(V5, new)
+    assert lost and all(k[2] == "card" and k[3] not in new["cards"] for k in lost)  # 捨てたのはビューに無いカードだけ
+    p = str(tmp_path / "v5.pt")
+    torch.save(ck, p)
+    ag = load_agent(p, view=view)
+    assert ag.net.obs_dim == new["obs_dim"] and ag.net.n_actions == new["n_actions"]
+
+
+def test_view_to_view_and_back_to_full():
+    """ビュー A（Gravy＋Levia）→ ビュー B（Gravy だけ）・全カード: 出力が同じ。B の「その他」は A の「その他」から写る。"""
+    A = remap.current_layout(_view(GRAVY, LEVIA))
+    ck = ckpt_for(A, "shared", seed=4)
+    assert not remap.needs_remap(ck["net_config"], _view(GRAVY, LEVIA))
+    for view in (_view(GRAVY), None):
+        new = remap.current_layout(view)
+        ncfg, nstate, rec = remap.remap_net(ck["net_config"], ck["model"], view=view)
+        assert rec["logit_diff"] < remap.TOL and rec["value_diff"] < remap.TOL
+        assert ncfg["card_view"] == new["card_view"]
+        net = net_from_config(ncfg)
+        net.load_state_dict(nstate)
+    # 全カードへ写すと、全カードの「その他」は無いので A の「その他」の重みは捨て、A に無いカードは 0
+    full = remap.current_layout(None)
+    a, b, lost = remap.input_map(A, full)
+    assert lost and all(k[2] == "card" and k[3] == "<other>" for k in lost)
+
+
+def test_view_checkpoint_survives_table_growth():
+    """全カードのビューの名前の列（"<no-other>" の印つき）は、カード表のカードを 1 枚除いた（= 表が増える前の）ビューでも
+    「その他」の無い同じ形に戻る（増えたカードは観測で数えず、写すと新しいカードの列は 0）。"""
+    names = [n for n in CUR["card_view"] if n not in ("avast_ye_blue",)]
+    old = remap.current_layout(names)
+    assert old["card_view"][-1] == "<no-other>" and "<other>" not in old["cards"]
+    assert old["obs_dim"] < CUR["obs_dim"]
+    ck = ckpt_for(old)
+    ncfg, nstate, rec = remap.remap_net(ck["net_config"], ck["model"])
+    assert ncfg["obs_dim"] == CUR["obs_dim"] and rec["logit_diff"] < remap.TOL
+
+
+def test_card_view_pool_training(tmp_path):
+    """run.py --card-view pool: この実行のデッキ（--decks）だけのビューで学習し、チェックポイントに残る。再開も同じビュー。"""
+    a = str(tmp_path / "a")
+    small = ["--env", "gravy", "--envs", "16", "--steps", "8", "--width", "16", "--depth", "2", "--minibatch", "128", "--epochs", "1",
+             "--threads", "2", "--league-frac", "0.5", "--snapshot-every", "1", "--eval-every", "0", "--quiet", "--head", "shared"]
+    run.main(small + ["--out", a, "--iters", "1", "--ckpt-every", "1", "--card-view", "pool", "--decks", GRAVY])
+    ck = torch.load(os.path.join(a, "ckpt_000001.pt"), map_location="cpu", weights_only=False)
+    info = remap.current_layout(_view(GRAVY))
+    assert ck["net_config"]["card_view"] == info["card_view"] and ck["net_config"]["obs_dim"] == info["obs_dim"]
+    assert ck["net_config"]["n_actions"] == info["n_actions"] < CUR["n_actions"]
+    rec = run.main(["--out", a, "--resume", "--iters", "2", "--ckpt-every", "1", "--quiet"])
+    assert rec["iter"] == 2
+    # 既定（all）は全カードのビュー（今までと同じ次元）
+    b = str(tmp_path / "b")
+    run.main(small + ["--out", b, "--iters", "1", "--ckpt-every", "1"])
+    cb = torch.load(os.path.join(b, "ckpt_000001.pt"), map_location="cpu", weights_only=False)
+    assert cb["net_config"]["obs_dim"] == CUR["obs_dim"] and cb["net_config"]["card_view"] == CUR["card_view"]
+    # load_agent（評価・対局は全カードの VecEnv）はビューのチェックポイントを全カードへ写す
+    ag = load_agent(os.path.join(a, "ckpt_000002.pt"))
+    assert ag.net.obs_dim == CUR["obs_dim"] and ag.net.n_actions == CUR["n_actions"]

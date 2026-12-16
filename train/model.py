@@ -222,12 +222,15 @@ class PolicyValue(nn.Module):
         v_res_blocks: int | None = None,
         res_expand: int = 2,
         attn: dict | None = None,
+        card_view: list | None = None,
     ):
         """res_blocks / v_res_blocks（無ければ res_blocks と同じ）: 方策 / 価値に足す残差ブロックの数。res_expand: ブロックの中の幅の倍率。
         attn: カードのトークンの attention の枝の設定（無ければ足さない）。キーは
           segs（方策の入力の中のカードの区間 [(開始, 0|1), …]）、v_segs（価値の入力 = 観測＋critic の追加 の中の区間。無ければ価値には足さない）、
           n_cards、d、heads、layers、expand、card_logits（真ならカードに結び付く行動の logit にも足す。action_table が要る）、
-          action_table（card_logits 用。頭が shared なら上の action_table を使う）。"""
+          action_table（card_logits 用。頭が shared なら上の action_table を使う）。
+        card_view: 観測・行動番号のカードのビュー（gravy。カードの名前の列、ローカル番号 1.. の順。案 2）。ネットの形には効かず、
+          チェックポイントに残して train/remap.py が写すのに使う。無ければ全カード（版 5 までは行動番号が 128 枚ぶんの固定）。"""
         super().__init__()
         self.obs_dim, self.cobs_dim, self.n_actions = obs_dim, cobs_dim, n_actions
         self.config = dict(
@@ -241,6 +244,8 @@ class PolicyValue(nn.Module):
             self.config.update(res_blocks=res_blocks, v_res_blocks=v_res_blocks, res_expand=res_expand)
         if attn is not None:
             self.config.update(attn=attn)
+        if card_view is not None:
+            self.config.update(card_view=list(card_view))
         if scale is not None:
             if len(scale) != obs_dim + cobs_dim:
                 raise ValueError(f"scale の長さ {len(scale)} != obs_dim + cobs_dim {obs_dim + cobs_dim}")

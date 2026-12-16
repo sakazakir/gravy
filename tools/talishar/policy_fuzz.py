@@ -100,7 +100,10 @@ class Policy:
         # はっきり止め、同じ版で行動数だけ少ないものは写さずに外の番号を一様に選ぶ（uniform_fallback。test_policy_fuzz）
         from train.remap import LAYOUT_DIR, needs_remap, remap_ckpt
         ov = ck["net_config"].get("obs_version")
-        if (ov is not None and os.path.exists(os.path.join(LAYOUT_DIR, f"v{int(ov)}.json"))
+        # 観測の版が今と同じでカードのビュー（案 2）だけ違うものは、今のエンジンの全カードのビュー（policy_serve の観測）へ写す
+        from train.envs import _import_gravy_py
+        if (ov is not None and (int(ov) == int(_import_gravy_py().GRAVY_OBS_VERSION)
+                                or os.path.exists(os.path.join(LAYOUT_DIR, f"v{int(ov)}.json")))
                 and needs_remap(ck["net_config"])):
             ck = remap_ckpt(ck)
         self.cfg = dict(ck["net_config"])

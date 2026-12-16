@@ -109,7 +109,20 @@ fn small_view_actions() {
     assert_eq!(CardView::all().index(Action::new(A_HAND, 5)), Action::new(A_HAND, 5).index());
     assert!(CardView::from_ids(&[N_CARDS as u8]).is_err());
     assert_eq!(CardView::from_names(&["gravy_bones_shipwrecked_looter"]).unwrap().n(), 1 + tokens);
+    // 名前の列（印つき）で同じビューに戻る。「その他」を置かないビュー（カード表が増えた後に古い全カードのビューを作り直す形）
+    assert_eq!(CardView::from_names(&v.names()).unwrap(), v);
+    assert_eq!(v.names().last().unwrap(), "<other>");
+    let all = CardView::all();
+    assert_eq!(all.names().last().unwrap(), "<no-other>");
+    assert_eq!(CardView::from_names(&all.names()).unwrap(), all);
+    let mut nm = all.names();
+    nm.retain(|x| x != "avast_ye_blue");
+    let no = CardView::from_names(&nm).unwrap();
+    assert!(!no.has_other() && !no.is_all() && no.width() == NC_ALL - 1 && no.n_actions() == N_ACTIONS - 24);
+    assert_eq!(no.loc(AVAST_YE_BLUE), gravy_engine::view::DROP);
 }
+
+const NC_ALL: usize = N_CARDS - 1;
 
 #[test]
 fn legal_actions_have_unique_indices() {

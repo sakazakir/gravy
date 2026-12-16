@@ -793,10 +793,10 @@ pub mod py {
         fn n_actions(&self) -> usize {
             self.core.dims().2
         }
-        /// カードのビュー（ローカル番号 1.. の順のカードの名前）。
+        /// カードのビュー（ローカル番号 1.. の順のカードの名前と「その他」の印。GravyVecEnv.view と同じ形）。
         #[getter]
         fn view(&self) -> Vec<String> {
-            self.core.cfg().view.cards().iter().map(|&c| gravy_engine::cards_gen::CARDS[c as usize].id.to_string()).collect()
+            self.core.cfg().view.names()
         }
         #[getter]
         fn n_threads(&self) -> usize {

@@ -38,11 +38,16 @@ def env_class(kind: str):
 
 
 def make_env(kind: str, n_envs: int, n_threads: int = 1, seed: int = 0, decks=None, max_decisions=None,
-             max_rounds=None, life_win=None):
+             max_rounds=None, life_win=None, view=None):
     """decks（デッキ JSON のパス 1 つか [席0, 席1]）と max_decisions は gravy だけ（None なら既定）。
     max_rounds（ラウンドの上限。両者がその回数のターンを終えたら打ち切り）と life_win（打ち切りの局をライフの多い席の
-    勝ちにする。既定は引き分け）も gravy だけ。"""
+    勝ちにする。既定は引き分け）も gravy だけ。view はカードのビュー（案 2。カードの名前の列。None なら全カード）も gravy だけ。
+    観測・行動の次元は env.obs_dim・env.cobs_dim・env.n_actions（インスタンス。ビューで決まる）。"""
     kw = {}
+    if view is not None:
+        if kind not in CONFIGURABLE:
+            raise ValueError(f"環境 {kind!r} は view を取らない")
+        kw["view"] = list(view)
     if kind in CONFIGURABLE:
         if decks:
             kw["decks"] = list(decks) if not isinstance(decks, str) else decks
@@ -94,69 +99,117 @@ def add_cap_args(ap):
                     help="打ち切りの局の結果（gravy）: draw = 引き分け（既定）、life = ライフの多い席の勝ち（同じなら引き分け）")
 
 
-def obs_scale_vector(kind: str, default: float = 0.125):
+# ---------------------------------------------------------------- カードのビュー（案 2）
+
+def deck_card_names(d: dict) -> set:
+    """デッキ（dict。data/decks/*.json の形）の全カード（ヒーロー・武器・装備・メインの枚数 1 以上）の名前。"""
+    out = {d["hero"]} | set(d.get("weapons") or []) | set(d.get("equip") or [])
+    out |= {k for k, n in (d.get("deck") or {}).items() if n}
+    return out
+
+
+def deck_files_card_names(paths) -> set:
+    """デッキ JSON のパス（かディレクトリ。その中の *.json）の全カードの名前。"""
+    import glob
+    import json
+
+    out = set()
+    for p in ([paths] if isinstance(paths, str) else list(paths or [])):
+        files = sorted(glob.glob(os.path.join(p, "*.json"))) if os.path.isdir(p) else [p]
+        for f in files:
+            with open(f, encoding="utf-8") as fh:
+                out |= deck_card_names(json.load(fh))
+    return out
+
+
+def view_info(view=None) -> dict:
+    """カードのビューの情報（gravy_py.gravy_view_info）。cards はローカル番号の順の名前（0 = ""、全カードでなければ末尾に "<other>"）。"""
+    return dict(_import_gravy_py().gravy_view_info(None if view is None else list(view)))
+
+
+def view_names(view=None) -> list:
+    """ビューのカードの名前（ローカル番号 1.. の順。トークンを含む）と末尾に「その他」の印（"<other>" か "<no-other>"）。
+    チェックポイントの net_config["card_view"] に残す形で、view に渡すとカード表が増えた後も同じビューに戻る。None なら全カード。"""
+    return list(view_info(view)["names"])
+
+
+def _v(view):
+    return None if view is None else list(view)
+
+
+def obs_scale_vector(kind: str, default: float = 0.125, view=None):
     """観測＋critic 追加の各次元に掛ける係数（1/最大値の目安）。区間の表が無い種類は None（一律 default を使う）。"""
     if kind != "gravy":
         return None
     g = _import_gravy_py()
     out = []
-    for lay in (g.gravy_obs_layout(), g.gravy_critic_layout()):
+    for lay in (g.gravy_obs_layout(_v(view)), g.gravy_critic_layout(_v(view))):
         for _name, n, mx in lay:
             out += [1.0 / max(int(mx), 1)] * n
     return out
 
 
-def card_segments(kind: str) -> dict:
+def card_segments(kind: str, view=None) -> dict:
     """カードの種類ごとの区間（model.CardAttention の `segs`）。gravy だけ。戻り値は dict(n_cards, segs, v_segs):
     segs は方策の入力（観測）の中、v_segs は価値の入力（観測＋critic の追加）の中の [(開始位置, 種類), …]。
     種類 0 = 長さ n_cards の枚数の区間（obs.rs の `cards`。カード c は 開始 + c − 1）、
     種類 1 = 長さ n_cards + 1 の one-hot（obs.rs の `oh(…, NC + 1, …)`。カード c は 開始 + c）。
-    n_cards はカード表の ID 1.. の数。区間は長さ（と one-hot は最大値 1）で見分ける。"""
+    n_cards はビューのカードの区間の幅（全カードのビューでは カード表の ID 1.. の数）。区間はエンジンの区間の種類（gravy_obs_seg_kinds）で見分ける。"""
     if kind != "gravy":
         raise ValueError("カードの区間は gravy だけ")
     g = _import_gravy_py()
-    nc = len(g.gravy_card_table()) - 1
+    nc = int(view_info(view)["width"])
+    kinds = list(g.gravy_obs_seg_kinds(_v(view)))
     out, off = [], 0
     n_obs = None
-    for lay in (g.gravy_obs_layout(), g.gravy_critic_layout()):
+    j = 0
+    for lay in (g.gravy_obs_layout(_v(view)), g.gravy_critic_layout(_v(view))):
         for _name, n, mx in lay:
-            if n == nc:
+            if kinds[j] == "count":
                 out.append([off, 0])
-            elif n == nc + 1 and int(mx) == 1:
+            elif kinds[j] == "onehot":
                 out.append([off, 1])
             off += n
+            j += 1
         if n_obs is None:
             n_obs = off
     segs = [s for s in out if s[0] < n_obs]
     return dict(n_cards=nc, segs=segs, v_segs=out)
 
 
-def obs_names(kind: str):
+def obs_names(kind: str, view=None):
     """観測の各次元の名前（解析用）。gravy 以外は None。"""
     if kind != "gravy":
         return None
     g = _import_gravy_py()
     names = []
-    for name, n, _ in g.gravy_obs_layout():
+    for name, n, _ in g.gravy_obs_layout(_v(view)):
         names += [name if n == 1 else f"{name}[{i}]" for i in range(n)]
     return names
 
 
-def dims(kind: str):
+def dims(kind: str, view=None):
+    """(観測, critic の追加, 行動数)。gravy はビュー（None なら全カード）で決まる。"""
+    if kind == "gravy":
+        info = view_info(view)
+        return int(info["obs_dim"]), int(info["cobs_dim"]), int(info["n_actions"])
+    if view is not None:
+        raise ValueError(f"環境 {kind!r} は view を取らない")
     c = env_class(kind)
     return c.OBS_DIM, c.COBS_DIM, c.N_ACTIONS
 
 
-def action_table(kind: str):
+def action_table(kind: str, view=None):
     """行動番号ごとの (種類, ゾーン, カード ID, その他の引数) の int32 の表 (N_ACTIONS, 4)。方策の共有の頭（--head shared）が使う
-    （頭が見るのは最初の 3 列）。gravy はエンジンの `types::action_table()` そのもの（`gravy_py.action_table()`）。
+    （頭が見るのは最初の 3 列）。gravy はエンジンの `CardView::action_table()` そのもの（`gravy_py.action_table(view)`。
+    view はカードのビュー（None なら全カード）。カードの列はビューのローカル番号（全カードのビューではカード ID））。
     カードに結び付かない行動のカード ID・A_CHOOSE 以外のゾーン・引数の無い行動のその他は −1。
     おもちゃは 攻撃 t（種類 1、札 t+1）・防御 u（種類 2、札 u+1）・パス（種類 0）で作る（toy_big の増えた行動は種類 99）。"""
     import numpy as np
 
     g = _import_gravy_py()
     if kind == "gravy":
-        t = np.asarray(g.action_table(), dtype=np.int32)
+        t = np.asarray(g.action_table(_v(view)), dtype=np.int32)
     else:
         n = env_class(kind).N_ACTIONS
         k = 6  # pyenv/src/toy.rs の K
@@ -166,6 +219,6 @@ def action_table(kind: str):
             t[i] = (1, -1, i + 1, -1)
             t[k + i] = (2, -1, i + 1, -1)
         t[2 * k] = (0, -1, -1, -1)
-    if t.shape != (dims(kind)[2], 4):
+    if t.shape != (dims(kind, view)[2], 4):
         raise ValueError(f"action_table の形 {t.shape} が (N_ACTIONS, 4) と合わない")
     return t

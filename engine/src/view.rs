@@ -15,6 +15,9 @@ use crate::types::*;
 
 /// 表に無い ID（観測では数えない）。
 pub const DROP: u8 = 0xFF;
+/// ビューの名前の列の印: 「その他」を置く / 置かない（`CardView::from_names`・`names`）。
+pub const OTHER_MARK: &str = "<other>";
+pub const NO_OTHER_MARK: &str = "<no-other>";
 /// Ally・装備の one-hot に入れる種類の上限（ビューの中の数）。
 pub const MAX_VIEW_SLOT_CARDS: usize = 64;
 
@@ -42,7 +45,7 @@ pub struct CardView {
 }
 
 /// 全カードのビュー（定数）。
-pub const ALL: CardView = CardView::from_mask(&all_mask());
+pub const ALL: CardView = CardView::from_mask(&all_mask(), None);
 /// 全カードのビュー（参照用の static）。
 pub static ALL_VIEW: CardView = ALL;
 
@@ -62,8 +65,10 @@ impl CardView {
         ALL
     }
 
-    /// 入れるカードの印（添字 = カード ID、1..N_CARDS だけ見る）から作る。
-    pub const fn from_mask(mask: &[bool; 256]) -> CardView {
+    /// 入れるカードの印（添字 = カード ID、1..N_CARDS だけ見る）から作る。other は「その他」を置くか（None なら全カードでないときだけ）。
+    /// 「その他」を置かないビューでは、ビューに無いカードは観測で数えず（DROP）、行動番号はカード 0 の番号に寄る（debug では止まる）。
+    /// チェックポイントのビューを後から（カード表が増えた後でも）同じ形で作り直すために、置くかどうかを指定できる。
+    pub const fn from_mask(mask: &[bool; 256], other: Option<bool>) -> CardView {
         let mut loc = [DROP; 256];
         let mut glob = [0u8; 256];
         loc[0] = 0;
@@ -77,7 +82,10 @@ impl CardView {
             }
             c += 1;
         }
-        let other = n < N_CARDS - 1;
+        let other = match other {
+            Some(x) => x,
+            None => n < N_CARDS - 1,
+        };
         let w = n + other as usize;
         if other {
             let mut c = 1;
@@ -134,8 +142,13 @@ impl CardView {
     }
 
     /// カード ID の列から作る（順序・重複は問わない。ID 0 は無視）。トークン（TY_TOKEN）は常に全部入れる。
-    /// 表に無い ID はエラー。
+    /// 表に無い ID はエラー。「その他」は全カードでないときだけ置く。
     pub fn from_ids(ids: &[u8]) -> Result<CardView, String> {
+        CardView::from_ids_other(ids, None)
+    }
+
+    /// `from_ids` の「その他」を指定する版（None なら全カードでないときだけ）。
+    pub fn from_ids_other(ids: &[u8], other: Option<bool>) -> Result<CardView, String> {
         let mut m = [false; 256];
         for &c in ids {
             if c == 0 {
@@ -156,17 +169,36 @@ impl CardView {
         if n_eq > MAX_VIEW_SLOT_CARDS || n_al > MAX_VIEW_SLOT_CARDS {
             return Err(format!("ビューの装備 {n_eq}・Ally {n_al} が上限 {MAX_VIEW_SLOT_CARDS} を超える"));
         }
-        Ok(CardView::from_mask(&m))
+        Ok(CardView::from_mask(&m, other))
     }
 
-    /// Talishar のカード ID（文字列）の列から作る（`from_ids` と同じ。表に無い名前はエラー）。
+    /// Talishar のカード ID（文字列）の列から作る（`from_ids` と同じ。表に無い名前はエラー）。印 `OTHER_MARK`（"<other>"）が
+    /// あれば「その他」を置き、`NO_OTHER_MARK`（"<no-other>"）があれば置かない（どちらも無ければ全カードでないときだけ）。
+    /// `names()` はこの形（印つき）を返すので、チェックポイントに残した列からカード表が増えた後も同じ形のビューを作り直せる。
     pub fn from_names<S: AsRef<str>>(names: &[S]) -> Result<CardView, String> {
         let mut ids = Vec::with_capacity(names.len());
+        let mut other = None;
         for s in names {
             let s = s.as_ref();
+            if s == OTHER_MARK {
+                other = Some(true);
+                continue;
+            }
+            if s == NO_OTHER_MARK {
+                other = Some(false);
+                continue;
+            }
             ids.push(crate::cards_gen::card_by_id(s).ok_or_else(|| format!("カード表に無いカード {s}"))?);
         }
-        CardView::from_ids(&ids)
+        CardView::from_ids_other(&ids, other)
+    }
+
+    /// ビューの名前の列（ローカル番号 1..=n の順のカードの名前と、末尾に「その他」の印 `OTHER_MARK` か `NO_OTHER_MARK`）。
+    /// `from_names` で同じビューに戻る。
+    pub fn names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.cards().iter().map(|&c| CARDS[c as usize].id.to_string()).collect();
+        v.push(if self.w > self.n { OTHER_MARK } else { NO_OTHER_MARK }.to_string());
+        v
     }
 
     /// ビューのカードの数（「その他」を除く）。
@@ -179,10 +211,15 @@ impl CardView {
     pub const fn width(&self) -> usize {
         self.w as usize
     }
-    /// 全カードのビューか（「その他」が無い）。
+    /// 全カードのビューか（カード表の全部が入っている）。
     #[inline]
     pub const fn is_all(&self) -> bool {
-        self.n == self.w
+        self.n as usize == N_CARDS - 1
+    }
+    /// 「その他」のローカル番号（n+1）があるか。
+    #[inline]
+    pub const fn has_other(&self) -> bool {
+        self.w > self.n
     }
     /// カード ID → ローカル番号（0 なし、1..=n、n+1 その他、DROP は表に無い ID）。
     #[inline(always)]

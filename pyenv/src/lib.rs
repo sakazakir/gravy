@@ -83,7 +83,7 @@ pub(crate) mod py {
     }
 
     /// Python の値からカードのビュー（案 2）: None なら全カード、カードの名前（Talishar のカード ID）か エンジンのカード ID の列。
-    /// トークンは常に入る（view.rs CardView::from_ids）。
+    /// トークンは常に入る（view.rs CardView::from_ids）。名前の列には「その他」の印 "<other>"・"<no-other>" を入れられる（CardView::from_names）。
     pub fn view_from_py(v: &Bound<'_, PyAny>) -> PyResult<Option<gravy_engine::view::CardView>> {
         use gravy_engine::view::CardView;
         if v.is_none() {
@@ -119,7 +119,7 @@ pub(crate) mod py {
     impl ViewNames for () {}
     impl ViewNames for crate::gravy_adapter::GravyCfg {
         fn view_names(&self) -> Option<Vec<String>> {
-            Some(self.view.cards().iter().map(|&c| gravy_engine::cards_gen::CARDS[c as usize].id.to_string()).collect())
+            Some(self.view.names())
         }
     }
 
@@ -215,7 +215,7 @@ pub(crate) mod py {
                 fn n_actions(&self) -> usize {
                     self.core.na
                 }
-                /// カードのビュー（ローカル番号 1.. の順のカードの名前。gravy 以外は None）。全カードならカード表の全部。
+                /// カードのビュー（ローカル番号 1.. の順のカードの名前と末尾に "<other>" か "<no-other>" の印。gravy 以外は None）。
                 #[getter]
                 fn view(&self) -> Option<Vec<String>> {
                     self.core.cfg.view_names()
@@ -491,8 +491,9 @@ pub(crate) mod py {
             .collect())
     }
 
-    /// カードのビューの情報（dict）: cards（ローカル番号の順のカードの名前。0 = なし は ""、ビューが全カードでなければ末尾に
-    /// "<other>"）、ids（同じ並びのカード ID。その他は 0）、n・width・is_all、equip_cards・ally_cards（装備・Ally の one-hot に並ぶ
+    /// カードのビューの情報（dict）: cards（ローカル番号の順のカードの名前。0 = なし は ""、「その他」があれば末尾に
+    /// "<other>"）、ids（同じ並びのカード ID。その他は 0）、n・width・is_all・has_other、names（チェックポイントに残す形:
+    /// カードの名前と末尾に "<other>" か "<no-other>" の印。view に渡すと同じビューに戻る）、equip_cards・ally_cards（装備・Ally の one-hot に並ぶ
     /// カードのローカル番号）、obs_dim・cobs_dim・n_actions。
     #[pyfunction]
     #[pyo3(signature = (view = None))]
@@ -504,8 +505,8 @@ pub(crate) mod py {
             names.push(gravy_engine::cards_gen::CARDS[c as usize].id.to_string());
             ids.push(c);
         }
-        if !v.is_all() {
-            names.push("<other>".into());
+        if v.has_other() {
+            names.push(gravy_engine::view::OTHER_MARK.into());
             ids.push(0);
         }
         let d = PyDict::new(py);
@@ -514,6 +515,8 @@ pub(crate) mod py {
         d.set_item("n", v.n())?;
         d.set_item("width", v.width())?;
         d.set_item("is_all", v.is_all())?;
+        d.set_item("has_other", v.has_other())?;
+        d.set_item("names", v.names())?;
         d.set_item("equip_cards", v.equip_cards().iter().map(|&c| v.loc(c)).collect::<Vec<u8>>())?;
         d.set_item("ally_cards", v.ally_cards().iter().map(|&c| v.loc(c)).collect::<Vec<u8>>())?;
         d.set_item("obs_dim", gravy_engine::obs::obs_dim(&v))?;
@@ -563,7 +566,7 @@ pub(crate) mod py {
         let a = v.from_index(i);
         // 「その他」の番号（ビューが全カードでないとき。合法手には出ない）
         let t = v.action_table_row(i);
-        if t.2 >= 0 && t.2 as usize == v.width() && !v.is_all() {
+        if t.2 >= 0 && t.2 as usize == v.width() && v.has_other() {
             return format!("{}:<other>", kind_name(a.kind()));
         }
         let k = a.kind();

@@ -245,7 +245,7 @@ def sample_states(ck: dict, snapshots: int = 8, every: int = 8, threads: int = 4
     a = ck.get("args") or {}
     kind = a.get("env", "toy")
     env = make_env(kind, int(a.get("envs", 256)), threads, int(a.get("seed", 0)) + 77_777, a.get("decks"),
-                   **cap_kwargs(_ap.Namespace(**a)))
+                   **cap_kwargs(_ap.Namespace(**a)), view=ck["net_config"].get("card_view") if kind == "gravy" else None)
     if ck.get("deck_dist") is not None:
         from .deck_dist import DeckDistribution
 
@@ -331,15 +331,15 @@ def grow(ck: dict, *, width: int | None = None, v_width: int | None = None, res_
 
 
 def attn_config(env: str, d: int = 64, heads: int = 4, layers: int = 1, expand: int = 2, value: bool = True,
-                card_logits: bool = True) -> dict:
-    """attention の枝の設定（PolicyValue の `attn`）を、環境の観測の区間と行動の表から作る。"""
+                card_logits: bool = True, view=None) -> dict:
+    """attention の枝の設定（PolicyValue の `attn`）を、環境の観測の区間と行動の表から作る。view はカードのビュー（None で全カード）。"""
     from .envs import action_table, card_segments
 
-    cs = card_segments(env)
+    cs = card_segments(env, view)
     cfg = dict(n_cards=cs["n_cards"], segs=cs["segs"], v_segs=cs["v_segs"] if value else None, d=d, heads=heads, layers=layers,
                expand=expand, card_logits=bool(card_logits))
     if card_logits:
-        cfg["action_table"] = action_table(env).tolist()
+        cfg["action_table"] = action_table(env, view).tolist()
     return cfg
 
 
@@ -385,7 +385,7 @@ def main(argv=None):
     if a.attn_dim:
         env = (ck.get("args") or {}).get("env", "gravy")
         attn = attn_config(env, a.attn_dim, a.attn_heads, a.attn_layers, a.attn_expand, value=not a.attn_no_value,
-                           card_logits=not a.attn_no_card_logits)
+                           card_logits=not a.attn_no_card_logits, view=ck["net_config"].get("card_view") if env == "gravy" else None)
     res = a.res_blocks is not None or a.v_res_blocks is not None
     out = ck
     if a.width is not None or a.v_width is not None or res or attn is not None or not a.redo:

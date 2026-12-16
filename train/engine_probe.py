@@ -47,9 +47,31 @@ def _card_lists(engine_dir: str) -> dict:
     return out
 
 
-def layout_info(g, engine_dir: str) -> dict:
+def layout_info(g, engine_dir: str, view=None) -> dict:
     """観測の並び（区間の名前・長さ・最大値）、critic の追加の並び、カード表（ID 順の Talishar のカード ID）、
-    Ally・装備の one-hot の並び（カード ID）、行動の表。"""
+    Ally・装備の one-hot の並び（カード ID）、行動の表。
+    カードのビュー（案 2）を持つエンジン（gravy_view_info がある版）では view（名前の列。None で全カード）の並びで、
+    cards はローカル番号の順の名前（0 = ""、「その他」があれば末尾に "<other>"）、ally_cards・equip_cards はローカル番号、
+    行動の表のカードの列はローカル番号。区間の種類（seg_kinds）とビューの名前の列（card_view）も入れる。"""
+    if hasattr(g, "gravy_view_info"):
+        v = None if view is None else list(view)
+        vi = g.gravy_view_info(v)
+        return dict(
+            obs_version=int(g.GRAVY_OBS_VERSION),
+            obs_dim=int(vi["obs_dim"]),
+            cobs_dim=int(vi["cobs_dim"]),
+            n_actions=int(vi["n_actions"]),
+            cards=[str(c) for c in vi["cards"]],
+            ally_cards=[int(c) for c in vi["ally_cards"]],
+            equip_cards=[int(c) for c in vi["equip_cards"]],
+            obs_layout=[[str(n), int(k), int(m)] for n, k, m in g.gravy_obs_layout(v)],
+            critic_layout=[[str(n), int(k), int(m)] for n, k, m in g.gravy_critic_layout(v)],
+            seg_kinds=[str(k) for k in g.gravy_obs_seg_kinds(v)],
+            card_view=[str(c) for c in vi["names"]],
+            action_table=np.asarray(g.action_table(v)).astype(int).tolist(),
+        )
+    if view is not None:
+        raise RuntimeError("このエンジンはカードのビューを持たない（案 2 の前の版）")
     cl = _card_lists(engine_dir)
     return dict(
         obs_version=int(g.GRAVY_OBS_VERSION),
@@ -65,10 +87,12 @@ def layout_info(g, engine_dir: str) -> dict:
     )
 
 
-def rollout(g, deck: str, envs: int, steps: int, seed: int, actions=None, policy: str | None = None, threads: int = 1) -> dict:
+def rollout(g, deck: str, envs: int, steps: int, seed: int, actions=None, policy: str | None = None, threads: int = 1,
+            view=None) -> dict:
     """GravyVecEnv（envs 局、seed）を steps 手進め、各手の前の obs・cobs・mask と打った手を返す。
-    actions（(steps, envs)）があればその手を打つ。無ければ policy（チェックポイント）の確率どおりか、合法手から一様に選ぶ。"""
-    env = g.GravyVecEnv(envs, threads, seed, decks=deck)
+    actions（(steps, envs)）があればその手を打つ。無ければ policy（チェックポイント）の確率どおりか、合法手から一様に選ぶ。
+    view はカードのビュー（名前の列。None で全カード。ビューを持つエンジンだけ）。"""
+    env = g.GravyVecEnv(envs, threads, seed, decks=deck, **({} if view is None else {"view": list(view)}))
     env.reset()
     rng = np.random.default_rng(seed)
     net = None
@@ -116,6 +140,7 @@ def main(argv=None):
     a1.add_argument("--pyenv", required=True)
     a1.add_argument("--engine", required=True)
     a1.add_argument("--commit", default=None, help="記録に残すエンジンの版（git のコミット）")
+    a1.add_argument("--view", default=None, help="カードのビュー（名前の JSON の列のファイル。無ければ全カード）")
     a1.add_argument("--out", required=True)
     a2 = sub.add_parser("rollout")
     a2.add_argument("--pyenv", required=True)
@@ -125,11 +150,16 @@ def main(argv=None):
     a2.add_argument("--seed", type=int, default=0)
     a2.add_argument("--actions", default=None, help="この npz の actions を打つ（別のエンジンで記録したもの）")
     a2.add_argument("--policy", default=None, help="手をこのチェックポイントの方策で選ぶ（無ければ合法手から一様）")
+    a2.add_argument("--view", default=None, help="カードのビュー（名前の JSON の列のファイル。無ければ全カード）")
     a2.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     g = _import(a.pyenv)
+    view = None
+    if a.view:
+        with open(a.view, encoding="utf-8") as f:
+            view = json.load(f)
     if a.cmd == "layout":
-        info = layout_info(g, a.engine)
+        info = layout_info(g, a.engine, view)
         if a.commit:
             info = {"commit": a.commit, **info}
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
@@ -141,7 +171,7 @@ def main(argv=None):
     else:
         acts = np.load(a.actions)["actions"] if a.actions else None
         steps = acts.shape[0] if acts is not None else a.steps
-        r = rollout(g, a.deck, a.envs, steps, a.seed, acts, a.policy)
+        r = rollout(g, a.deck, a.envs, steps, a.seed, acts, a.policy, view=view)
         np.savez_compressed(a.out, **r)
 
 
