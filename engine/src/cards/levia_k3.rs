@@ -9,14 +9,7 @@
 use super::*;
 
 // ---- 今ターンの効果（E_*、K3 の範囲 43〜63）----
-/// Battle Clearing Bellow「次の元のパワー 6 以上の攻撃 +6」（IARCards.php:2272-2291）。`uid` = 0 はまだ付いていない
-/// （AppliestoUniqueID が -1）、1 は付いた（EffectNeedsAttaching: 付くまで働かず、リンクの終わりにも消えない）
-pub const E_BCB: u8 = 43;
-/// Exorcism「次の攻撃 +3、ヒーローに命中したら相手の追放を全部裏向きに」（IARCards.php:4815-4845）
-pub const E_EXOR: u8 = 44;
-/// Quickdodge Flexors「元の防御値 2」（HNTShared.php:683-685、CardLogic.php:4614。チェインが閉じると消える:
-/// RemoveThisLinkEffects、CurrentEffectAbilities.php:661）
-pub const E_FLEX: u8 = 45;
+pub use crate::effects::levia_k3::*; // 今ターンの効果の ID（E_*）は宣言表 src/effects.rs
 
 // ---- 決定キューの操作（OP_*、K3 の範囲 225〜245）----
 /// CHARREADYORPASS（GameLogic.php:1579-1582。p = カード: その装備が使える状態でなければ PASS）
@@ -57,7 +50,7 @@ pub const TR_K3_INTIMIDATE: u8 = 71;
 pub const TR_K3_GUSTO_ATTACK: u8 = 72;
 pub const TR_K3_GUSTO_HIT: u8 = 73;
 pub const ORDER_KEY_INT: u8 = 0xFC;
-pub const CTX_INTIMIDATE: u8 = 0xFC;
+pub const CTX_INTIMIDATE: u16 = 0x2FC;
 
 // ---- 選択のゾーン（Z_*、K3 は 15 の 1 つ）----
 /// K3 の選択肢のゾーン。意味は聞いているカード（`Game.prompt_card`）で決まる: Circlet は相手の追放（THEIRBANISH-i、idx = 追放の添字）。
@@ -70,19 +63,7 @@ pub const CC_EXOR_MASK: u8 = 0b11;
 
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(
-        c,
-        HOOVES_OF_THE_SHADOWBEAST
-            | BONESEER_SKULLCAP
-            | SCOWLING_FLESH_BAG
-            | VIGOROUS_SMASHUP_YELLOW
-            | BATTLE_CLEARING_BELLOW_BLUE
-            | CIRCLET_OF_ETERNAL_END
-            | QUICKDODGE_FLEXORS
-            | EXORCISM_RED
-            | BASE_OF_THE_MOUNTAIN
-            | VIOLENT_GUSTO_RED
-    )
+    family(c) == FAM_LEVIA_K3 // data/card_family.txt の [levia_k3]
 }
 
 #[inline]
@@ -93,24 +74,6 @@ pub fn is_my_effect(id: u8) -> bool {
 #[inline]
 pub fn is_my_op(op: u8) -> bool {
     (225..=245).contains(&op)
-}
-
-pub fn effect_name(id: u8) -> &'static str {
-    match id {
-        E_BCB => "battle_clearing_bellow_blue",
-        E_EXOR => "exorcism_red",
-        E_FLEX => "quickdodge_flexors",
-        _ => "?",
-    }
-}
-
-pub fn effect_card(id: u8) -> u8 {
-    match id {
-        E_BCB => BATTLE_CLEARING_BELLOW_BLUE,
-        E_EXOR => EXORCISM_RED,
-        E_FLEX => QUICKDODGE_FLEXORS,
-        _ => 0,
-    }
 }
 
 /// CleanUpCombatEffects で消えるか。Battle Clearing Bellow は付いた後だけ（NetworkingLibraries.php:2286-2287: 付いていない
@@ -147,7 +110,7 @@ pub fn mz_string(g: &Game, o: Opt) -> String {
 pub fn opt_card(g: &Game, o: Opt) -> u8 {
     let th = 1 - g.current as usize;
     match g.prompt_card {
-        CIRCLET_OF_ETERNAL_END => g.p[th].banish.c[o.idx as usize] & 0x7f,
+        CIRCLET_OF_ETERNAL_END => g.p[th].banish.c[o.idx as usize],
         SCOWLING_FLESH_BAG => g.p[1 - th].hero(),
         VIOLENT_GUSTO_RED => g.p[th].auras.c[o.idx as usize],
         _ => 0,
@@ -164,10 +127,10 @@ fn banish_turn_down(g: &mut Game, player: u8, i: usize, keep_int: bool) {
         return;
     }
     let bit = if i < 128 { 1u128 << i } else { 0 };
-    if keep_int && p.banish.c[i] & FACE_DOWN != 0 {
+    if keep_int && p.banish.is_down(i) {
         return;
     }
-    p.banish.c[i] |= FACE_DOWN;
+    p.banish.set_down(i, true);
     p.ban_tt &= !bit;
     p.ban_int &= !bit;
 }
@@ -683,7 +646,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             let int = g.p[o as usize].ban_int;
             g.n_opts = 0;
             for i in 0..ob.len() {
-                if ob.c[i] & FACE_DOWN == 0 && !(i < 128 && int >> i & 1 != 0) {
+                if !ob.is_down(i) && !(i < 128 && int >> i & 1 != 0) {
                     push_opt(g, Z_K3, i);
                 }
             }
@@ -804,7 +767,3 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         _ => Ret::Static(last),
     }
 }
-
-/// 観測（obs.rs の v2k3 の区間）に出す効果。この並びが区間の並び。
-pub const OBS_EFF_IDS: [u8; 3] = [E_BCB, E_EXOR, E_FLEX];
-pub const OBS_EFF_NAMES: [&str; 3] = ["eff.battle_clearing_bellow", "eff.exorcism", "eff.quickdodge_flexors"];

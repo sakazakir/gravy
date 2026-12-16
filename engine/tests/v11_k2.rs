@@ -256,7 +256,7 @@ fn fiddler_block_triggers_on_chain_close() {
     let life = h.p[1].life;
     act(&mut h, hand(FIDDLERS_GREEN_RED));
     settle(&mut h);
-    assert_eq!(h.p[1].grave.find(FIDDLERS_GREEN_RED).is_some(), true);
+    assert_eq!(h.p[1].grave.find_up(FIDDLERS_GREEN_RED).is_some(), true);
     assert_eq!(h.p[1].life, life - 3 + 3, "4 点 - 防御 1 = 3 点を受けて、Fiddler で 3 回復");
 }
 
@@ -279,7 +279,7 @@ fn sea_legs_from_deck_no_rum() {
     act(&mut g, hand(JITTERY_BONES_YELLOW));
     pass_until(&mut g, PH_MAYCHOOSEMZ, 0);
     act(&mut g, Action::choose(Z_MYDECK, 0));
-    assert!(g.p[0].grave.find(SEA_LEGS_YELLOW).is_some());
+    assert!(g.p[0].grave.find_up(SEA_LEGS_YELLOW).is_some());
     assert!(g.layers.iter().take(g.n_layers as usize).all(|l| l.card != SEA_LEGS_YELLOW));
     settle(&mut g);
     assert_eq!(g.p[0].items.count(GOLDKISS_RUM), 0);
@@ -370,7 +370,7 @@ fn variants_do_not_set_gravy_flag() {
     act(&mut g, hand(JITTERY_BONES_RED));
     pass_until(&mut g, PH_MAYCHOOSEMZ, 0);
     act(&mut g, Action::choose(Z_MYHAND, SALTWATER_SWELL_RED));
-    assert!(g.p[0].grave.find(SALTWATER_SWELL_RED).is_some());
+    assert!(g.p[0].grave.find_up(SALTWATER_SWELL_RED).is_some());
     assert!(!g.has_effect(E_GRAVY, 0));
     assert!(!g.has_effect(E_JITTERY_RED, 0), "watery grave でないので go again なし");
 }

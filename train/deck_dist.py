@@ -125,6 +125,17 @@ class DeckDistribution:
         self.base_ids = {deck_int_id(b) for b in self.bases}
         self.last = None  # 最後に作った (decks, weights, ids)
 
+    def card_names(self) -> set:
+        """この分布が作りうるデッキの全カードの名前（基本・相手のリスト、入れ替え候補、装備の候補）。カードのビュー（案 2）用。"""
+        from .envs import deck_card_names
+
+        out = set(self.candidates)
+        for v in self.equip_pool.values():
+            out |= set(v)
+        for d in self.bases + self.opps:
+            out |= deck_card_names(d)
+        return out
+
     def config(self) -> dict:
         """チェックポイントに入れる設定（デッキの中身ごと。ファイルが変わっても再開できる）。"""
         return dict(bases=self.bases, opps=self.opps, swap_max=self.swap_max, gear_swap=self.gear_swap,

@@ -486,11 +486,11 @@ impl Game {
     /// continue_dq の毎回の前置きに乗るので分ける（PR #22 レビュー 重大5）。
     #[inline(never)]
     fn dmgprev_opts(&mut self, f: Frame) -> Ret {
-        // GetDamagePreventionIndices: このプールでは Sawbones の効果（CURRENTTURNEFFECTS）だけ
+        // GetDamagePreventionIndices: 宣言表で prevent の印の効果（Sawbones・Fallen Herald）
         self.n_opts = 0;
         for i in 0..self.n_eff as usize {
             let e = self.eff[i];
-            if (e.id == E_SAWBONES || cards::levia_k1::is_prevention(e.id)) && e.player == f.player {
+            if crate::effects::is_prevent(e.id) && e.player == f.player {
                 self.opts[self.n_opts as usize] = Opt { zone: Z_EFFECT, idx: i as u8 };
                 self.n_opts += 1;
             }
@@ -842,11 +842,11 @@ impl Game {
         let cur = self.current as usize;
         let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
         if playing {
-            if self.v2 && self.pend_from == F_BANISH { cards::levia_k2::apply_banish_mode(self); } // v2 K2
+            if self.feat & FT_LEVIA_K2 != 0 && self.pend_from == F_BANISH { cards::levia_k2::apply_banish_mode(self); } // v2 K2
             let cost = cards::play_cost(self, self.pend_card, self.pend_from, self.pend_ability);
             self.p[cur].need += cost;
             self.p[cur].need += cards::v11_k4::cost_modifier(self, self.pend_card, self.pend_from); // v1.1 K4: Give No Quarter
-            if self.v2 {
+            if self.feat & FT_LEVIA != 0 {
                 self.p[cur].need += cards::levia::cost_modifier(self, self.pend_card, self.pend_from); // v2: Savage Sash
             }
             if self.p[cur].need < 0 {
@@ -909,7 +909,7 @@ impl Game {
         let cur = self.current;
         let pl = cur as usize;
         let card = self.pend_card;
-        self.ctx = card; // PlayCard の支払いの後（NetworkingLibraries.php:2928）
+        self.ctx = card as u16; // PlayCard の支払いの後（NetworkingLibraries.php:2928）
         let from = self.pend_from;
         let idx = self.pend_idx;
         let playing = self.phase != PH_P && (self.phase != PH_B || self.n_layers > 0);
@@ -917,7 +917,7 @@ impl Game {
             // EquipPayAdditionalCosts / AllyPayAdditionalCosts
             cards::pay_zone_costs(self, card, from, idx);
             let can_instant = cards::can_play_as_instant_paid(self, card, from, idx);
-            if self.v2 { cards::levia_k3::assign_effects(self, card, from); } // v2 K3: AssignEffectToCard（Battle Clearing Bellow）
+            if self.feat & FT_LEVIA_K3 != 0 { cards::levia_k3::assign_effects(self, card, from); } // v2 K3: AssignEffectToCard（Battle Clearing Bellow）
             self.p[pl].cards_played += 1;
             if from == F_GY && ci(card).watery_grave {
                 self.p[pl].wg_played += 1;
@@ -949,7 +949,7 @@ impl Game {
             cards::pay_additional_costs(self, card, from, idx);
             // 墓地からプレイしたら取り除く
             if from == F_GY {
-                if let Some(i) = self.p[pl].grave.find(card) {
+                if let Some(i) = self.p[pl].grave.find_up(card) {
                     self.p[pl].grave.remove(i);
                 }
             }
@@ -1044,7 +1044,7 @@ impl Game {
             cards::resolve_permanent(self, card, from, player);
         }
         if !is_block {
-            self.ctx = card; // PlayCardEffect（NetworkingLibraries.php:5038）
+            self.ctx = card as u16; // PlayCardEffect（NetworkingLibraries.php:5038）
             if from == F_PLAY && ci(card).sub == SUB_ALLY && opened_chain {
                 cards::ally_attack_abilities(self, card, l.idx);
             }
@@ -1229,7 +1229,7 @@ impl Game {
     /// DestroyAlly: 墓地へ（Chum の効果も消す）。
     pub fn destroy_ally(&mut self, player: u8, i: usize) {
         let a = self.p[player as usize].remove_ally(i);
-        if self.v2 { cards::levia_k2::ally_removed(self, a); } // v2 K2: RemoveAllyEffects（Hunger の効果）
+        if self.feat & FT_LEVIA_K2 != 0 { cards::levia_k2::ally_removed(self, a); } // v2 K2: RemoveAllyEffects（Hunger の効果）
         cards::v11_k3::ally_destroyed(self, player, a); // v1.1 K3: 死亡時の能力（AllyDestroyedAbility）は墓地より先
         // RemoveAllyEffects: Chum の「攻撃対象にしなければならない」。相手の最初の Chum の効果の対象がこの Ally のときだけ
         // それを消す（AllyAbilities.php:118。2 つ目以降の効果の対象が死んでも残る。trace g2008 #482）
@@ -1265,7 +1265,7 @@ impl Game {
         // ResolveCombatDamage の末尾の ResolveWagers が $EffectContext を攻撃のカードにする（Keywords.php:479、
         // NetworkingLibraries.php:2117。ヒットしてもしなくても）
         if self.n_chain > 0 {
-            self.ctx = self.chain[0].card;
+            self.ctx = self.chain[0].card as u16;
         }
         self.current = self.main;
         self.process_dq();
@@ -1390,7 +1390,7 @@ impl Game {
         cards::begin_end_phase_abilities(self);
         // BeginEndPhaseEffects は今ターンの効果を順に $EffectContext にする（CurrentEffectAbilities.php:2287-2293）
         if self.n_eff > 0 {
-            self.ctx = CTX_EFFECT | self.eff[self.n_eff as usize - 1].id;
+            self.ctx = CTX_EFFECT | self.eff[self.n_eff as usize - 1].id as u16;
         }
         self.add_dq(OP_PASSTURN, self.main, 0, false);
         self.process_dq();
@@ -1529,17 +1529,23 @@ impl Game {
         // 手番のオーラを後ろから $EffectContext にする（AuraAbilities.php:643-655、880-891、915-923）
         let nm = (1 - self.main) as usize;
         if !self.p[nm].auras.is_empty() {
-            self.ctx = self.p[nm].auras.c[0];
+            self.ctx = self.p[nm].auras.c[0] as u16;
         } else if !self.p[1 - nm].auras.is_empty() {
-            self.ctx = self.p[1 - nm].auras.c[0];
+            self.ctx = self.p[1 - nm].auras.c[0] as u16;
         }
         self.ab_idx = [AB_NONE, AB_NONE]; // ResetMainClassState を両者に（NetworkingLibraries.php:2556,2594）
         self.main = 1 - self.main;
         self.current = self.main;
-        if self.v2 {
-            cards::levia::start_turn(self); // v2: StartTurnAbilities の装備（Carrion Husk）
-            cards::levia_k2::start_turn(self); // v2 K2: AllyStartTurnAbilities（Hunger の効果）
-            cards::levia_k3::start_turn(self); // v2 K3: AuraStartTurnAbilities（Vigor）
+        if self.feat != 0 {
+            if self.feat & FT_LEVIA != 0 {
+                cards::levia::start_turn(self); // v2: StartTurnAbilities の装備（Carrion Husk）
+            }
+            if self.feat & FT_LEVIA_K2 != 0 {
+                cards::levia_k2::start_turn(self); // v2 K2: AllyStartTurnAbilities（Hunger の効果）
+            }
+            if self.feat & FT_LEVIA_K3 != 0 {
+                cards::levia_k3::start_turn(self); // v2 K3: AuraStartTurnAbilities（Vigor）
+            }
         }
         self.add_layer(Layer { kind: LK_STARTTURN, player: self.main, ..Default::default() });
         self.layer_prio = [true, true];

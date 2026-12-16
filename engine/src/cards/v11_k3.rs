@@ -24,10 +24,7 @@ pub const ORDER_KEY_WG: u8 = 0xFE;
 
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(
-        c,
-        OYSTEN_HEART_OF_GOLD_YELLOW | WAILER_HUMPERDINCK_YELLOW | SWABBIE_YELLOW | CHOWDER_HEARTY_COOK_YELLOW | MORAY_LE_FAY_YELLOW | LIMPIT_HOP_A_LONG_YELLOW
-    )
+    family(c) == FAM_V11_K3 // data/card_family.txt の [v11_k3]
 }
 
 /// 攻撃だけの Ally（能力の種類 AA。Riggermortis・Scooba と同じ扱い）。

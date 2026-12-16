@@ -191,7 +191,7 @@ fn scowling_flesh_bag_intimidates_attacker() {
     assert!(g.p[0].hand.is_empty(), "手札の 1 枚が追放される");
     assert_eq!(g.p[0].banish.len(), 1);
     assert_eq!(g.p[0].banish.c[0] & 0x7f, SALTWATER_SWELL_BLUE);
-    assert_ne!(g.p[0].banish.c[0] & FACE_DOWN, 0, "裏向き");
+    assert!(g.p[0].banish.is_down(0), "裏向き");
     assert_eq!(g.p[0].ban_int, 1);
     // 相手（Levia）の観測には威圧で追放したカードが出ない
     let mut at = 0;
@@ -357,7 +357,7 @@ fn circlet_turns_banished_card_face_down() {
     block_equip(&mut g, 0, CIRCLET_OF_ETERNAL_END);
     pass_until(&mut g, PH_MAYCHOOSEMZ, 0);
     only_choice(&mut g);
-    assert_ne!(g.p[1].banish.c[0] & FACE_DOWN, 0);
+    assert!(g.p[1].banish.is_down(0));
     assert_eq!(g.blood_debt_count(1), 0, "裏向きは Blood Debt に数えない");
 }
 
@@ -378,7 +378,7 @@ fn circlet_skips_face_down_banish() {
             assert_eq!(g.n_opts, 1, "{}", where_(&g));
             assert_eq!(g.opts[0].idx, 1, "表向きの Endless Maw だけ");
             only_choice(&mut g);
-            assert_ne!(g.p[1].banish.c[1] & FACE_DOWN, 0);
+            assert!(g.p[1].banish.is_down(1));
         } else {
             for _ in 0..50 {
                 assert_ne!(g.phase, PH_MAYCHOOSEMZ, "表向きが無ければ聞かれない（{}）", where_(&g));
@@ -460,7 +460,7 @@ fn exorcism_buff_and_hit() {
         g.step(if l.contains(&PASS) { PASS } else { l[0] });
     }
     assert_eq!(g.p[1].life, life - 7);
-    assert!(g.p[1].banish.as_slice().iter().all(|&c| c & FACE_DOWN != 0));
+    assert!(g.p[1].banish.iter_down().all(|(_, d)| d));
     assert_eq!(g.blood_debt_count(1), 0);
 }
 

@@ -18,26 +18,14 @@
 use super::*;
 
 // ---- 効果 ID（90 から。他の担当: 1-23、40-42、80）----
-/// Endless Maw の「この攻撃 +3」（MONShared.php:102,152）
-pub const E_MAW: u8 = 90;
-/// Dread Screamer の go again（CurrentEffectAbilities.php:1773-1775、MONShared.php:155）
-pub const E_SCREAM_R: u8 = 91;
-pub const E_SCREAM_B: u8 = 92;
-/// Bloodrush Bellow「Brute の攻撃 +2」（WTRShared.php:62,123。ターンの終わりまで残る: CurrentEffectAbilities.php:2151）
-pub const E_BELLOW: u8 = 93;
-/// "bloodrush_bellow_yellow-GOAGAIN"（CurrentEffectAbilities.php:1678。非アタックアクションの go again で消える）
-pub const E_BELLOW_GA: u8 = 94;
-/// Gauntlets of Tyrannical Rex「次の攻撃 +1」（SUPCards.php:1836-1845）
-pub const E_GAUNT: u8 = 95;
-/// Savage Sash「6 以上のパワーの攻撃アクションのコスト -1」（PlayAbilities.php:7、CurrentEffectAbilities.php:926-928。消えない）
-pub const E_SASH: u8 = 96;
+pub use crate::effects::levia::*; // 今ターンの効果の ID（E_*）は宣言表 src/effects.rs
 
 /// Blood Debt の誘発の印（Layer.ability。Layer.card は 0、Layer.idx は数えた枚数）
 pub const TRIG_BLOOD_DEBT: u8 = 253;
 /// ORDERTRIGGERS の並べ替えの鍵（"BLOODDEBT"）
 pub const ORDER_KEY_BD: u8 = 0xFD;
 /// $EffectContext = "BLOODDEBT"（ProcessTrigger が誘発のパラメータにする）
-pub const CTX_BLOODDEBT: u8 = 0xFD;
+pub const CTX_BLOODDEBT: u16 = 0x2FD;
 
 #[inline]
 pub fn is_weapon(c: u8) -> bool {
@@ -47,56 +35,12 @@ pub fn is_weapon(c: u8) -> bool {
 /// この担当が実装したカード（Levia の基本のカード）。
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(
-        c,
-        LEVIA_SHADOWBORN_ABOMINATION
-            | HEXAGORE_THE_DEATH_HYDRA
-            | GAUNTLETS_OF_TYRANNICAL_REX
-            | SAVAGE_SASH
-            | SCABSKIN_LEATHERS
-            | CARRION_HUSK
-            | DREAD_SCREAMER_RED
-            | DREAD_SCREAMER_BLUE
-            | BONEYARD_MARAUDER_RED
-            | ENDLESS_MAW_RED
-            | GRAVELING_GROWL_RED
-            | GRAVELING_GROWL_YELLOW
-            | DIABOLIC_OFFERING_BLUE
-            | WRECKER_ROMP_BLUE
-            | BLOODRUSH_BELLOW_YELLOW
-            | ROCKYARD_RODEO_BLUE
-            | ENGULFING_SHADOWS_YELLOW
-    )
+    family(c) == FAM_LEVIA // data/card_family.txt の [levia]
 }
 
 #[inline]
 pub fn is_my_effect(id: u8) -> bool {
     (E_MAW..=E_SASH).contains(&id)
-}
-
-pub fn effect_name(id: u8) -> &'static str {
-    match id {
-        E_MAW => "endless_maw_red",
-        E_SCREAM_R => "dread_screamer_red",
-        E_SCREAM_B => "dread_screamer_blue",
-        E_BELLOW => "bloodrush_bellow_yellow",
-        E_BELLOW_GA => "bloodrush_bellow_yellow-GOAGAIN",
-        E_GAUNT => "gauntlets_of_tyrannical_rex",
-        E_SASH => "savage_sash",
-        _ => "?",
-    }
-}
-
-pub fn effect_card(id: u8) -> u8 {
-    match id {
-        E_MAW => ENDLESS_MAW_RED,
-        E_SCREAM_R => DREAD_SCREAMER_RED,
-        E_SCREAM_B => DREAD_SCREAMER_BLUE,
-        E_BELLOW | E_BELLOW_GA => BLOODRUSH_BELLOW_YELLOW,
-        E_GAUNT => GAUNTLETS_OF_TYRANNICAL_REX,
-        E_SASH => SAVAGE_SASH,
-        _ => 0,
-    }
 }
 
 /// CleanUpCombatEffects で消えるか（今の攻撃に当たり、ターンの終わりまで残る効果ではない）。
@@ -126,7 +70,7 @@ pub fn highest_weapon_power(g: &Game, player: u8) -> i16 {
 /// `*` のカードは CS_Num6PowBan（自分が 6 以上を追放した）を見る Diabolic Offering と、武器の最大の Rockyard Rodeo。
 /// アイテムの修正（ItemsPowerModifiers）はこのプールに無い。
 pub fn modified_power(g: &Game, c: u8, player: u8) -> i16 {
-    let c = c & 0x7f;
+    let c = c;
     match c {
         DIABOLIC_OFFERING_BLUE => {
             if g.p[player as usize].num6_ban > 0 {
@@ -223,7 +167,7 @@ pub fn banish_equipment(g: &mut Game, player: u8, i: usize) {
 
 // ======================= 合法手 =======================
 fn grave_face_up(g: &Game, p: u8) -> usize {
-    g.p[p as usize].grave.as_slice().iter().filter(|&&c| c & FACE_DOWN == 0).count()
+    g.p[p as usize].grave.len() - g.p[p as usize].grave.n_down()
 }
 
 /// IsPlayRestricted（CardDictionary.php:2576-2601）と RequiresDiscard の手札の枚数（CardDictionary.php:1887-1891）。
@@ -408,7 +352,7 @@ pub fn random_banish3_gy(g: &mut Game, p: u8) -> u8 {
         }
         let i = g.random_grave_index(p);
         let c = g.p[pl].grave.c[i];
-        if c & FACE_DOWN != 0 {
+        if g.p[pl].grave.is_down(i) {
             continue; // 引き直し（$i--）
         }
         if modified_power(g, c, p) >= 6 {

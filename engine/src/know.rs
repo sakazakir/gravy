@@ -333,7 +333,7 @@ impl Game {
             let mut int_ban = [0i32; 256];
             for (i, &c) in pl.banish.as_slice().iter().enumerate() {
                 if i < 128 && pl.ban_int >> i & 1 != 0 {
-                    int_ban[(c & 0x7f) as usize] += 1;
+                    int_ban[(c) as usize] += 1;
                 }
             }
             for &c in k.khand.as_slice() {
@@ -351,7 +351,7 @@ impl Game {
             if self.phase == PH_OPT && self.current as usize == p {
                 for o in &self.opts[..self.n_opts as usize] {
                     if o.zone == crate::cards::v11_k2::Z_OPT {
-                        cd[(o.idx & 0x7f) as usize] += 1;
+                        cd[(o.idx) as usize] += 1;
                     }
                 }
             }

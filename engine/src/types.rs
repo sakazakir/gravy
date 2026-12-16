@@ -33,9 +33,13 @@ pub const CL_BRUTE: u8 = 8; // v2（Levia）
 /// タレント（CardInfo.talent のビット、Talishar の CardTalent）。
 pub const TL_SHADOW: u8 = 1;
 
-/// カード ID の上限（ID は 1..MAX_CARD_ID、0 は「なし」）。墓地の裏向きの印（game::FACE_DOWN = 0x80）が
-/// ID の最上位ビットを使うので 7 ビットまで。行動番号（Action::index）もこの上限で固定して割り当てる。
-pub const MAX_CARD_ID: usize = 128;
+/// 状態（ゾーン・層・効果の元など）が持てるカード ID の上限。ID は u8 の 1..=250 で、裏向きの印などはカードのバイトに入れない
+/// （墓地・追放の裏向きは `DZone` の bitset、効果の元 `Game::ctx` は u16）。251..=255 は誘発の順番の鍵（`ORDER_KEY_*`）に取ってある。
+/// 行動（`Action`、引数のカードは 8 ビット）も同じ上限まで表せる（案 6）。行動番号・観測のカードの区間はビュー（view.rs `CardView`）の
+/// カードの数で決まる（案 2）。
+pub const MAX_STATE_CARD_ID: usize = 250;
+/// 行動の引数のカードの上限（8 ビット。tools/gen_cards.py の上限と同じ）。
+pub const MAX_CARD_ID: usize = MAX_STATE_CARD_ID;
 
 /// カード表の 1 行（tools/gen_cards.py が data/cards.json から生成）。
 #[derive(Clone, Copy, Debug)]
@@ -68,6 +72,124 @@ pub struct CardInfo {
     pub talent: u8,
     /// エンジンが効果を実装済みか（data/cards.json の implemented）。未実装のカードを含むデッキは Config が拒否する
     pub implemented: bool,
+}
+
+/// 裏向きの印つきの固定長ゾーン（墓地・追放）。カード ID は 8 ビット全部を使い、裏向きは位置ごとの bitset `down`（ビット i = 添字 i）に持つ。
+/// 読むときは `Deref` で `Zone<N>` として読める（カードの列には印が入らない）。書くときは必ずこの型の関数を通す（印の位置を詰めるため）。
+/// 「表向きの同じカード」を探すときは `find_up`（以前は裏向きのカードは ID に印が付いていて一致しなかった）。
+#[derive(Clone, Copy)]
+pub struct DZone<const N: usize> {
+    z: Zone<N>,
+    /// 裏向きの bitset（u128 の little endian）。u128 のままだと 16 バイト境界に揃えられて詰め物が増えるので、バイト列で持つ
+    down: [u8; 16],
+}
+
+impl<const N: usize> Default for DZone<N> {
+    fn default() -> Self {
+        const { assert!(N <= 128) };
+        DZone { z: Zone::default(), down: [0; 16] }
+    }
+}
+
+impl<const N: usize> core::ops::Deref for DZone<N> {
+    type Target = Zone<N>;
+    #[inline]
+    fn deref(&self) -> &Zone<N> {
+        &self.z
+    }
+}
+
+impl<const N: usize> DZone<N> {
+    #[inline]
+    fn bits(&self) -> u128 {
+        u128::from_le_bytes(self.down)
+    }
+    #[inline]
+    fn set_bits(&mut self, x: u128) {
+        self.down = x.to_le_bytes();
+    }
+    /// 添字 i が裏向きか。
+    #[inline]
+    pub fn is_down(&self, i: usize) -> bool {
+        i < 128 && self.bits() >> i & 1 != 0
+    }
+    /// 裏向きの bitset（ビット i = 添字 i）。
+    #[inline]
+    pub fn down_bits(&self) -> u128 {
+        self.bits()
+    }
+    /// 裏向きの枚数。
+    #[inline]
+    pub fn n_down(&self) -> usize {
+        self.bits().count_ones() as usize
+    }
+    #[inline]
+    pub fn push(&mut self, x: u8, down: bool) {
+        let n = self.z.len();
+        self.z.push(x);
+        if down && n < N {
+            self.set_bits(self.bits() | 1u128 << n);
+        }
+    }
+    /// 添字 i を裏向きにする（Ally の裏向きの墓地・Intimidate など）。
+    #[inline]
+    pub fn set_down(&mut self, i: usize, down: bool) {
+        if i < 128 {
+            if down {
+                self.set_bits(self.bits() | 1u128 << i);
+            } else {
+                self.set_bits(self.bits() & !(1u128 << i));
+            }
+        }
+    }
+    /// 添字 i のカードを置き換える（印はそのまま）。
+    #[inline]
+    pub fn set(&mut self, i: usize, x: u8) {
+        self.z.c[i] = x;
+    }
+    #[inline]
+    pub fn remove(&mut self, i: usize) -> u8 {
+        self.set_bits(crate::game::bits_remove(self.bits(), i));
+        self.z.remove(i)
+    }
+    #[inline]
+    pub fn insert(&mut self, i: usize, x: u8, down: bool) {
+        let n = self.z.len();
+        if n >= N {
+            self.z.insert(i, x); // 溢れの印だけ立てる
+            return;
+        }
+        let d = self.bits();
+        let low = d & ((1u128 << i) - 1);
+        let high = if i + 1 >= 128 { 0 } else { (d >> i) << (i + 1) };
+        self.set_bits(low | high | ((down as u128) << i));
+        self.z.insert(i, x);
+    }
+    #[inline]
+    pub fn clear(&mut self) {
+        self.z.clear();
+        self.down = [0; 16];
+    }
+    /// 表向きの x の最初の位置。
+    #[inline]
+    pub fn find_up(&self, x: u8) -> Option<usize> {
+        self.z.as_slice().iter().enumerate().position(|(i, &y)| y == x && !self.is_down(i))
+    }
+    /// 表向きの x の枚数。
+    #[inline]
+    pub fn count_up(&self, x: u8) -> usize {
+        self.z.as_slice().iter().enumerate().filter(|&(i, &y)| y == x && !self.is_down(i)).count()
+    }
+    /// (カード, 裏向きか) の列。
+    #[inline]
+    pub fn iter_down(&self) -> impl Iterator<Item = (u8, bool)> + '_ {
+        self.z.as_slice().iter().enumerate().map(|(i, &c)| (c, self.is_down(i)))
+    }
+    /// 溢れの印（Zone::over）を立てる（設定の読み込みが上限を超えたとき）。
+    #[inline]
+    pub fn mark_over(&mut self) {
+        self.z.over = true;
+    }
 }
 
 /// 上限つきの固定長ゾーン（カード ID の列）。並びは Talishar の配列と同じ（先頭 = 添字 0）。
@@ -144,11 +266,12 @@ impl<const N: usize> Zone<N> {
     }
 }
 
-/// 行動。上位 5 ビットが種類（`A_*`）、下位 11 ビットが引数。
+/// 行動。上位 16 ビットが種類（`A_*`）、下位 16 ビットが引数（案 6 で u16 から u32 に）。
 /// 判断点ごとに Talishar の入力（mode）と 1:1。同名のカードは同じ行動（最初の 1 枚を使う。Talishar の runner と同じ）。
-/// カードを引数に持つ行動の引数はカード ID（1..MAX_CARD_ID）。`A_CHOOSE` の引数は ゾーン(4 ビット)<<7 | カード(7 ビット)。
+/// カードを引数に持つ行動の引数はカード ID（1..=MAX_CARD_ID、8 ビット）。`A_CHOOSE` の引数は ゾーン(4 ビット)<<8 | カード(8 ビット)、
+/// `A_ALT` は (組の番号 − 1)<<8 | カード。行動番号（方策の logits の添字）はビューの関数（view.rs `CardView::index`）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
-pub struct Action(pub u16);
+pub struct Action(pub u32);
 
 pub const A_PASS: u8 = 0; // mode 99（OK / 任意の選択を断る も含む）
 pub const A_HAND: u8 = 1; // mode 27: 手札のカード（M/INSTANT/A/D でプレイ、P でピッチ、B でブロック）。引数 = カード
@@ -175,7 +298,7 @@ pub const A_OPT: u8 = 16; // v1.1 K2: OPT（Eye of Ophidia）の並べ方。引�
 pub const A_ALT: u8 = 17;
 /// A_ALT の組の番号の上限（1 組目を除く）。超える組は合法手に出ない（debug では止まる。engine/TODO.md）
 pub const MAX_ALT: u8 = 3;
-/// 種類の数（A_PASS..=A_ALT）。種類を足すときは後ろに足し、ACTION_BLOCKS の後ろに区間を足す（既存の番号を変えない）。
+/// 種類の数（A_PASS..=A_ALT）。種類を足すときは後ろに足し、FIXED_BLOCKS・CARD_BLOCK_MUL の後ろに区間を足す（既存の番号を変えない）。
 pub const N_KINDS: usize = 18;
 
 pub const BTN_INSTANT: u8 = 0;
@@ -199,115 +322,119 @@ pub const Z_MYARS: u8 = 14;
 /// A_CHOOSE のゾーンの数（4 ビット）。8..15 は v1.1 以降のゾーン（MYBANISH・MYARSENAL など）のために空けてある。
 pub const N_CHOOSE_ZONES: usize = 16;
 
-/// 行動番号の区間の大きさ（種類ごと。添字 = 種類）。番号はカード ID の上限（MAX_CARD_ID）などの固定の上限で割り当て、
-/// プールが増えても変わらない。engine/README.md に表がある。
-pub const ACTION_BLOCKS: [usize; N_KINDS] = [
-    1,                              // A_PASS
-    MAX_CARD_ID,                    // A_HAND（カード）
-    8,                              // A_EQUIP（スロット）
-    MAX_CARD_ID,                    // A_ITEM（カード）
-    32,                             // A_ALLY（スロット）
-    MAX_CARD_ID,                    // A_GRAVE（カード）
-    1,                              // A_ARS_PLAY
-    MAX_CARD_ID,                    // A_TO_ARS（カード）
-    MAX_CARD_ID,                    // A_PDECK（カード）
-    1,                              // A_YES
-    1,                              // A_NO
-    N_CHOOSE_ZONES * MAX_CARD_ID,   // A_CHOOSE（ゾーン×カード）
-    32,                             // A_TARGET（0 ヒーロー、1+スロット）
-    8,                              // A_BUTTON
-    32,                             // A_ORDER（並びの番号）
-    64,                             // A_EFFECT（効果 ID）
-    8,                              // A_OPT（v1.1 K2: OPT の並べ方）
-    MAX_ALT as usize * MAX_CARD_ID, // A_ALT（v2: 状態の違う同名の 2 組目以降 × カード）
+/// カードを引数に持たない種類の行動番号の区間の大きさ（添字 = 種類）。カードを引数に持つ種類（`card_block_mul` が 0 でないもの）の
+/// 区間は ビューのカードの区間の大きさ（`CardView::card_block`）× この倍率 で、ここの値は使わない。engine/README.md に表がある。
+pub const FIXED_BLOCKS: [usize; N_KINDS] = [
+    1,                             // A_PASS
+    0,                             // A_HAND（カード）
+    8,                             // A_EQUIP（スロット）
+    0,                             // A_ITEM（カード）
+    32,                            // A_ALLY（スロット）
+    0,                             // A_GRAVE（カード）
+    1,                             // A_ARS_PLAY
+    0,                             // A_TO_ARS（カード）
+    0,                             // A_PDECK（カード）
+    1,                             // A_YES
+    1,                             // A_NO
+    0,                             // A_CHOOSE（ゾーン×カード）
+    32,                            // A_TARGET（0 ヒーロー、1+スロット）
+    8,                             // A_BUTTON
+    32,                            // A_ORDER（並びの番号）
+    crate::effects::A_EFFECT_SPAN, // A_EFFECT（効果 ID の下 6 ビット）
+    8,                             // A_OPT（v1.1 K2: OPT の並べ方）
+    0,                             // A_ALT（v2: 状態の違う同名の 2 組目以降 × カード）
 ];
 
-const fn block_starts() -> [usize; N_KINDS + 1] {
-    let mut s = [0usize; N_KINDS + 1];
-    let mut i = 0;
-    while i < N_KINDS {
-        s[i + 1] = s[i] + ACTION_BLOCKS[i];
-        i += 1;
-    }
-    s
-}
-/// 各種類の行動番号の先頭（ACTION_START[k]..ACTION_START[k+1] が種類 k）。
-pub const ACTION_START: [usize; N_KINDS + 1] = block_starts();
-
-/// 行動番号の数（方策の logits の長さ）。
-pub const N_ACTIONS: usize = ACTION_START[N_KINDS];
-
-const _: () = assert!(N_ACTIONS == 3260);
-const _: () = assert!(MAX_CARD_ID <= 128);
+/// カードを引数に持つ種類の、カードの区間の数（A_CHOOSE はゾーンの数、A_ALT は組の数、他は 1）。0 はカードを引数に持たない種類。
+pub const CARD_BLOCK_MUL: [usize; N_KINDS] = {
+    let mut m = [0usize; N_KINDS];
+    m[A_HAND as usize] = 1;
+    m[A_ITEM as usize] = 1;
+    m[A_GRAVE as usize] = 1;
+    m[A_TO_ARS as usize] = 1;
+    m[A_PDECK as usize] = 1;
+    m[A_CHOOSE as usize] = N_CHOOSE_ZONES;
+    m[A_ALT as usize] = MAX_ALT as usize;
+    m
+};
 
 impl Action {
-    /// 引数が 8 ビットに収まる行動（A_CHOOSE 以外）。
+    /// 引数が 8 ビットに収まる行動（A_CHOOSE・A_ALT 以外）。
     #[inline]
     pub const fn new(kind: u8, arg: u8) -> Action {
-        Action(((kind as u16) << 11) | arg as u16)
+        Action(((kind as u32) << 16) | arg as u32)
     }
     /// A_CHOOSE（ゾーン、カード ID）。
     #[inline]
     pub const fn choose(zone: u8, card: u8) -> Action {
-        Action(((A_CHOOSE as u16) << 11) | ((zone as u16 & 15) << 7) | (card as u16 & 127))
+        Action(((A_CHOOSE as u32) << 16) | ((zone as u32 & 15) << 8) | card as u32)
     }
     /// A_ALT（組の番号 v = 1..=MAX_ALT、カード ID）。
     #[inline]
     pub const fn alt(v: u8, card: u8) -> Action {
-        Action(((A_ALT as u16) << 11) | (((v as u16).wrapping_sub(1) & 3) << 7) | (card as u16 & 127))
+        Action(((A_ALT as u32) << 16) | (((v as u32).wrapping_sub(1) & 3) << 8) | card as u32)
     }
     /// A_ALT の組の番号（1..=MAX_ALT）。
     #[inline]
     pub const fn alt_v(self) -> u8 {
-        ((self.0 >> 7) & 3) as u8 + 1
+        ((self.0 >> 8) & 3) as u8 + 1
     }
     #[inline]
     pub const fn kind(self) -> u8 {
-        (self.0 >> 11) as u8
+        (self.0 >> 16) as u8
     }
-    /// 引数（11 ビット）。A_CHOOSE 以外は 8 ビットに収まる。
+    /// 引数（16 ビット）。A_CHOOSE・A_ALT 以外は 8 ビットに収まる。
     #[inline]
     pub const fn arg(self) -> u16 {
-        self.0 & 0x7ff
+        (self.0 & 0xffff) as u16
     }
     /// A_CHOOSE のゾーン。
     #[inline]
     pub const fn zone(self) -> u8 {
-        ((self.0 >> 7) & 15) as u8
+        ((self.0 >> 8) & 15) as u8
     }
-    /// A_CHOOSE のカード。
+    /// A_CHOOSE・A_ALT のカード（下 8 ビット。カードを引数に持つ他の種類では引数そのもの）。
     #[inline]
     pub const fn card(self) -> u8 {
-        (self.0 & 127) as u8
+        (self.0 & 0xff) as u8
     }
     pub const PASS: Action = Action::new(A_PASS, 0);
 
-    /// 固定の番号 0..N_ACTIONS（方策の logits 用）。合法手同士は衝突しない。引数が区間を超える行動は区間の中に折り返す
-    /// （起きない想定。debug では止める）。
+    /// 全カードのビュー（`CardView::ALL`）での行動番号（`CardView::index` の近道。照合・表示・テスト用）。
     #[inline]
     pub fn index(self) -> usize {
-        let k = self.kind() as usize;
-        if k >= N_KINDS {
-            debug_assert!(false, "bad action kind {k}");
-            return 0;
-        }
-        let a = self.arg() as usize;
-        debug_assert!(a < ACTION_BLOCKS[k], "action arg out of block: kind {k} arg {a}");
-        ACTION_START[k] + a % ACTION_BLOCKS[k]
+        crate::view::ALL_VIEW.index(self)
     }
 
-    /// index() の逆変換。範囲外は PASS。
+    /// 全カードのビューでの index() の逆変換。範囲外は PASS。
     pub fn from_index(i: usize) -> Action {
-        if i >= N_ACTIONS {
-            return Action::PASS;
-        }
-        let mut k = 0;
-        while ACTION_START[k + 1] <= i {
-            k += 1;
-        }
-        Action(((k as u16) << 11) | (i - ACTION_START[k]) as u16)
+        crate::view::ALL_VIEW.from_index(i)
     }
 }
+
+/// 全カードのビューの行動番号の数（方策の logits の長さ）。ビューごとの数は `CardView::n_actions`。
+pub const N_ACTIONS: usize = crate::view::ALL_VIEW.n_actions();
+
+/// 全カードのビューの各種類の行動番号の先頭（ACTION_START[k]..ACTION_START[k+1] が種類 k）。
+pub const ACTION_START: [usize; N_KINDS + 1] = {
+    let mut s = [0usize; N_KINDS + 1];
+    let mut k = 0;
+    while k <= N_KINDS {
+        s[k] = crate::view::ALL.action_start(k);
+        k += 1;
+    }
+    s
+};
+/// 全カードのビューの各種類の行動番号の区間の大きさ。
+pub const ACTION_BLOCKS: [usize; N_KINDS] = {
+    let mut s = [0usize; N_KINDS];
+    let mut k = 0;
+    while k < N_KINDS {
+        s[k] = ACTION_START[k + 1] - ACTION_START[k];
+        k += 1;
+    }
+    s
+};
 
 /// 行動の種類の名前（人が読む用・Python 用）。
 pub fn kind_name(k: u8) -> &'static str {
@@ -334,28 +461,9 @@ pub fn kind_name(k: u8) -> &'static str {
     }
 }
 
-/// 全行動の表（添字 = 行動番号）: (種類、ゾーン、カード ID、その他の引数)。
-/// - カード ID: カードを引数に持つ行動（A_HAND・A_ITEM・A_GRAVE・A_TO_ARS・A_PDECK・A_CHOOSE）はその ID（表に無い ID も
-///   番号としては並ぶ）、それ以外は -1。
-/// - ゾーン: A_CHOOSE のゾーン（Z_*）、それ以外は -1。
-/// - その他の引数: スロット（A_EQUIP・A_ALLY）、対象（A_TARGET）、ボタン、並び、効果 ID、A_ALT の組の番号。カードの行動と引数の無い行動は -1。
-/// - A_ALT はカード ID（効果の選択では効果のカード）と組の番号 1..=MAX_ALT。
-/// 方策の頭をカードの埋め込みで共有する設計（行動番号 → カード ID）に使う。対局の経路の外（確保あり）。
+/// 全カードのビューの行動の表（`CardView::action_table` を見よ）。
 pub fn action_table() -> Vec<(u8, i16, i16, i16)> {
-    (0..N_ACTIONS)
-        .map(|i| {
-            let a = Action::from_index(i);
-            let k = a.kind();
-            let arg = a.arg() as i16;
-            match k {
-                A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => (k, -1, arg, -1),
-                A_CHOOSE => (k, a.zone() as i16, a.card() as i16, -1),
-                A_ALT => (k, -1, a.card() as i16, a.alt_v() as i16),
-                A_EQUIP | A_ALLY | A_TARGET | A_BUTTON | A_ORDER | A_EFFECT | A_OPT => (k, -1, -1, arg),
-                _ => (k, -1, -1, -1),
-            }
-        })
-        .collect()
+    crate::view::ALL_VIEW.action_table()
 }
 
 /// 同じ名前の選択肢を状態の組に分ける（A_ALT の組の番号を数える。固定長・確保なし）。容量は合法手の上限と同じ
@@ -414,9 +522,8 @@ pub fn variant_action(v: u8, card: u8, base: Action) -> Option<Action> {
 /// 70 種類のプールでも 2 つの墓地で 2×(デッキの種類数) 程度。余裕を見て 128。
 pub const MAX_LEGAL: usize = 128;
 
-// カードを引数に持つ行動（A_HAND・A_ITEM・A_GRAVE・A_TO_ARS・A_PDECK、A_CHOOSE の下 7 ビット）はカード ID をそのまま引数に持つ。
-// カードの種類が MAX_CARD_ID を超えると別のカードと同じ番号になる（PR #1 レビュー 軽微1。v1.1 で 5 ビットから 7 ビットに広げた）
-const _: () = assert!(crate::cards_gen::N_CARDS <= MAX_CARD_ID, "カード ID が行動番号の 7 ビットに収まらない");
+// カードを引数に持つ行動の引数のカードは 8 ビット（案 6）。カード表は状態の上限（MAX_STATE_CARD_ID）に収まる
+const _: () = assert!(crate::cards_gen::N_CARDS <= MAX_CARD_ID + 1, "カード ID が行動の引数の 8 ビット（MAX_CARD_ID）を超える");
 
 /// 合法手の固定長バッファ。
 #[derive(Clone, Copy)]
@@ -485,5 +592,26 @@ impl Rng {
     #[inline]
     pub fn below(&mut self, n: usize) -> usize {
         ((self.next() >> 33) as usize) % n.max(1)
+    }
+}
+
+// 誘発の順番の鍵（u8）がカード ID と重ならないこと（状態のカード ID は 1..=MAX_STATE_CARD_ID）
+const _: () = assert!(crate::cards::v11_k3::ORDER_KEY_WG as usize > MAX_STATE_CARD_ID);
+const _: () = assert!(crate::cards::levia::ORDER_KEY_BD as usize > MAX_STATE_CARD_ID);
+const _: () = assert!(crate::cards::levia_k3::ORDER_KEY_INT as usize > MAX_STATE_CARD_ID);
+const _: () = assert!(crate::cards_gen::N_CARDS <= MAX_STATE_CARD_ID + 1);
+
+/// カード ID（u8 全部）の集合。256 ビットの bitset（確保なし）。カード ID をシフト量にした u128 は ID 128 以上で重なるので使わない。
+#[derive(Clone, Copy, Default)]
+pub struct CardSet([u64; 4]);
+
+impl CardSet {
+    #[inline]
+    pub fn has(&self, c: u8) -> bool {
+        self.0[(c >> 6) as usize] >> (c & 63) & 1 != 0
+    }
+    #[inline]
+    pub fn insert(&mut self, c: u8) {
+        self.0[(c >> 6) as usize] |= 1u64 << (c & 63);
     }
 }

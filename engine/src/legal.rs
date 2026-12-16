@@ -161,7 +161,7 @@ impl Game {
     #[inline]
     fn opt_alt_card(&self, o: Opt) -> u8 {
         if o.zone == Z_EFFECT {
-            crate::cards::effect_card(self.eff[o.idx as usize].id) & 0x7f
+            crate::cards::effect_card(self.eff[o.idx as usize].id)
         } else {
             self.opt_action_card(o)
         }
@@ -171,7 +171,7 @@ impl Game {
     #[inline]
     pub fn opt_base_action(&self, o: Opt) -> Action {
         if o.zone == Z_EFFECT {
-            Action::new(A_EFFECT, self.eff[o.idx as usize].id & 63) // v2 K1: 区間は 64（Fallen Herald 102 → 38）
+            Action::new(A_EFFECT, crate::effects::action_arg(self.eff[o.idx as usize].id)) // v2 K1: 区間は 64（Fallen Herald 102 → 38）
         } else {
             Action::choose(o.zone, self.opt_action_card(o))
         }
@@ -208,7 +208,7 @@ impl Game {
         if self.is_hidden_deck_top(o) {
             0
         } else {
-            self.opt_card(o) & 0x7f
+            self.opt_card(o)
         }
     }
 
@@ -224,8 +224,8 @@ impl Game {
         match o.zone {
             Z_MYHAND => self.p[me].hand.c[i],
             Z_MYDECK => self.p[me].deck.c[i],
-            Z_MYGRAVE => self.p[me].grave.c[i] & 0x7f,
-            Z_THEIRGRAVE => self.p[th].grave.c[i] & 0x7f,
+            Z_MYGRAVE => self.p[me].grave.c[i],
+            Z_THEIRGRAVE => self.p[th].grave.c[i],
             Z_MYITEMS => self.p[me].items.c[i],
             Z_THEIRITEMS => self.p[th].items.c[i],
             Z_MYALLY => self.p[me].allies[i].card,
@@ -236,7 +236,7 @@ impl Game {
             crate::cards::v11_k2::Z_OPT => o.idx, // v1.1 K2: OPT で見ているカード（ID そのもの）
             Z_MYARS => self.p[me].arsenal,
             crate::cards::levia_k2::Z_K2_MISC => o.idx, // v2 K2: 番号そのもの
-            crate::cards::levia_k2::Z_MYBANISH => self.p[me].banish.c[i] & 0x7f, // v2 K2
+            crate::cards::levia_k2::Z_MYBANISH => self.p[me].banish.c[i], // v2 K2
             crate::cards::levia_k3::Z_K3 => crate::cards::levia_k3::opt_card(self, o), // v2 K3
             _ => 0,
         }
@@ -253,7 +253,7 @@ impl Game {
             PH_P => {
                 // v2: 追加コストで手札を 1 枚捨てるカードの支払い中は、払い終えた後に手札が 1 枚残るピッチだけ
                 // （残らない筋は Talishar が巻き戻す = 行き止まり。tools/talishar/legal.php LegalStateAlive）
-                let keep = (strict && self.v2 && self.pend_from != F_EQUIP && self.pend_from != F_PLAY && cards::levia::requires_discard(self.pend_card)) as usize;
+                let keep = (strict && self.feat & FT_LEVIA != 0 && self.pend_from != F_EQUIP && self.pend_from != F_PLAY && cards::levia::requires_discard(self.pend_card)) as usize;
                 for &c in me.hand.as_slice() {
                     let pv = ci(c).pitch;
                     if pv > 0 {
@@ -303,13 +303,13 @@ impl Game {
                 if !strict && !out.is_empty() {
                     return;
                 }
-                if self.v2 {
+                if self.feat & FT_LEVIA_K2 != 0 {
                     cards::levia_k2::banish_moves(self, p, phase, main_ok, strict, shortcut, out); // v2 K2: 追放領域
                 }
                 // 墓地（watery grave）
                 if strict && self.has_effect(E_GRAVY, p) && me.chr[0].status != 0 {
-                    for (gi, &g) in me.grave.as_slice().iter().enumerate() {
-                        if g & FACE_DOWN != 0 || !ci(g).watery_grave {
+                    for (gi, (g, down)) in me.grave.iter_down().enumerate() {
+                        if down || !ci(g).watery_grave {
                             continue;
                         }
                         if cards::hand_playable(self, p, g, phase, main_ok, F_GY, strict) && !(shortcut && cards::is_shortcut_action(g, F_GY)) {
@@ -336,7 +336,7 @@ impl Game {
                             out.push(Action::new(A_ITEM, c));
                         }
                     }
-                    if self.v2 {
+                    if self.feat & FT_LEVIA_K2 != 0 {
                         cards::levia_k2::aura_moves(self, p, phase, strict, out); // v2 K2: オーラの起動（Gate to i'Arathael）
                     }
                     // Ally
@@ -501,7 +501,7 @@ impl Game {
                 self.play_card(c, F_PLAY, arg);
             }
             A_GRAVE => {
-                let Some(i) = self.p[pl].grave.find(arg) else { return };
+                let Some(i) = self.p[pl].grave.find_up(arg) else { return };
                 self.play_card(arg, F_GY, i as u8);
             }
             A_ARS_PLAY => {
@@ -560,7 +560,7 @@ impl Game {
             A_EFFECT => {
                 for i in 0..self.n_opts as usize {
                     let o = self.opts[i];
-                    if o.zone == Z_EFFECT && self.eff[o.idx as usize].id & 63 == arg {
+                    if o.zone == Z_EFFECT && crate::effects::action_arg(self.eff[o.idx as usize].id) == arg {
                         self.continue_dq(Lr::Mz(Z_EFFECT, o.idx));
                         return;
                     }
@@ -624,7 +624,7 @@ impl Game {
                     // 効果の元（$EffectContext）が Gravy Bones（ヒーロー、または同じ名前の今ターンの効果）で、選択肢が全部同じカードなら
                     // 先頭を自動で選ぶ（AI/PlayerMacros.php:351-380。$EffectContext は古い値が残る: trace g1030 #485）
                     let gravy_ctx = self.phase == PH_CHOOSEMZ
-                        && (self.ctx == GRAVY_BONES_SHIPWRECKED_LOOTER || self.ctx == CTX_EFFECT | E_GRAVY)
+                        && (self.ctx == GRAVY_BONES_SHIPWRECKED_LOOTER as u16 || self.ctx == CTX_EFFECT | E_GRAVY as u16)
                         && self.n_opts > 1
                         && {
                             let c0 = self.opt_card(self.opts[0]);
@@ -695,7 +695,7 @@ impl Game {
                 return false;
             } else if z == Z_MYGRAVE {
                 let me = &self.p[self.current as usize];
-                if me.grave.c[o.idx as usize] != me.grave.c[first.idx as usize] {
+                if me.grave.c[o.idx as usize] != me.grave.c[first.idx as usize] || me.grave.is_down(o.idx as usize) != me.grave.is_down(first.idx as usize) {
                     return false;
                 }
             }

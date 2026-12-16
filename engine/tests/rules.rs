@@ -161,7 +161,7 @@ fn gravy_needs_gold_and_loots() {
 #[test]
 fn gravy_watery_grave_from_graveyard() {
     let mut g = setup(&[SAWBONES_DOCK_HAND_YELLOW, AVAST_YE_BLUE], &[], &[], &[]);
-    g.p[0].grave.push(SAWBONES_DOCK_HAND_YELLOW);
+    g.p[0].grave.push(SAWBONES_DOCK_HAND_YELLOW, false);
     assert!(!is_legal(&g, Action::new(A_GRAVE, SAWBONES_DOCK_HAND_YELLOW)));
     g.add_graveyard(AVAST_YE_BLUE, 0, false);
     assert!(g.has_effect(E_GRAVY, 0));
@@ -357,7 +357,7 @@ fn blood_in_the_water_trigger_and_priority() {
 #[test]
 fn sunken_treasure_turns_face_down() {
     let mut g = setup(&[BACK_ALLEY_BREAKLINE_BLUE, TIP_THE_BARKEEP_BLUE], &[SUNKEN_TREASURE_BLUE], &[], &[]);
-    g.p[0].grave.push(RICHES_OF_TROPAL_DHANI_YELLOW);
+    g.p[0].grave.push(RICHES_OF_TROPAL_DHANI_YELLOW, false);
     act(&mut g, hand(BACK_ALLEY_BREAKLINE_BLUE));
     pay(&mut g);
     pass_until(&mut g, PH_B, 1);
@@ -365,7 +365,7 @@ fn sunken_treasure_turns_face_down() {
     act(&mut g, PASS);
     pass_until(&mut g, PH_MAYCHOOSEMZ, 1);
     act(&mut g, choose(Z_THEIRGRAVE, RICHES_OF_TROPAL_DHANI_YELLOW));
-    assert!(g.p[0].grave.c[0] & FACE_DOWN != 0);
+    assert!(g.p[0].grave.is_down(0));
     // 黄なら Gold
     assert_eq!(g.p[1].count_gold(), 1);
 }

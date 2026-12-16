@@ -139,7 +139,8 @@ fn salvage_face_down_gold() {
     assert_eq!(g.phase, PH_MAYCHOOSEMZ);
     assert_eq!(g.prompt_card, SEA_FLOOR_SALVAGE_BLUE);
     act(&mut g, Action::choose(Z_THEIRGRAVE, CHUM_FRIENDLY_FIRST_MATE_YELLOW));
-    assert_eq!(g.p[1].grave.c[1], CHUM_FRIENDLY_FIRST_MATE_YELLOW | FACE_DOWN);
+    assert_eq!(g.p[1].grave.c[1], CHUM_FRIENDLY_FIRST_MATE_YELLOW);
+    assert!(g.p[1].grave.is_down(1));
     assert_eq!(g.p[0].count_gold(), 1);
     assert_eq!(g.p[0].gold_created, 1);
 }

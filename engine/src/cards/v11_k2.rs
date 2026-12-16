@@ -6,12 +6,7 @@
 use super::*;
 
 // ---- 定数（K2 の範囲: E 40〜59、OP 170〜194、PH 24〜26、Z 12・13、A 16）----
-/// Jittery Bones（赤）の go again（効果の名前はカード ID: SEAShared.php:439-440）
-pub const E_JITTERY_RED: u8 = 40;
-/// Jittery Bones（黄）の go again
-pub const E_JITTERY_YELLOW: u8 = 41;
-/// Restless Bones（青）の go again
-pub const E_RESTLESS: u8 = 42;
+pub use crate::effects::v11_k2::*; // 今ターンの効果の ID（E_*）は宣言表 src/effects.rs
 
 /// FINDINDICES DECKTOPXREMOVE,2（デッキの上 2 枚を取り除いて選択肢にする。GameLogic.php:213-216、Deck.php:72-86）
 pub const OP_C_OPT_FIND: u8 = 170;
@@ -59,24 +54,6 @@ pub fn jittery_effect(c: u8) -> u8 {
 #[inline]
 pub fn is_my_effect(id: u8) -> bool {
     (E_JITTERY_RED..=E_RESTLESS).contains(&id)
-}
-
-pub fn effect_name(id: u8) -> &'static str {
-    match id {
-        E_JITTERY_RED => "jittery_bones_red",
-        E_JITTERY_YELLOW => "jittery_bones_yellow",
-        E_RESTLESS => "restless_bones_blue",
-        _ => "?",
-    }
-}
-
-pub fn effect_card(id: u8) -> u8 {
-    match id {
-        E_JITTERY_RED => JITTERY_BONES_RED,
-        E_JITTERY_YELLOW => JITTERY_BONES_YELLOW,
-        E_RESTLESS => RESTLESS_BONES_BLUE,
-        _ => 0,
-    }
 }
 
 // ---- プレイ時の効果（PlayAbility）----

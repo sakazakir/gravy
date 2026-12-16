@@ -21,7 +21,7 @@ import warnings
 import numpy as np
 import torch
 
-from .envs import action_table, add_cap_args, cap_kwargs, dims, make_env, obs_scale_vector
+from .envs import action_table, add_cap_args, cap_kwargs, deck_card_names, deck_files_card_names, dims, make_env, obs_scale_vector, view_names
 from .evaluate import RANDOM, play_match
 from .league import League
 from .model import Agent, net_from_config
@@ -59,6 +59,12 @@ def build_parser():
                     help="相手のリスト（--opps-meta の train の側）を自分側の基本のリストにも足す（探索の出発点になるリストの近傍も学習する）")
     ap.add_argument("--swap-pool", default=None, help="入れ替え候補のプールのファイル（カンマ区切りで複数可。既定は data/pool.txt,data/pool_v11.txt。対 Levia の 5 枚は data/pool_levia.txt を足したときだけ）")
     ap.add_argument("--deck-every", type=int, default=1, help="この反復ごとに分布を作り直す")
+    ap.add_argument("--card-view", default="all",
+                    help="gravy: 観測と行動番号のカードのビュー（案 2）。all = 全カード（既定。今までと同じ観測）、pool = この実行のデッキ"
+                         "（--decks・--deck-pool・--opps-meta の train の側・--opp-pool）と入れ替え候補（--swap-pool の本体・装備）＋トークン"
+                         "（小さい観測と行動で速い）、またはカードの名前の JSON の列のファイル。再開はチェックポイントのビューのまま")
+    ap.add_argument("--print-card-view", action="store_true",
+                    help="学習せず、この引数の --card-view（all なら全カード）のビューの名前の列を JSON で出して終わる（train.remap --view-json 用）")
     ap.add_argument("--envs", type=int, default=4096)
     ap.add_argument("--threads", type=int, default=2, help="VecEnv のスレッド数")
     ap.add_argument("--torch-threads", type=int, default=0, help="0 なら torch の既定")
@@ -133,6 +139,25 @@ def build_parser():
     ap.add_argument("--warn-gap", type=float, default=0.10, help="計っていない時間が実時間のこの割合を超えたら警告")
     ap.add_argument("--quiet", action="store_true")
     return ap
+
+
+DEFAULT_DECK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "decks", "gravy_best_1207.json")
+
+
+def resolve_card_view(args, dist=None) -> list:
+    """--card-view（pool かカードの名前の JSON のファイル）からビューのカードの名前の列（トークンはエンジンが足す）。
+    pool: --decks（無ければ既定のデッキ）と学習用デッキの分布（基本・相手のリスト・入れ替え候補・装備の候補）の全カード。"""
+    cv = args.card_view
+    if cv == "pool":
+        names = deck_files_card_names(args.decks or [DEFAULT_DECK])
+        if dist is not None:
+            names |= dist.card_names()
+        return sorted(names)
+    with open(cv, encoding="utf-8") as f:
+        v = json.load(f)
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        raise ValueError(f"--card-view {cv}: カードの名前の JSON の列")
+    return v
 
 
 def obs_version(kind: str):
@@ -330,18 +355,66 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
     np.random.seed(args.seed)
     random.seed(args.seed)
 
-    obs_dim, cobs_dim, n_actions = dims(args.env)
+    dist = None
+    if ck is not None and ck.get("deck_dist") is not None:
+        from .deck_dist import DeckDistribution
+
+        dist = DeckDistribution.from_config(ck["deck_dist"])  # デッキの中身はチェックポイントのもの
+    elif args.deck_pool or args.opp_pool or getattr(args, "opps_meta", None):
+        if args.env != "gravy":
+            raise ValueError("--deck-pool / --opp-pool / --opps-meta は gravy だけ")
+        if args.opp_pool and args.opps_meta:
+            raise ValueError("--opp-pool と --opps-meta は同時に使えない")
+        from .deck_dist import DeckDistribution, load_dir, load_opps_meta
+        from .decks import key as D_key
+
+        bases = load_dir(args.deck_pool) if args.deck_pool else load_dir(args.decks[0] if args.decks else
+                                                                         os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "decks", "gravy_best_1207.json"))
+        opp_w = None
+        if args.opps_meta:
+            if args.opps_split == "holdout":
+                raise ValueError("学習に holdout は使わない（最終確認用）")
+            opps, opp_w = load_opps_meta(args.opps_meta, args.opps_split)
+        else:
+            opps = load_dir(args.opp_pool) if args.opp_pool else []
+        if args.bases_from_opps:
+            have = {D_key(b) for b in bases}
+            bases = bases + [o for o in opps if D_key(o) not in have]
+        dist = DeckDistribution(bases, opps, args.swap_max, args.gear_swap, args.deck_variants, args.opp_frac,
+                                args.swap_pool, args.seed, opp_weights=opp_w, seats=args.deck_seats)
+    # カードのビュー（案 2）: 再開はチェックポイントのもの、新しく始めるときは --card-view から。all は env に渡さない（今までと同じ）
+    view = None
+    if ck is not None and ck["net_config"].get("card_view") is not None:
+        view = list(ck["net_config"]["card_view"])
+    elif args.env == "gravy" and (getattr(args, "card_view", None) or "all") != "all":
+        view = resolve_card_view(args, dist)
+    if getattr(args, "print_card_view", False):
+        names = view_names(resolve_card_view(args, dist) if args.card_view != "all" else None)
+        print(json.dumps(names, ensure_ascii=False))
+        return {"card_view": names}
+    if view is not None:
+        # この実行のデッキ（--decks・分布の全カード）がビューに入っているか（入っていないと VecEnv がデッキを拒否する）
+        have = set(view_names(view))
+        need = deck_files_card_names(args.decks or [DEFAULT_DECK]) | (dist.card_names() if dist is not None else set())
+        miss = sorted(need - have)
+        if miss:
+            raise ValueError(f"この実行のデッキ・入れ替え候補のカード {miss[:8]}{'…' if len(miss) > 8 else ''}（{len(miss)} 枚）が"
+                             "チェックポイントのカードのビューに無い。同じ引数に --print-card-view を付けてビューを JSON に書き、"
+                             "python3 -m train.remap SRC DST --view-json そのファイル で写してから --fresh-env で再開する")
+    obs_dim, cobs_dim, n_actions = dims(args.env, view)
     net_config = dict(obs_dim=obs_dim, cobs_dim=cobs_dim, n_actions=n_actions, width=args.width, depth=args.depth,
                       v_width=args.v_width, v_depth=args.v_depth, obs_scale=args.obs_scale,
-                      scale=obs_scale_vector(args.env), obs_version=obs_version(args.env), head=args.head,
-                      action_table=action_table(args.env).tolist() if args.head == "shared" else None, card_dim=args.card_dim)
+                      scale=obs_scale_vector(args.env, view=view), obs_version=obs_version(args.env), head=args.head,
+                      action_table=action_table(args.env, view).tolist() if args.head == "shared" else None, card_dim=args.card_dim)
+    if args.env == "gravy":
+        net_config["card_view"] = view_names(view)
     # 足す部品の設定は、使うときだけ入れる（無ければ今までと同じ設定の dict。部品を知らないコードでも読める）
     if args.res_blocks or args.v_res_blocks:
         net_config.update(res_blocks=args.res_blocks, v_res_blocks=args.v_res_blocks, res_expand=args.res_expand)
     if args.attn_dim:
         from .surgery import attn_config
 
-        net_config["attn"] = attn_config(args.env, args.attn_dim, args.attn_heads, args.attn_layers, args.attn_expand)
+        net_config["attn"] = attn_config(args.env, args.attn_dim, args.attn_heads, args.attn_layers, args.attn_expand, view=view)
     if ck:
         check_compat(ck["net_config"], net_config)
         # 型はチェックポイントのものを使う。引数（とチェックポイントの args）から作った型と違えば止める
@@ -370,34 +443,7 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
     opt = make_optimizer(agent, cfg)
     # --fresh-env で全局を最初から始めるときは、局の種に開始の反復を混ぜる（反復 1 と同じ配牌の列を繰り返さない）
     env_seed = args.seed + (int(ck.get("iter", 0)) if (ck and args.fresh_env) else 0)
-    env = make_env(args.env, args.envs, args.threads, env_seed, args.decks, **cap_kwargs(args))
-    dist = None
-    if ck is not None and ck.get("deck_dist") is not None:
-        from .deck_dist import DeckDistribution
-
-        dist = DeckDistribution.from_config(ck["deck_dist"])  # デッキの中身はチェックポイントのもの
-    elif args.deck_pool or args.opp_pool or getattr(args, "opps_meta", None):
-        if args.env != "gravy":
-            raise ValueError("--deck-pool / --opp-pool / --opps-meta は gravy だけ")
-        if args.opp_pool and args.opps_meta:
-            raise ValueError("--opp-pool と --opps-meta は同時に使えない")
-        from .deck_dist import DeckDistribution, load_dir, load_opps_meta
-        from .decks import key as D_key
-
-        bases = load_dir(args.deck_pool) if args.deck_pool else load_dir(args.decks[0] if args.decks else
-                                                                         os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "decks", "gravy_best_1207.json"))
-        opp_w = None
-        if args.opps_meta:
-            if args.opps_split == "holdout":
-                raise ValueError("学習に holdout は使わない（最終確認用）")
-            opps, opp_w = load_opps_meta(args.opps_meta, args.opps_split)
-        else:
-            opps = load_dir(args.opp_pool) if args.opp_pool else []
-        if args.bases_from_opps:
-            have = {D_key(b) for b in bases}
-            bases = bases + [o for o in opps if D_key(o) not in have]
-        dist = DeckDistribution(bases, opps, args.swap_max, args.gear_swap, args.deck_variants, args.opp_frac,
-                                args.swap_pool, args.seed, opp_weights=opp_w, seats=args.deck_seats)
+    env = make_env(args.env, args.envs, args.threads, env_seed, args.decks, **cap_kwargs(args), view=view)
     league = League(args.envs, args.league_frac, net_config, dev, args.league_size, args.snapshot_every, args.seed, args.amp)
     start = 1
     if ck:
@@ -426,7 +472,7 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
                   f"変種 {dist.n_variants}（入れ替え 0..{dist.swap_max}、装備 {dist.gear_swap}）→ 集合 {n_pool} 個", file=sys.stderr)
     buf = RolloutBuffer(cfg.n_steps, args.envs, obs_dim, cobs_dim, n_actions, dev)
     col = Collector(env, agent, buf, league)
-    eval_env = (make_env(args.env, args.eval_envs, args.threads, args.seed + 999_983, args.decks, **cap_kwargs(args))
+    eval_env = (make_env(args.env, args.eval_envs, args.threads, args.seed + 999_983, args.decks, **cap_kwargs(args), view=view)
                 if args.eval_every > 0 else None)
     log_path = os.path.join(args.out, "log.jsonl")
     if not ck and os.path.exists(log_path):

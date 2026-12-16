@@ -1,6 +1,6 @@
 // 自動生成（tools/gen_cards.py）。手で書き換えない。
 // カード ID は tools/gen_cards.py の POOLS の順（data/pool.txt → data/pool_v11.txt → data/pool_levia.txt）に 1 から。0 は「なし」。
-// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 127（types::MAX_CARD_ID）。
+// 既存のカードの ID は変えない（新しいカードは後ろに足す）。ID の上限は 250（types::MAX_CARD_ID）。
 #![allow(dead_code)]
 
 use crate::types::*;
@@ -121,6 +121,19 @@ pub const BLASMOPHET_THE_INSATIABLE_HUNGER: u8 = 108;
 pub const GATE_TO_IARATHAEL: u8 = 109;
 pub const VIGOR: u8 = 110;
 
+/// カードの処理のモジュール（FAMILY。data/card_family.txt の節の順。base = engine/src/cards/mod.rs が直接書くカード）
+pub const FAM_BASE: u8 = 0;
+pub const FAM_V11_K1: u8 = 1;
+pub const FAM_V11_K2: u8 = 2;
+pub const FAM_V11_K3: u8 = 3;
+pub const FAM_V11_K4: u8 = 4;
+pub const FAM_LEVIA: u8 = 5;
+pub const FAM_LEVIA_K1: u8 = 6;
+pub const FAM_LEVIA_K2: u8 = 7;
+pub const FAM_LEVIA_K3: u8 = 8;
+pub const N_FAM: usize = 9;
+pub const FAM_NAMES: [&str; N_FAM] = ["base", "v11_k1", "v11_k2", "v11_k3", "v11_k4", "levia", "levia_k1", "levia_k2", "levia_k3"];
+
 pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
     CardInfo { id: "gravy_bones_shipwrecked_looter", name: "Gravy Bones, Shipwrecked Looter", ty: TY_HERO, sub: SUB_NONE, pirate: true, necro: true, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 40, color: 0, class: CL_PIRATE | CL_NECRO, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
@@ -233,6 +246,42 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "blasmophet_the_insatiable_hunger", name: "Blasmophet, the Insatiable Hunger", ty: TY_TOKEN, sub: SUB_ALLY, pirate: false, necro: false, cost: -1, pitch: 0, power: 6, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 6, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "gate_to_iarathael", name: "Gate to i'Arathael", ty: TY_TOKEN, sub: SUB_AURA, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "vigor", name: "Vigor", ty: TY_TOKEN, sub: SUB_AURA, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
+];
+
+/// カード ID → 処理のモジュール（FAM_*）。u8 の全部（256）ぶんの表で、添字はカード ID そのもの（`game::family`。境界の確認が要らない）。
+pub static FAMILY: [u8; 256] = [
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_V11_K1,
+    FAM_V11_K1, FAM_V11_K4, FAM_V11_K2, FAM_V11_K3, FAM_V11_K3, FAM_V11_K2, FAM_V11_K3, FAM_V11_K1,
+    FAM_V11_K4, FAM_V11_K1, FAM_V11_K2, FAM_V11_K3, FAM_V11_K1, FAM_V11_K1, FAM_V11_K4, FAM_V11_K3,
+    FAM_V11_K3, FAM_V11_K2, FAM_V11_K2, FAM_V11_K2, FAM_V11_K2, FAM_V11_K2, FAM_V11_K2, FAM_V11_K2,
+    FAM_V11_K4, FAM_V11_K4, FAM_V11_K4, FAM_V11_K4, FAM_LEVIA_K1, FAM_LEVIA_K1, FAM_LEVIA, FAM_LEVIA,
+    FAM_LEVIA_K1, FAM_LEVIA_K2, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA_K2, FAM_LEVIA_K1, FAM_LEVIA_K2,
+    FAM_LEVIA, FAM_LEVIA_K1, FAM_LEVIA_K1, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA_K2, FAM_LEVIA_K2,
+    FAM_LEVIA_K2, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA_K2, FAM_LEVIA,
+    FAM_LEVIA_K2, FAM_LEVIA, FAM_LEVIA, FAM_LEVIA_K3, FAM_LEVIA_K3, FAM_LEVIA_K1, FAM_LEVIA_K1, FAM_LEVIA_K1,
+    FAM_LEVIA_K3, FAM_LEVIA_K1, FAM_LEVIA_K3, FAM_LEVIA_K1, FAM_LEVIA_K3, FAM_LEVIA_K1, FAM_LEVIA_K2, FAM_LEVIA_K3,
+    FAM_LEVIA_K3, FAM_LEVIA_K3, FAM_LEVIA_K3, FAM_LEVIA_K3, FAM_LEVIA_K2, FAM_LEVIA_K2, FAM_LEVIA_K3, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
+    FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE, FAM_BASE,
 ];
 
 /// 表にある Ally のカード（ID 順）。観測の Ally の one-hot の並び。

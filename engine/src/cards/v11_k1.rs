@@ -6,14 +6,7 @@
 use super::*;
 
 // ---- 今ターンの効果（E_*、K1 の範囲 16〜39）----
-pub const E_LOOT_H: u8 = 16; // loot_the_hold_blue: 次の Pirate の Ally の攻撃に「ヒーローに命中 → Gold、相手が 1 枚捨てる」
-pub const E_LOOT_A: u8 = 17; // loot_the_arsenal_blue: 次の Pirate の Ally の攻撃に「ヒーローに命中 → 相手のアーセナルを破壊、Gold」
-pub const E_LDE: u8 = 18; // last_ditch_effort_blue: この攻撃に +4（デッキ 0 枚でプレイしたとき）
-pub const E_PUPPETRY: u8 = 19; // skeletal_puppetry_blue: 次の Ally の攻撃に +1 と go again
-pub const E_PUP_PAID: u8 = 20; // skeletal_puppetry_blue-PAID: 代替コストを払った印（コストの計算で消える）
-pub const E_CS_BUFF: u8 = 21; // cheating_scoundrel_red-BUFF: 次の攻撃アクションカードに +3 と「攻撃時に wager」
-pub const E_CS_WAGER: u8 = 22; // cheating_scoundrel_red-WAGER: 次に wager に負けそうなとき、捨てて勝ちに変えてよい
-pub const E_CS_MARK: u8 = 23; // cheating_scoundrel_red: このリンクの wager の印（ResolveWagers で消える）
+pub use crate::effects::v11_k1::*; // 今ターンの効果の ID（E_*）は宣言表 src/effects.rs
 
 // ---- 決定キューの操作（OP_*、K1 の範囲 140〜169）----
 pub const OP_K1_MAYHAND: u8 = 140; // FINDINDICES HAND → MAYCHOOSEHAND（空なら PASS。p = 文脈のカード）
@@ -42,7 +35,7 @@ pub const TR_CS_WAGER: u8 = 11; // wager の勝敗（Layer.idx = 勝者 0/1）
 
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(c, LAST_DITCH_EFFORT_BLUE | LOOT_THE_HOLD_BLUE | LOOT_THE_ARSENAL_BLUE | SINK_BELOW_RED | SKELETAL_PUPPETRY_BLUE | CHEATING_SCOUNDREL_RED)
+    family(c) == FAM_V11_K1 // data/card_family.txt の [v11_k1]
 }
 
 #[inline]
@@ -53,31 +46,6 @@ pub fn is_my_effect(id: u8) -> bool {
 #[inline]
 pub fn is_my_op(op: u8) -> bool {
     (OP_K1_MAYHAND..=OP_K1_LOOTA_DO).contains(&op)
-}
-
-pub fn effect_name(id: u8) -> &'static str {
-    match id {
-        E_LOOT_H => "loot_the_hold_blue",
-        E_LOOT_A => "loot_the_arsenal_blue",
-        E_LDE => "last_ditch_effort_blue",
-        E_PUPPETRY => "skeletal_puppetry_blue",
-        E_PUP_PAID => "skeletal_puppetry_blue-PAID",
-        E_CS_BUFF => "cheating_scoundrel_red-BUFF",
-        E_CS_WAGER => "cheating_scoundrel_red-WAGER",
-        E_CS_MARK => "cheating_scoundrel_red",
-        _ => "?",
-    }
-}
-
-pub fn effect_card(id: u8) -> u8 {
-    match id {
-        E_LOOT_H => LOOT_THE_HOLD_BLUE,
-        E_LOOT_A => LOOT_THE_ARSENAL_BLUE,
-        E_LDE => LAST_DITCH_EFFORT_BLUE,
-        E_PUPPETRY | E_PUP_PAID => SKELETAL_PUPPETRY_BLUE,
-        E_CS_BUFF | E_CS_WAGER | E_CS_MARK => CHEATING_SCOUNDREL_RED,
-        _ => 0,
-    }
 }
 
 #[inline]

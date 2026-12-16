@@ -359,7 +359,7 @@ class PoolSearcher:
     def _step_fast(self, extra_obs, extra_mask):
         t0 = time.time()
         P, V, dl = self.pool.pump_only(self._ans_pol, self._ans_val)
-        OBS, COBS, A = self.pool.OBS_DIM, self.pool.COBS_DIM, self.pool.N_ACTIONS
+        OBS, COBS, A = self.pool.obs_dim, self.pool.cobs_dim, self.pool.n_actions
         nnz_guess, leg_guess = max(P * 160, 16), max(P * 8, 16)
         while True:
             b = dict(cols=self._arr("cols", nnz_guess, np.uint16), vals=self._arr("vals", nnz_guess, np.uint8),

@@ -32,13 +32,13 @@ def same(x, y):
 
 
 def test_dims_and_layout():
-    # 行動数はエンジンの表（types::action_table）の行数。数を直書きしない（カードの実装で種類が増えると変わる）。
-    # 番号の割り当ての関係: 種類は番号順に連続した区間、カードを引数に持つ種類の区間は カード ID の上限 ぶん、
-    # A_CHOOSE はゾーン（4 ビット = 16）× カード ID の上限。
+    # 行動数はエンジンの表（CardView::action_table）の行数。数を直書きしない（カードの実装で種類が増えると変わる）。
+    # 番号の割り当ての関係: 種類は番号順に連続した区間、カードを引数に持つ種類の区間は ビューのカードの区間（全カードのビューでは
+    # カード ID 0..表の枚数-1）ぶん、A_CHOOSE はゾーン（4 ビット = 16）× それ。
     t = g.action_table()
     assert t.shape == (E.N_ACTIONS, 4)
     assert (np.diff(t[:, 0]) >= 0).all()
-    mc = g.GRAVY_MAX_CARD_ID
+    mc = len(g.gravy_card_table())
     names = [g.gravy_action_name(i).split(":")[0] for i in range(E.N_ACTIONS)]
     for k in np.unique(t[:, 0]):
         rows = t[t[:, 0] == k]
@@ -52,8 +52,8 @@ def test_dims_and_layout():
             else:
                 assert len(rows) == mc and list(rows[:, 2]) == list(range(mc))
     assert names[0] == "pass" and "choose" in names
-    # カード表の枚数は ID の上限に収まる（行動番号はカード ID で引く）
-    assert len(g.gravy_card_table()) <= mc
+    # カード表の枚数は ID の上限に収まる（行動の引数のカードは 8 ビット）
+    assert len(g.gravy_card_table()) <= g.GRAVY_MAX_CARD_ID + 1
     lay = g.gravy_obs_layout()
     assert sum(n for _, n, _ in lay) == E.OBS_DIM
     assert sum(n for _, n, _ in g.gravy_critic_layout()) == E.COBS_DIM
@@ -258,7 +258,7 @@ def test_determinized_obs_and_determinize():
 
 
 def test_levia_rules_active_in_vecenv():
-    """PR #22 再レビュー R1: 席を入れ替える reset でも Game.v2 が立ち、Levia の処理（追放からのプレイ・Gate の起動）が
+    """PR #22 再レビュー R1: 席を入れ替える reset でも Game.feat（前の Game.v2）が立ち、Levia の処理（追放からのプレイ・Gate の起動）が
     合法手に出る。無作為の手で数百手が止まらずに進む。"""
     lev = os.path.join(ROOT, "data", "decks_levia", "levia_k2_b.json")
     e = E(64, 2, 7, decks=[lev, lev], max_decisions=3000)

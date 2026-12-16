@@ -9,12 +9,13 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | ファイル | 役割 |
 |---|---|
 | `src/game.rs` | 状態（`Game`・`Player`・`Layer`・`Effect` など）。全部固定長の POD（`Copy`）で、ヒープを持たない。ゾーン操作（墓地・アイテム・効果の出し入れ） |
-| `src/types.rs` | カード表の行（`CardInfo`）・行動（`Action` = 種類<<11 \| 引数、`N_ACTIONS` = 3260 の固定添字、`action_table()`）・`ActionList`・固定長の `Zone<N>` |
+| `src/types.rs` | カード表の行（`CardInfo`）・行動（`Action(u32)` = 種類<<16 \| 引数、全カードのビューの `N_ACTIONS` = 2852、`action_table()`）・`ActionList`・固定長の `Zone<N>` |
 | `src/know.rs` | 既知情報の追跡（デッキの上・下の既知、手札・デッキにあると知られているカード）。規則では読まない（観測と determinize 用） |
 | `src/config.rs` | 開始局面（シナリオ JSON・デッキ JSON から。未実装のカードは拒否）と `Game::new`、`determinize` |
 | `src/flow.rs` | 進行の本体。Talishar の決定キュー（`dq`、`OP_*` の継続フレーム）、層（`LK_*`）、優先権、プレイと支払い、チェイン・ダメージ・リンクの終わり・ターンの終わり |
 | `src/legal.rs` | 合法手の列挙（`legal`）、行動の適用（`apply`）、自動処理（`macros` = Talishar の ProcessMacros）。`step` = `apply` + `macros` |
 | `src/cards/mod.rs` | カード固有の部分（直書き）。プレイできるか、能力の種類、プレイ・解決・誘発・ヒット時の効果、カード固有の DQ 操作（`OP_C_*`、100 以上） |
+| `src/effects.rs` | 今ターンの効果の ID（`E_*`）の宣言表。定数・`effect_name`・`effect_card`・観測の区間の並び・ダメージを防ぐ効果の印をここから作る（下の「効果の足し方」） |
 | `src/cards_gen.rs` | カードの静的データ（生成物。`tools/gen_cards.py` が `data/pool.txt`＋`data/pool_v11.txt` と `data/cards.json` から作る） |
 | `src/obs.rs` | 観測の符号化（版 3。方策用と critic 用） |
 | `src/snapshot.rs` | 照合用: runner.php と同じ形の Snapshot、`snapshot_x`（state.x の一部）、行動の正規化入力。対局の経路では使わない |
@@ -25,6 +26,7 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | `tools/lockstep_mods/*.py` | lockstep の開始局面（と方策）の差し替え: deckout・lowlife・many・wg・defend（PR #1 の第三者レビューの道具） |
 | `src/bin/stepper.rs` | デバッグ用: 手順を流して各手の状態を出す |
 | `tests/rules.rs` | 規則ごとの単体テスト |
+| `src/view.rs` | カードのビュー `CardView`（案 2: 観測のカードの区間と行動番号をその学習のカードの集合だけで作る。ローカル番号の表、`index`・`from_index`・`n_actions`・`action_table`） |
 | `tests/actions.rs` | 行動番号・行動の表・カード表（implemented）のテスト |
 | `tests/know.rs` | 既知情報の追跡と観測 v2 の既知情報・determinize のテスト |
 | `tests/obs.rs` | 観測（区間の表、隠れ情報と相手のリストの漏れ、席の対称性） |
@@ -61,6 +63,11 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 | `begin_end_phase_triggers` | 終了フェイズの誘発 | |
 | `exec_op` | カード固有の DQ 操作 | `OP_C_*` を足して `add_dq` で積む |
 
+カードごとの振り分けは `game::family(c)`（`cards_gen::FAMILY`、`data/card_family.txt` から生成。`FAM_*`）で 1 回 match する
+（`play_ability`・`process_trigger`・`pay_zone_costs`・`equip_playable` の v2 の分・`hand_playable` の v2 の分）。
+各モジュールの `is_mine(c)` は `family(c) == FAM_<モジュール>` を引くだけ。1 枚のカードは 1 つのモジュールにだけ入る
+（`tests/actions.rs` の `card_family_matches_old_is_mine`）。
+
 手順:
 
 1. Talishar の該当箇所を読み、どの入口に当たるかを決める（Talishar のコードは写さず、自分の言葉で書く）。
@@ -69,11 +76,43 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
 4. 根拠の `ファイル:行` をコメントに書き、`tests/fixes.rs`（記録のずれ）か `tests/rules.rs`（規則）にテストを 1 つ足す。
 5. `cargo test --release -q`、`selfplay`、`replay` を通す。
 
+新しいモジュール（新しいヒーローのカードの束）を足すとき:
+
+1. `src/cards/<名前>.rs` を作り、`src/cards/mod.rs` に `pub mod <名前>;`。
+2. `data/card_family.txt` の末尾に `[<名前>]` の節とカード ID を足し、`python3 tools/gen_cards.py`（`FAM_<名前>` が次の番号で生成される。
+   既存の節の順は変えない）。`is_mine` を書くなら `family(c) == FAM_<名前>`。
+3. `src/cards/mod.rs` の入口のうち、そのモジュールが持つものだけ `match family(c)` に `FAM_<名前> => <名前>::関数(..)` を 1 行足す
+   （持たない入口は既定の `_ => {}`・`false`・`None` に落ちる）。
+4. カードに依らない処理（攻撃の始まり・ヒット時・終了フェイズなどで効果を見て回るもの）を足すなら、`game.rs` に `FT_<名前>` の
+   ビットを足して、呼ぶ所を `if g.feat & FT_<名前> != 0` で囲み、`cards::FAM_FEAT[FAM_<名前>]` にそのビット（とトークン・効果を
+   作る先のモジュールのビット）を書く。ミラーの道に新しい処理を混ぜない（`g.feat == 0` の局は今までどおり）。
+5. `tests/actions.rs` の `card_family_matches_old_is_mine` は前の `is_mine` の写しなので、新しいモジュールの行を足す。
+
+## 今ターンの効果の足し方（effects.rs）
+
+効果（`g.add_effect(E_*, …)` で置くもの）を足すときは `src/effects.rs` の `effects!` の、そのカードのモジュールの `mod` に 1 行足すだけでよい:
+
+```rust
+/// 説明（Talishar の根拠の ファイル:行）
+E_FOO = 46, "foo_card_red-BUFF", FOO_CARD_RED, K3("eff.foo");
+```
+
+- 左から 定数名・ID・Talishar の効果の名前（`effect_name`）・元のカード（`effect_card`、cards_gen の定数）・観測の区間（と観測の名前）。
+  ダメージを防ぐ効果（PROCESSDAMAGEPREVENTION で A_EFFECT から選ぶ）は末尾に `, prevent`。
+- 定数は `effects::<mod>` に出来て、`game.rs`（`base`）・`cards/<mod>.rs` が `pub use` するので、今までの `levia_k3::E_FOO` のままで使える。
+  効果の処理（攻撃 +n など）は今までどおりそのカードのモジュールに書く（`combat_effect_active` などの入口が要るならそこも）。
+- ID は 1..=250 で空いているもの（モジュールごとの範囲はモジュールの冒頭）。**既存の ID・行の順は変えない**（観測と行動番号が変わる）。
+  ID の重複、`prevent` どうしで A_EFFECT の引数（ID の下 6 ビット、区間 64）が重なる、名前の付け忘れはコンパイル時に止まる。
+- 観測: `G`・`V2`・`K1`・`K3` の区間に足すと、その区間の末尾（表の順）に 1 つ増え OBS_DIM が変わる（学習のチェックポイントと合わなくなる。
+  `tests/effects.rs` の固定値を測り直す）。`K2` は obs.rs の v2 K2 の区間が個別に数えるので、そこにも足す。
+- `tests/effects.rs` が観測の区間（名前・長さ・並び）・OBS_DIM・全 ID の `effect_name`・`effect_card` を表にする前の値と比べる。
+  観測を変える PR ではここの固定値を更新し、PR 本文に書く。
+
 ## カード表（cards_gen.rs）
 
 - `python3 tools/gen_cards.py` が `data/cards.json` から作る（`--dump` で先に Talishar からスタッツを取り直す。`implemented` は残る）。
 - カード ID は `data/pool.txt`（v1、ID 1..=30）→ `data/pool_v11.txt`（v1.1 の 29 枚、31..=59）の順。**既存の ID は変えない**（新しいカードは後ろに足す）。
-  上限は 127（`types::MAX_CARD_ID` = 128。墓地の裏向きの印が ID の最上位ビット 0x80 を使う）。
+  上限は 250（`types::MAX_CARD_ID`。裏向きの印は DZone の bitset、行動の引数のカードは 8 ビット。251..=255 は誘発の順番の鍵）。
 - `CardInfo` の静的な情報: 種類（`ty`）・サブタイプ（`sub`: 装備の部位 Head/Off-Hand/Chest/Arms/Legs、Item、Ally、Aura、Gem）・クラス（`class` の
   `CL_PIRATE`・`CL_NECRO`・`CL_GENERIC`、`pirate`・`necro`）・色（`color`、ピッチ値から）・コスト・ピッチ・力・防御・go again・watery grave・
   high tide・blade break・battleworn・temper・legendary・Ally の体力・`implemented`。
@@ -82,33 +121,39 @@ Talishar（コミット b34ad12b）と判断点まで 1:1 で同じに動くこ�
   カードを実装したら `data/cards.json` の `implemented` を true にして生成し直す。
 - カードが作るトークンもプールに入れる（今のプールで作られるのは Gold と Goldkiss Rum。どちらも表にある）。
 
-## 行動番号（Action::index、N_ACTIONS = 3260）
+## 行動番号（CardView::index。全カードのビューで N_ACTIONS = 2852）
 
-`Action(u16)` = 種類（5 ビット）<<11 | 引数（11 ビット）。番号は種類ごとの区間（`types::ACTION_BLOCKS`・`ACTION_START`）で、区間の大きさは
-カード ID の上限（128）などの固定の上限なので、**プールが増えても番号は変わらない**。種類を足すときは後ろに足す。
+`Action(u32)` = 種類（16 ビット）<<16 | 引数（16 ビット）。A_CHOOSE の引数は ゾーン(4 ビット)<<8 | カード(8 ビット)、A_ALT は (組の番号 − 1)<<8 | カード。
+規則の経路（legal・apply）は `Action`（グローバルのカード ID）だけを使い、行動番号（方策の logits の添字）はビュー（`src/view.rs` の `CardView`、
+その学習で使うカードの集合）の関数 `view.index(a)`・`view.from_index(i)`・`view.n_actions()`・`view.action_table()`。番号は種類ごとの区間で、
+カードを引数に持つ種類（下の表で「カード」）の区間の大きさは ビューのカードの区間 `card_block()` = 幅 + 1（ローカル番号 0 = カード ID 0、
+1..=n = ビューのカードを ID 順、ビューが全カードでなければ n+1 = 「その他」）× ゾーンの数・組の数。他の種類の区間は固定（`types::FIXED_BLOCKS`）。
+`Action::index()`・`from_index()`・`types::N_ACTIONS`・`ACTION_START`・`ACTION_BLOCKS` は全カードのビュー（`view::ALL_VIEW`、ローカル番号 = カード ID）のもの。
+**カードを表に足すと全カードのビューの番号は変わる**（学習はビューの番号で、チェックポイントの net_config にビューのカードの名前を残し、train/remap.py が写す）。
+下の表は全カードのビュー（カード ID 0..=110、区間 111）の値。
 
 | 種類 | 番号 | 区間の大きさ | 引数 |
 |---|---|---|---|
 | `A_PASS` | 0 | 1 | なし |
-| `A_HAND` | 1..=128 | 128 | カード ID（番号 = 1 + ID） |
-| `A_EQUIP` | 129..=136 | 8 | 装備スロット（0 ヒーロー、1..5） |
-| `A_ITEM` | 137..=264 | 128 | カード ID |
-| `A_ALLY` | 265..=296 | 32 | Ally のスロット（`MAX_ALLY` = 24。番号は 32 ぶん空ける） |
-| `A_GRAVE` | 297..=424 | 128 | カード ID |
-| `A_ARS_PLAY` | 425 | 1 | なし |
-| `A_TO_ARS` | 426..=553 | 128 | カード ID |
-| `A_PDECK` | 554..=681 | 128 | カード ID |
-| `A_YES` / `A_NO` | 682 / 683 | 1 / 1 | なし |
-| `A_CHOOSE` | 684..=2731 | 16×128 | ゾーン（`Z_*`、4 ビット）×128 + カード ID。裏向きで出る「デッキの上を破壊」（Jittery 系・Blood in the Water の MYDECK-0）だけはカード 0（`Game::opt_action_card`。カードを番号に入れるとマスクから自分のデッキの上が分かる）。v2: ゾーン 11 = 自分の追放（優先権のある判断点では追放からのプレイ mode 14、選択では MYBANISH）、13 = 追放からプレイする許可のボタン（カードの欄が `levia_k2::MODE_*`）、15 = K3 の選択（THEIRBANISH・THEIRAURAS など）。16 個のゾーンは全部埋まった |
-| `A_TARGET` | 2732..=2763 | 32 | 0 ヒーロー、1+相手の Ally スロット |
-| `A_BUTTON` | 2764..=2771 | 8 | ボタン（`BTN_*`） |
-| `A_ORDER` | 2772..=2803 | 32 | 誘発の並びの番号 |
-| `A_EFFECT` | 2804..=2867 | 64 | 今ターンの効果 ID（`E_*`） |
-| `A_OPT` | 2868..=2875 | 8 | OPT（Eye of Ophidia）の並べ方: 並びの番号×3 + 上に置く枚数 |
-| `A_ALT` | 2876..=3259 | 3×128 | v2: 同じ名前で状態の違う選択肢の 2〜4 組目。(組の番号 − 1)×128 + カード ID（効果の選択では効果のカード）。対象は追放からのプレイ・追放のカードの選択（MYBANISH・Circlet の THEIRBANISH）・今ターンの効果の選択。1 組目は今までの `A_CHOOSE`・`A_EFFECT`。正規化入力は 1 組目の形に `"i"`（その組の最初の追放の位置・効果の添字）を足したもの（legal.php `LegalSplitClasses`） |
+| `A_HAND` | 1..=111 | 111 | カード（番号 = 1 + ローカル番号） |
+| `A_EQUIP` | 112..=119 | 8 | 装備スロット（0 ヒーロー、1..5） |
+| `A_ITEM` | 120..=230 | 111 | カード |
+| `A_ALLY` | 231..=262 | 32 | Ally のスロット（`MAX_ALLY` = 24。番号は 32 ぶん空ける） |
+| `A_GRAVE` | 263..=373 | 111 | カード |
+| `A_ARS_PLAY` | 374 | 1 | なし |
+| `A_TO_ARS` | 375..=485 | 111 | カード |
+| `A_PDECK` | 486..=596 | 111 | カード |
+| `A_YES` / `A_NO` | 597 / 598 | 1 / 1 | なし |
+| `A_CHOOSE` | 599..=2374 | 16×111 | ゾーン（`Z_*`、4 ビット）×111 + カード。裏向きで出る「デッキの上を破壊」（Jittery 系・Blood in the Water の MYDECK-0）だけはカード 0（`Game::opt_action_card`。カードを番号に入れるとマスクから自分のデッキの上が分かる）。v2: ゾーン 11 = 自分の追放（優先権のある判断点では追放からのプレイ mode 14、選択では MYBANISH）、13 = 追放からプレイする許可のボタン（カードの欄が `levia_k2::MODE_*`）、15 = K3 の選択（THEIRBANISH・THEIRAURAS など）。16 個のゾーンは全部埋まった |
+| `A_TARGET` | 2375..=2406 | 32 | 0 ヒーロー、1+相手の Ally スロット |
+| `A_BUTTON` | 2407..=2414 | 8 | ボタン（`BTN_*`） |
+| `A_ORDER` | 2415..=2446 | 32 | 誘発の並びの番号 |
+| `A_EFFECT` | 2447..=2510 | 64 | 今ターンの効果 ID（`E_*`） |
+| `A_OPT` | 2511..=2518 | 8 | OPT（Eye of Ophidia）の並べ方: 並びの番号×3 + 上に置く枚数 |
+| `A_ALT` | 2519..=2851 | 3×111 | v2: 同じ名前で状態の違う選択肢の 2〜4 組目。(組の番号 − 1)×111 + カード（効果の選択では効果のカード）。対象は追放からのプレイ・追放のカードの選択（MYBANISH・Circlet の THEIRBANISH）・今ターンの効果の選択。1 組目は今までの `A_CHOOSE`・`A_EFFECT`。正規化入力は 1 組目の形に `"i"`（その組の最初の追放の位置・効果の添字）を足したもの（legal.php `LegalSplitClasses`） |
 
-`types::action_table()` は全番号の（種類、ゾーン or -1、カード ID or -1、その他の引数 or -1）を返す（方策の頭をカードの埋め込みで共有するため）。
-`Action::new(kind, arg)`（引数 8 ビット）・`Action::choose(zone, card)`・`a.kind()`・`a.arg()`（u16）・`a.zone()`・`a.card()`。
+`view.action_table()` は全番号の（種類、ゾーン or -1、カードのローカル番号 or -1、その他の引数 or -1）を返す（方策の頭をカードの埋め込みで共有するため。
+全カードのビューではローカル番号 = カード ID）。`Action::new(kind, arg)`（引数 8 ビット）・`Action::choose(zone, card)`・`Action::alt(v, card)`・`a.kind()`・`a.arg()`（u16）・`a.zone()`・`a.card()`。
 合法手のバッファ `ActionList` は 128 手まで（選択肢は (ゾーン, カード) で重ならないので、70 種類のプールの両方の墓地でも足りる見込み。溢れたら debug で止まる）。
 
 ゾーンの上限: 手札 24、デッキ 80（CC のデッキ 60〜80 枚）、墓地 96、選択肢 192、ピッチ 16、追放 96（v2 で 16 から。Levia はデッキの大半を
@@ -154,16 +199,18 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
   乱数は状態の中の `rng`。`Game.rig` に値があればそれを使う（replay が次の行から読んで入れる。シャッフルの `set_deck_order` と同じ考え方。
   使わなかった値は `step` の終わりに捨てる）。
 - **大きさ**: `Game` は 2696 → 2960 バイト（追放 16 → 96 枚、印の bitset 2 つ、class state 7 つ、`Rig`）。
-- **`Game.v2`**: 開始局面（Config）に v2 のカード（ID > `N_V11`）が 1 枚でもあれば真。v2 の誘発・判定はこれが真の局だけ呼ぶ
-  （ミラーの速さ。v2 のカードは局の途中で増えない）。
+- **`Game.feat`**（前の `Game.v2`）: 局で働きうる処理のビット（`game::FT_*`: `FT_LEVIA`・`FT_GRAVE_BANISH`・`FT_BLOOD_DEBT`・
+  `FT_LEVIA_K1`〜`K3`）。開始局面（Config）の全カードの family から `cards::FAM_FEAT` で立てる（`Config` の `SideConfig::feat`、
+  pyenv の席の入れ替えは `DeckPool.feat` の和）。ビットの無い処理は呼ばない（ミラーは 0。Gravy 側が K3 のカードだけの局は
+  `FT_LEVIA_K3` だけ）。カードやトークンは局の途中で増えるが、作るカードのモジュールに作られる側のビットも立てる（K1 → K2 の Gate・Hunger）。
 
-## 観測の版（obs.rs、OBS_VERSION = 5）
+## 観測の版（obs.rs、OBS_VERSION = 6）
 
 - 版 2: カードの種類の次元を表の枚数 `NC`（= 69）に、Ally・装備の one-hot を表の Ally（11 種）・ヒーローと装備（15 種）に。
   **相手のデッキリストは知らない前提**: 版 1 の `op.cards.unseen`（相手の手札＋デッキ＋裏向きアーセナルの合計の内訳）を外し、
   既知情報（`me.known_deck_top0..3`、`op.known_deck_top0..3`、`{me,op}.known.{deck,hand,hidden}`、`{me,op}.kn.top_pub`・`bot_pub`、`op.kn.top_own`）を足した。
   critic 用（`write_critic_extra`）は相手の手札・裏向きアーセナル・デッキの内訳と両者のデッキの上 4 枚（隠れ情報）。
-- 版 3（v1.1）: フェイズの one-hot を 25 に（CHOOSETRIGGERS 21、OPT 24）、今ターンの効果を表 `EFF_IDS`（27 種。v1.1 のカードの効果を含む）で引き、
+- 版 3（v1.1）: フェイズの one-hot を 25 に（CHOOSETRIGGERS 21、OPT 24）、今ターンの効果を表 `EFF_IDS`（27 種。v1.1 のカードの効果を含む。今は effects.rs の区間 G）で引き、
   Give No Quarter の残り回数（`eff.gnq_left`）を足した。Ally のスロットを 24 に、Ally の +1 力カウンター（`ally.power`）、攻撃対象の区間を
   ヒーロー＋24 スロットに、今ターンに引いた枚数（`drawn`）、OPT で自分が見ているカード（`me.opt_seen0/1`）。
   プール 59 枚で OBS_DIM 3611、COBS_DIM 657。表に入らないフェイズ・効果は `obs::uncovered` が見つける（selfplay の不変量）。
@@ -174,7 +221,13 @@ tests/know.rs・selfplay）、既知情報の不変量。相手が自分のデ�
   （14 = 13 種＋その他）。末尾に K1（`k1.{me,op}.`: Consuming Lash・Fallen Herald の効果と軽減の残り、6）、K2（`k2.`: Horror・Soul Harvest・
   Gate・Hunger の効果、追放からプレイできる数、Gate の数、複数選択、追放からのプレイ・攻撃、20）、K3（`v2k3.`: Bellow・Exorcism・Flexors の
   効果、Flexors の破壊予定、Base of the Mountain の追放の数、Vigor の数、Exorcism、13）の区間。OBS_DIM 5808、COBS_DIM 1218。
-- カードを表に足すと `NC` が増えて後ろの区間の位置がずれ、`OBS_DIM` が変わる（ID 順なので、新しいカードは各カードの区間の末尾に入る）。
+- 版 6（案 2・6）: カードの区間（`cards`・カードの one-hot）の幅と Ally・装備の one-hot を、ビュー（`CardView`。その学習のデッキ＋入れ替え候補＋
+  トークン）のカードだけにした（`obs_dim(&view)`・`cobs_dim(&view)`・`obs_layout_view(&view)`・`critic_layout_view(&view)`・`seg_kinds`）。
+  ビューに無いカードは（ありえない設定）debug では止まり、release では「その他」（カードの区間の末尾、全カードのビューには無い）に数える。
+  全カードのビューの観測は版 5 と同じ（OBS_DIM 5808、COBS_DIM 1218。selfplay のハッシュが同じ）。ミラーのプール
+  （data/decks/mirror_1207、トークン込み 53 枚）のビューは OBS_DIM 3568、COBS_DIM 602、行動 1508
+  （`cargo test --release --test obs -- --ignored --nocapture bench_encode_view`）。
+- カードを表に足すと `NC` が増えて全カードのビューの後ろの区間の位置がずれ、`OBS_DIM` が変わる（ID 順なので、新しいカードは各カードの区間の末尾に入る）。
   学習済みのネットを引き継ぐときは `obs_layout()` の区間の名前と ID 順で重みを写す。区間の種類・意味を変えたときは版を上げる。
 
 ## 使い方

@@ -61,7 +61,7 @@ pub const MODE_GATE: u8 = 0;
 pub const MODE_HORROR: u8 = 1;
 pub const MODE_HUNGER: u8 = 2;
 pub const MODE_PAY: u8 = 3;
-const MODE_NAMES: [&str; 4] = ["Gate_to_iArathael", "Shadowrealm_Horror", "Blasmophet_the_Insatiable_Hunger", "Pay_resources"];
+pub const MODE_NAMES: [&str; 4] = ["Gate_to_iArathael", "Shadowrealm_Horror", "Blasmophet_the_Insatiable_Hunger", "Pay_resources"];
 
 // ---- フェイズ（28〜33）----
 /// MULTICHOOSEDISCARD（Soul Harvest）。Talishar は 6 枚の組を 1 回の入力（mode 19）で選ぶ。エンジンは行動の表を
@@ -72,51 +72,11 @@ pub const PH_K2_MULTI: u8 = 28;
 const ZM_PICKED: u8 = 0xF0;
 
 // ---- 今ターンの効果（110〜125）----
-/// "shadowrealm_horror_red-BUFF"（+1。MSTCards.php:2095,2103）
-pub const E_HORROR_BUFF: u8 = 110;
-/// "shadowrealm_horror_red-GOAGAIN"（MSTCards.php:2096,2107）
-pub const E_HORROR_GA: u8 = 111;
-/// "shadowrealm_horror_red-PLAY"（追放した 3 枚のうち 1 枚をプレイできる。MONBrute.php:93-96）。uid = 追放領域の位置 | 枚数<<8
-pub const E_HORROR_PLAY: u8 = 112;
-/// "soul_harvest_blue-n"（n = 1..6、+n。MONCards.php:3675,3684）。ID は E_SOUL1 + n - 1
-pub const E_SOUL1: u8 = 113;
-pub const E_SOUL6: u8 = 118;
-
-/// "gate_to_iarathael"（追放領域の 1 枚をプレイできる。IARCards.php:903-950）。uid = 追放領域の位置 | 1<<8
-pub const E_GATE: u8 = 119;
-/// "blasmophet_the_insatiable_hunger"（追放領域の Blood Debt の A・AA を 1 回プレイできる。IARCards.php:1444-1506）。uid = その Ally の uid
-pub const E_HUNGER: u8 = 120;
+pub use crate::effects::levia_k2::*; // 今ターンの効果の ID（E_*）は宣言表 src/effects.rs
 
 #[inline]
 pub fn is_my_effect(id: u8) -> bool {
     (110..=125).contains(&id)
-}
-
-pub fn effect_name(id: u8) -> &'static str {
-    match id {
-        E_HORROR_BUFF => "shadowrealm_horror_red-BUFF",
-        E_HORROR_GA => "shadowrealm_horror_red-GOAGAIN",
-        E_HORROR_PLAY => "shadowrealm_horror_red-PLAY",
-        E_GATE => "gate_to_iarathael",
-        E_HUNGER => "blasmophet_the_insatiable_hunger",
-        113 => "soul_harvest_blue-1",
-        114 => "soul_harvest_blue-2",
-        115 => "soul_harvest_blue-3",
-        116 => "soul_harvest_blue-4",
-        117 => "soul_harvest_blue-5",
-        118 => "soul_harvest_blue-6",
-        _ => "?",
-    }
-}
-
-pub fn effect_card(id: u8) -> u8 {
-    match id {
-        E_HORROR_BUFF | E_HORROR_GA | E_HORROR_PLAY => SHADOWREALM_HORROR_RED,
-        E_SOUL1..=E_SOUL6 => SOUL_HARVEST_BLUE,
-        E_GATE => GATE_TO_IARATHAEL,
-        E_HUNGER => BLASMOPHET_THE_INSATIABLE_HUNGER,
-        _ => 0,
-    }
 }
 
 /// CombatEffectActive（攻撃に当たり、CleanUpCombatEffects で消える）: Horror の BUFF・GOAGAIN（MSTCards.php:2099-2101）と
@@ -162,20 +122,7 @@ pub const TR_K2_GRAVE: u8 = 51;
 /// この担当が実装したカード。
 #[inline]
 pub fn is_mine(c: u8) -> bool {
-    matches!(
-        c,
-        DEADWOOD_RUMBLER_BLUE
-            | BEAST_WITHIN_YELLOW
-            | DOOMSDAY_BLUE
-            | BLASMOPHET_THE_SOUL_HARVESTER
-            | SOUL_HARVEST_BLUE
-            | SHADOWREALM_HORROR_RED
-            | PULL_FROM_BEYOND_BLUE
-            | RITES_OF_NIGHTFALL_BLUE
-            | GOREMASS_SUMMONING_BLUE
-            | BLASMOPHET_THE_INSATIABLE_HUNGER
-            | GATE_TO_IARATHAEL
-    )
+    family(c) == FAM_LEVIA_K2 // data/card_family.txt の [levia_k2]
 }
 
 #[inline]
@@ -226,7 +173,7 @@ pub fn hand_playable(g: &Game, p: u8, c: u8, phase: u8, main_ok: bool, from: u8,
 
 #[inline]
 fn grave_face_up(g: &Game, p: u8) -> usize {
-    g.p[p as usize].grave.as_slice().iter().filter(|&&c| c & FACE_DOWN == 0).count()
+    g.p[p as usize].grave.len() - g.p[p as usize].grave.n_down()
 }
 
 /// PH_K2_MULTI の合法手: まだ選んでいないカードのうち、直前に選んだカード以上の ID で、そこから先の残りで 6 枚に届くもの。
@@ -237,20 +184,20 @@ pub fn legal_multi(g: &Game, out: &mut ActionList) {
     for o in opts {
         if o.zone == ZM_PICKED {
             picked += 1;
-            last = last.max(g.p[g.current as usize].grave.c[o.idx as usize] & 0x7f);
+            last = last.max(g.p[g.current as usize].grave.c[o.idx as usize]);
         }
     }
     let need = 6usize.saturating_sub(picked);
-    let mut seen = 0u128;
+    let mut seen = CardSet::default();
     for o in opts {
         if o.zone != Z_MYGRAVE {
             continue;
         }
         let c = g.opt_card(*o);
-        if c < last || seen >> c & 1 != 0 {
+        if c < last || seen.has(c) {
             continue;
         }
-        seen |= 1u128 << c;
+        seen.insert(c);
         let avail = opts.iter().filter(|x| x.zone == Z_MYGRAVE && g.opt_card(**x) >= c).count();
         if avail >= need {
             out.push(Action::choose(Z_MYGRAVE, c));
@@ -347,7 +294,7 @@ fn window_effect(g: &Game, p: u8, id: u8, pos: usize) -> Option<usize> {
 pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
     let me = &g.p[p as usize];
     let c = me.banish.c[pos];
-    if c & FACE_DOWN != 0 {
+    if me.banish.is_down(pos) {
         return 0;
     }
     let info = ci(c);
@@ -392,21 +339,21 @@ pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, sho
     if g.n_eff == 0 && me.ban_tt == 0 {
         return;
     }
-    let mut checked = 0u128; // カードごとにプレイできるかを 1 回だけ調べる
-    let mut ok = 0u128;
+    let mut checked = CardSet::default(); // カードごとにプレイできるかを 1 回だけ調べる
+    let mut ok = CardSet::default();
     let mut vs = VariantSet::default();
     for pos in 0..me.banish.len() {
         let c = me.banish.c[pos];
-        if c & FACE_DOWN != 0 || banish_modes(g, p, pos) == 0 {
+        if me.banish.is_down(pos) || banish_modes(g, p, pos) == 0 {
             continue;
         }
-        if checked >> c & 1 == 0 {
-            checked |= 1u128 << c;
+        if !checked.has(c) {
+            checked.insert(c);
             if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict) && !(shortcut && super::is_shortcut_action(c, F_BANISH)) {
-                ok |= 1u128 << c;
+                ok.insert(c);
             }
         }
-        if ok >> c & 1 == 0 {
+        if !ok.has(c) {
             continue;
         }
         let (v, new) = vs.add(c, banish_class(g, p, pos));
@@ -424,7 +371,7 @@ pub fn banish_play_pos(g: &Game, v: u8, card: u8) -> Option<usize> {
     let me = &g.p[p as usize];
     let mut vs = VariantSet::default();
     for pos in 0..me.banish.len() {
-        if me.banish.c[pos] != card || banish_modes(g, p, pos) == 0 {
+        if me.banish.c[pos] != card || me.banish.is_down(pos) || banish_modes(g, p, pos) == 0 {
             continue;
         }
         let (k, new) = vs.add(card, banish_class(g, p, pos));
@@ -505,7 +452,7 @@ pub fn remove_played_from_banish(g: &mut Game, card: u8, idx: u8) {
     let p = g.current;
     let me = &g.p[p as usize];
     let i = idx as usize;
-    let pos = if i < me.banish.len() && me.banish.c[i] == card { Some(i) } else { me.banish.find(card) };
+    let pos = if i < me.banish.len() && me.banish.c[i] == card && !me.banish.is_down(i) { Some(i) } else { me.banish.find_up(card) };
     if let Some(i) = pos {
         g.banish_remove(p, i);
     }
@@ -681,6 +628,7 @@ pub fn interchangeable(g: &Game) -> Option<bool> {
         // シナリオ tools/talishar/test_record.py test_banish_classes_match_engine で確認）
         if o.zone != Z_MYBANISH
             || me.banish.c[i] != me.banish.c[f]
+            || me.banish.is_down(i) != me.banish.is_down(f)
             || tt(i) != tt(f)
             || window_effect(g, p, E_GATE, i).is_some()
             || window_effect(g, p, E_HORROR_PLAY, i).is_some()
@@ -736,8 +684,8 @@ pub fn ally_removed(g: &mut Game, a: Ally) {
 // ======================= トークン: オーラ（Gate to i'Arathael）=======================
 /// Gate の対象（MYBANISH:bloodDebtOnly=true;type=A / AA、IARCards.php:914-920。裏向きは出ない）。
 #[inline]
-fn gate_target_ok(c: u8) -> bool {
-    c & FACE_DOWN == 0 && ci(c).blood_debt && matches!(ci(c).ty, TY_ACTION | TY_ATTACK)
+fn gate_target_ok(c: u8, down: bool) -> bool {
+    !down && ci(c).blood_debt && matches!(ci(c).ty, TY_ACTION | TY_ATTACK)
 }
 
 /// オーラの起動（mode 22。行動は A_ITEM(GATE_TO_IARATHAEL)、正規化入力 {"t":"aura"}）。Instant（AbilityType "I"）・コスト 1・
@@ -747,7 +695,7 @@ pub fn aura_moves(g: &Game, p: u8, phase: u8, strict: bool, out: &mut ActionList
     if me.auras.find(GATE_TO_IARATHAEL).is_none() || !matches!(phase, PH_M | PH_A | PH_D | PH_INSTANT) {
         return;
     }
-    if !me.banish.as_slice().iter().any(|&c| gate_target_ok(c)) || (strict && !super::affordable(g, p, 1, 0)) {
+    if !me.banish.iter_down().any(|(c, d)| gate_target_ok(c, d)) || (strict && !super::affordable(g, p, 1, 0)) {
         return;
     }
     out.push(Action::new(A_ITEM, GATE_TO_IARATHAEL));
@@ -791,12 +739,12 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             let tg = g.p[o as usize].grave;
             g.n_opts = 0;
             for i in 0..mg.len() {
-                if mg.c[i] & FACE_DOWN == 0 {
+                if !mg.is_down(i) {
                     push_opt(g, Z_MYGRAVE, i);
                 }
             }
             for i in 0..tg.len() {
-                if tg.c[i] & FACE_DOWN == 0 {
+                if !tg.is_down(i) {
                     push_opt(g, Z_THEIRGRAVE, i);
                 }
             }
@@ -814,7 +762,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             };
             let ol = owner as usize;
             if i < g.p[ol].grave.len() {
-                let c = g.p[ol].grave.remove(i) & 0x7f;
+                let c = g.p[ol].grave.remove(i);
                 let pow = levia::modified_power(g, c, owner);
                 g.banish_card(c, owner, F_GY, BM_NONE, owner, pow);
             }
@@ -884,7 +832,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             let mg = g.p[pl].grave;
             g.n_opts = 0;
             for i in 0..mg.len() {
-                if mg.c[i] & FACE_DOWN == 0 {
+                if !mg.is_down(i) {
                     push_opt(g, Z_MYGRAVE, i);
                 }
             }
@@ -924,7 +872,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 if o.zone != ZM_PICKED || o.idx as usize >= g.p[pl].grave.len() {
                     continue;
                 }
-                let c = g.p[pl].grave.remove(o.idx as usize) & 0x7f;
+                let c = g.p[pl].grave.remove(o.idx as usize);
                 bd += ci(c).blood_debt as u8;
                 let pow = levia::modified_power(g, c, p);
                 g.banish_card(c, p, F_GY, BM_NONE, p, pow);
@@ -946,7 +894,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         OP_K2_GATE_OPTS => {
             g.n_opts = 0;
             for i in 0..g.p[pl].banish.len() {
-                if gate_target_ok(g.p[pl].banish.c[i]) {
+                if gate_target_ok(g.p[pl].banish.c[i], g.p[pl].banish.is_down(i)) {
                     push_opt(g, Z_MYBANISH, i);
                 }
             }
@@ -995,7 +943,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
             if n == 0 {
                 return Ret::Static(Lr::Pass);
             }
-            g.ctx = BLASMOPHET_THE_INSATIABLE_HUNGER;
+            g.ctx = BLASMOPHET_THE_INSATIABLE_HUNGER as u16;
             prompt(g, PH_MAYCHOOSEMZ, BLASMOPHET_THE_INSATIABLE_HUNGER)
         }
         OP_K2_HUNGER_CHECK => {

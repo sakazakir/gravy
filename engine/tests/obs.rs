@@ -333,7 +333,7 @@ fn policy_obs_sees_public_changes() {
         h.p[o].life -= 1;
         assert_ne!(pobs(g, v), pobs(&h, v));
         let mut h = *g;
-        h.p[o].grave.push(MURDEROUS_RABBLE);
+        h.p[o].grave.push(MURDEROUS_RABBLE, false);
         assert_ne!(pobs(g, v), pobs(&h, v));
     }
 }
@@ -401,4 +401,148 @@ fn bench_encode() {
     }
     let ns_c = t.elapsed().as_nanos() as f64 / (reps * states.len()) as f64;
     println!("OBS_DIM {OBS_DIM} COBS_DIM {COBS_DIM}: 方策 {ns_p:.0} ns/回、critic {ns_c:.0} ns/回（{} 局面）", states.len());
+}
+
+/// デッキ JSON の全カード（ヒーロー・武器・装備・メイン）の ID。
+fn deck_card_ids(txt: &str, out: &mut Vec<u8>) {
+    let v: serde_json::Value = serde_json::from_str(txt).unwrap();
+    let id = |s: &str| gravy_engine::cards_gen::card_by_id(s).unwrap_or_else(|| panic!("{s}"));
+    out.push(id(v["hero"].as_str().unwrap()));
+    for k in ["weapons", "equip"] {
+        for x in v[k].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+            out.push(id(x.as_str().unwrap()));
+        }
+    }
+    for (name, _) in v["deck"].as_object().unwrap() {
+        out.push(id(name));
+    }
+}
+
+/// ディレクトリの *.json の全カードのビュー（ミラーのプールなど）。
+fn dir_view(dir: &str) -> gravy_engine::view::CardView {
+    let mut ids = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().map_or(false, |x| x == "json") {
+            deck_card_ids(&std::fs::read_to_string(&p).unwrap(), &mut ids);
+        }
+    }
+    gravy_engine::view::CardView::from_ids(&ids).unwrap()
+}
+
+/// 案 2: 小さいビューの観測は、全カードのビューの観測をビューのカードへ並べ替えたものと同じ（区間ごと・カードごとに比べる）。
+/// ビューに無いカードは局面に出ないので「その他」は 0。名前と並びは全カードのビューと同じ。
+#[test]
+fn view_obs_matches_full() {
+    use gravy_engine::view::CardView;
+    let d1 = std::fs::read_to_string(DECK).unwrap();
+    let d2 = std::fs::read_to_string("../data/decks/levia_1207/l01.json").unwrap();
+    let mut ids = Vec::new();
+    deck_card_ids(&d1, &mut ids);
+    deck_card_ids(&d2, &mut ids);
+    let v = CardView::from_ids(&ids).unwrap();
+    assert!(!v.is_all() && v.n() < NC);
+    let full = CardView::all();
+    let lf: Vec<_> = obs_layout().into_iter().chain(critic_layout()).collect();
+    let lv: Vec<_> = obs_layout_view(&v).into_iter().chain(critic_layout_view(&v)).collect();
+    let kinds: Vec<u8> = seg_kinds(&v, true).into_iter().chain(seg_kinds(&v, false)).collect();
+    assert_eq!(kinds, seg_kinds(&full, true).into_iter().chain(seg_kinds(&full, false)).collect::<Vec<_>>());
+    assert_eq!(lf.iter().map(|x| &x.0).collect::<Vec<_>>(), lv.iter().map(|x| &x.0).collect::<Vec<_>>());
+    assert_eq!(lv.iter().map(|x| x.1).sum::<usize>(), obs_dim(&v) + cobs_dim(&v));
+    assert_eq!(obs_dim(&full), OBS_DIM);
+    let mut l = ActionList::default();
+    let mut checked = 0;
+    for s in 0..12u64 {
+        let mut g = Game::new(&Config::from_deck_jsons(&d1, &d2, s).unwrap(), s);
+        let mut rng = Rng::new(s ^ 0x51);
+        let mut k = 0;
+        while !g.is_over() && k < 1500 {
+            g.legal(&mut l);
+            // 行動番号: 合法手はビューのカードだけで、ビューの番号が重ならない
+            let mut idx: Vec<usize> = l.as_slice().iter().map(|&a| v.index(a)).collect();
+            idx.sort_unstable();
+            idx.dedup();
+            assert_eq!(idx.len(), l.len());
+            for &a in l.as_slice() {
+                assert_eq!(v.from_index(v.index(a)), a);
+            }
+            if k % 5 == 0 {
+                for viewer in 0..2u8 {
+                    let mut f = vec![0u8; OBS_DIM + COBS_DIM];
+                    let mut o = vec![0u8; obs_dim(&v) + cobs_dim(&v)];
+                    write_policy_obs(&g, viewer, &mut f[..OBS_DIM]);
+                    write_critic_extra(&g, viewer, &mut f[OBS_DIM..]);
+                    let od = obs_dim(&v);
+                    write_policy_obs_view(&g, viewer, &v, &mut o[..od]);
+                    write_critic_extra_view(&g, viewer, &v, &mut o[od..]);
+                    let (mut pf, mut pv) = (0, 0);
+                    for (j, ((name, nf, _), (_, nv, _))) in lf.iter().zip(&lv).enumerate() {
+                        let (sf, sv) = (&f[pf..pf + nf], &o[pv..pv + nv]);
+                        match kinds[j] {
+                            SEG_COUNT => {
+                                for (li, &c) in v.cards().iter().enumerate() {
+                                    assert_eq!(sv[li], sf[c as usize - 1], "{name} {c}");
+                                }
+                                assert_eq!(sv[v.n()], 0, "{name} その他");
+                            }
+                            SEG_ONEHOT => {
+                                assert_eq!(sv[0], sf[0], "{name} なし");
+                                for (li, &c) in v.cards().iter().enumerate() {
+                                    assert_eq!(sv[li + 1], sf[c as usize], "{name} {c}");
+                                }
+                                assert_eq!(sv[v.n() + 1], 0, "{name} その他");
+                            }
+                            SEG_EQUIP => {
+                                assert_eq!(sv[0], sf[0]);
+                                for (li, &c) in v.equip_cards().iter().enumerate() {
+                                    assert_eq!(sv[li + 1], sf[full.equip_idx(c)], "{name} {c}");
+                                }
+                            }
+                            SEG_ALLY => {
+                                for (li, &c) in v.ally_cards().iter().enumerate() {
+                                    assert_eq!(sv[li], sf[full.ally_idx(c)], "{name} {c}");
+                                }
+                            }
+                            _ => assert_eq!(sv, sf, "{name}"),
+                        }
+                        // どの区間でも合計は同じ（ビューに無いカードが落ちていない）
+                        assert_eq!(sv.iter().map(|&x| x as u32).sum::<u32>(), sf.iter().map(|&x| x as u32).sum::<u32>(), "{name} 合計");
+                        pf += nf;
+                        pv += nv;
+                    }
+                    checked += 1;
+                }
+            }
+            g.step(l.a[rng.below(l.len())]);
+            k += 1;
+        }
+    }
+    assert!(checked > 200, "{checked}");
+}
+
+/// 速さ（案 2）: 全カードのビューと小さいビュー（ミラーのプール）の観測の書き出し。
+/// cargo test --release --test obs -- --ignored --nocapture bench_encode_view
+#[test]
+#[ignore]
+fn bench_encode_view() {
+    use gravy_engine::view::CardView;
+    let states = sample_states(200, 3, 3000);
+    let mirror = dir_view("../data/decks/mirror_1207");
+    for (name, v) in [("全カード", CardView::all()), ("ミラーのプール", mirror), ("全カード", CardView::all()), ("ミラーのプール", mirror)] {
+        let (od, cd) = (obs_dim(&v), cobs_dim(&v));
+        let mut o = vec![0u8; od];
+        let mut c = vec![0u8; cd];
+        let reps = 20;
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            for g in &states {
+                write_policy_obs_view(std::hint::black_box(g), g.current, &v, &mut o);
+                std::hint::black_box(&o);
+                write_critic_extra_view(std::hint::black_box(g), g.current, &v, &mut c);
+                std::hint::black_box(&c);
+            }
+        }
+        let ns = t.elapsed().as_nanos() as f64 / (reps * states.len()) as f64;
+        println!("{name}（{} 枚）: obs {od} cobs {cd} 行動 {}: 方策＋critic {ns:.0} ns/回", v.n(), v.n_actions());
+    }
 }

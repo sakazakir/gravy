@@ -60,19 +60,48 @@ def saved_layout(version: int) -> dict:
         return json.load(f)
 
 
-@functools.lru_cache(maxsize=1)
-def current_layout() -> dict:
-    """今のエンジン（pyenv の gravy_py と engine/src/cards_gen.rs）の並び。"""
+def current_layout(view=None) -> dict:
+    """今のエンジン（pyenv の gravy_py と engine/src/cards_gen.rs）の、カードのビュー view（名前の列。None で全カード）の並び。"""
+    return _layout_for(None if view is None else tuple(view))
+
+
+@functools.lru_cache(maxsize=16)
+def _layout_for(view) -> dict:
     from .engine_probe import layout_info
     from .envs import _import_gravy_py
 
-    return layout_info(_import_gravy_py(), os.path.join(ROOT, "engine"))
+    return layout_info(_import_gravy_py(), os.path.join(ROOT, "engine"), None if view is None else list(view))
 
 
-def _seg_keys(name: str, n: int, occ: int, info: dict) -> list:
+def _canon_view(view) -> list:
+    """ビュー（名前の列か None）を今のエンジンの正規の名前の列（ID 順、トークン込み、「その他」の印つき）に。"""
+    from .envs import view_names
+
+    return view_names(None if view is None else list(view))
+
+
+def source_layout(cfg: dict) -> dict:
+    """チェックポイント（net_config）の並び: 観測の版が今のエンジンと同じならそのビュー（card_view。無ければ全カード）の
+    今のエンジンの並び、違えば data/obs_layouts/v{版}.json（古いエンジンから書き出したもの）。"""
+    from .envs import _import_gravy_py
+
+    if int(cfg["obs_version"]) == int(_import_gravy_py().GRAVY_OBS_VERSION):
+        return current_layout(cfg.get("card_view"))
+    return saved_layout(int(cfg["obs_version"]))
+
+
+def _seg_keys(name: str, n: int, occ: int, info: dict, kind: str | None = None) -> list:
+    """区間の要素の鍵。kind はエンジンの区間の種類（seg_kinds。カードのビューを持つ版の並びにある）。無ければ長さで見分ける。"""
     cards = info["cards"]
     nc = len(cards) - 1
     b = (name, occ)
+    if kind is not None:
+        if kind == "count":
+            return [b + ("card", cards[i + 1]) for i in range(n)]
+        if kind == "onehot":
+            return [b + ("none",)] + [b + ("card", cards[i]) for i in range(1, n)]
+        if kind == "index":
+            return [b + ("i", i) for i in range(n)]
     if name.endswith("equip.card"):
         eq = info["equip_cards"]
         if n != len(eq) + 2:
@@ -93,10 +122,11 @@ def _seg_keys(name: str, n: int, occ: int, info: dict) -> list:
 def element_keys(info: dict) -> list:
     """観測＋critic の追加（価値の入力の並び）の要素ごとの鍵。"""
     out, occ = [], {}
-    for name, n, _mx in list(info["obs_layout"]) + list(info["critic_layout"]):
+    kinds = info.get("seg_kinds")
+    for j, (name, n, _mx) in enumerate(list(info["obs_layout"]) + list(info["critic_layout"])):
         k = occ.get(name, 0)
         occ[name] = k + 1
-        out += _seg_keys(name, int(n), k, info)
+        out += _seg_keys(name, int(n), k, info, kinds[j] if kinds is not None else None)
     if len(out) != info["obs_dim"] + info["cobs_dim"]:
         raise ValueError(f"並びの長さ {len(out)} が obs_dim + cobs_dim {info['obs_dim'] + info['cobs_dim']} と違う")
     if len(set(out)) != len(out):
@@ -136,10 +166,25 @@ def input_map(old: dict, new: dict):
     return np.array(oi, dtype=np.int64), np.array(ni, dtype=np.int64), lost
 
 
+@functools.lru_cache(maxsize=1)
+def _mode_zones() -> frozenset:
+    """(A_CHOOSE で引数が選択肢の番号そのもののゾーン, その番号の数)（エンジンから。PR #30 レビュー 重大1）。"""
+    from .envs import _import_gravy_py
+    gp = _import_gravy_py()
+    return frozenset(int(z) for z in gp.GRAVY_CHOOSE_MODE_ZONES), int(gp.GRAVY_CHOOSE_MODE_ARGS)  # 古い .so なら止める
+
+
 def _action_keys(info: dict) -> list:
     cards = info["cards"]
     out = []
+    mz, n_mode = _mode_zones()
     for kind, zone, card, arg in (list(r[:3]) + [r[3] if len(r) > 3 else -1] for r in info["action_table"]):
+        if zone in mz and card >= 0 and arg < 0:
+            # 古い表（PR #30 より前・ビューの前）はこのゾーンの番号をカードの欄に入れていた → 今の形（カード -1、番号は引数）にそろえる
+            card, arg = -1, card
+        if zone in mz and arg >= n_mode:
+            out.append(None)  # 使われない番号（モードは n_mode 個だけ。合法にならない。写さない）
+            continue
         if card < 0:
             out.append((kind, zone, "-", arg))
         elif card == 0:  # カード ID 0（例: A_CHOOSE のデッキの上の見えないカード）
@@ -193,12 +238,18 @@ def _shared_head_maps(old: dict, new: dict, am, card_dim: int) -> dict:
     cn = {c: i for i, c in enumerate(new["cards"]) if c}
     emb = [(0, 0)] + [(i, cn[c]) for i, c in enumerate(old["cards"]) if c and c in cn]  # ID 0 は「なし」
     ao, an = am
-    cb = [(cpos_o[a], cpos_n[b]) for a, b in zip(ao, an) if cpos_o[a] >= 0]
+    cb = [(cpos_o[a], cpos_n[b]) for a, b in zip(ao, an) if cpos_o[a] >= 0 and cpos_n[b] >= 0]
     ot = [(opos_o[a], opos_n[b]) for a, b in zip(ao, an) if opos_o[a] >= 0]
-    if any(cpos_n[b] < 0 for a, b in zip(ao, an) if cpos_o[a] >= 0) or any(opos_n[b] < 0 for a, b in zip(ao, an) if opos_o[a] >= 0):
-        raise ValueError("カードに結び付く行動とそうでない行動の間で写った（行動の表の名前が合わない）")
+    if any(opos_n[b] < 0 for a, b in zip(ao, an) if opos_o[a] >= 0):
+        raise ValueError("カードに結び付かない行動がカードの行動に写った（行動の表の名前が合わない）")
+    # カードの行動 → カードに結び付かない行動（PR #30: Levia の許可の選択の行は以前カード ID の欄にモードの番号を入れていた）。
+    # 古い logit = q_t(h)·emb[c] + card_bias = h·(W_t^T emb[c]) + (b_t·emb[c] + card_bias) なので other の行に畳み込めば同じ関数
+    tix = {t: i for i, t in enumerate(ty_o)}
+    fold = [(tix[(int(to[a, 0]), int(to[a, 1]))], int(to[a, 2]), int(cpos_o[a]), int(opos_n[b]))
+            for a, b in zip(ao, an) if cpos_o[a] >= 0 and cpos_n[b] < 0]
     arr = lambda xs, k: np.array([x[k] for x in xs], dtype=np.int64)  # noqa: E731
-    return dict(q=(q_o, q_n), emb=(arr(emb, 0), arr(emb, 1)), card_bias=(arr(cb, 0), arr(cb, 1)), other=(arr(ot, 0), arr(ot, 1)))
+    return dict(q=(q_o, q_n), emb=(arr(emb, 0), arr(emb, 1)), card_bias=(arr(cb, 0), arr(cb, 1)), other=(arr(ot, 0), arr(ot, 1)),
+                fold=fold)
 
 
 def param_specs(cfg: dict, old: dict, new: dict) -> tuple[dict, dict]:
@@ -232,6 +283,8 @@ def param_specs(cfg: dict, old: dict, new: dict) -> tuple[dict, dict]:
         add(f"{last}.card_bias", 0, hm["card_bias"])
         for nm in ("other.weight", "other.bias"):
             add(f"{last}.{nm}", 0, hm["other"])
+        if hm["fold"]:
+            specs["__fold__"] = (last, int(cfg.get("card_dim") or 32), hm["fold"])
     else:
         raise ValueError(f"頭の種類 {head}")
     rec = dict(inputs_moved=int(len(ii_o)), inputs_old=int(old["obs_dim"] + old["cobs_dim"]),
@@ -290,6 +343,10 @@ def new_config(cfg: dict, new: dict, scale) -> dict:
     out = dict(cfg)
     out.update(obs_dim=new["obs_dim"], cobs_dim=new["cobs_dim"], n_actions=new["n_actions"], obs_version=new["obs_version"],
                scale=list(scale))
+    if new.get("card_view") is not None:
+        out["card_view"] = list(new["card_view"])
+    else:
+        out.pop("card_view", None)
     if (cfg.get("head") or "linear") == "shared":
         out["action_table"] = [list(r) for r in new["action_table"]]
     return out
@@ -305,10 +362,11 @@ def _check_infos(cfg: dict, old: dict, new: dict):
             raise ValueError("チェックポイントの action_table が古い版の行動の表と違う")
 
 
-def remap_net(cfg: dict, state: dict, old: dict | None = None, new: dict | None = None, check: bool = True):
-    """(新しい net_config, 新しい state_dict, 記録)。old・new は並び（無ければ v{版}.json と今のエンジン）。"""
-    old = old if old is not None else saved_layout(int(cfg["obs_version"]))
-    new = new if new is not None else current_layout()
+def remap_net(cfg: dict, state: dict, old: dict | None = None, new: dict | None = None, check: bool = True, view=None):
+    """(新しい net_config, 新しい state_dict, 記録)。old・new は並び（無ければチェックポイントの並び source_layout と、
+    今のエンジンのビュー view（None で全カード）の並び）。"""
+    old = old if old is not None else source_layout(cfg)
+    new = new if new is not None else current_layout(view)
     _check_infos(cfg, old, new)
     specs, rec = param_specs(cfg, old, new)
     s_old = state["scale"].float()
@@ -327,6 +385,8 @@ def remap_net(cfg: dict, state: dict, old: dict | None = None, new: dict | None 
         if k not in shapes:
             raise ValueError(f"写した型に無い重み: {k}")
         out[k] = _move(v, shapes[k], specs.get(k), 0.0, _col_ratio(specs.get(k), s_old, s_new))
+    if "__fold__" in specs:
+        _fold_card_rows(state, out, *specs["__fold__"])
     missing = set(shapes) - set(out)
     if missing:
         raise ValueError(f"元の型に無い重み: {sorted(missing)}")
@@ -338,6 +398,18 @@ def remap_net(cfg: dict, state: dict, old: dict | None = None, new: dict | None 
             raise RuntimeError(f"写す前後で出力が違う（無作為の入力）: logit の差 {dl:.2e}、価値の差 {dv:.2e}")
         rec.update(logit_diff=dl, value_diff=dv)
     return ncfg, out, rec
+
+
+def _fold_card_rows(state: dict, out: dict, last: str, card_dim: int, fold: list) -> None:
+    """shared の頭で、古いカードの行動の行を新しい other の行へ畳み込む（同じ関数になる）。"""
+    W, b = state[f"{last}.q.weight"].float(), state[f"{last}.q.bias"].float()
+    E, cb = state[f"{last}.emb"].float(), state[f"{last}.card_bias"].float()
+    ow, ob = out[f"{last}.other.weight"], out[f"{last}.other.bias"]
+    for t, c, cpos, j in fold:
+        e = E[c]
+        Wt, bt = W[t * card_dim:(t + 1) * card_dim], b[t * card_dim:(t + 1) * card_dim]
+        ow[j] = (Wt.t() @ e).to(ow.dtype)
+        ob[j] = (bt @ e + cb[cpos]).to(ob.dtype)
 
 
 def remap_opt(opt: dict, cfg: dict, ncfg: dict, specs: dict, s_old, s_new) -> dict:
@@ -368,30 +440,32 @@ def remap_opt(opt: dict, cfg: dict, ncfg: dict, specs: dict, s_old, s_new) -> di
     return {"state": state, "param_groups": copy.deepcopy(groups)}
 
 
-def needs_remap(cfg: dict) -> bool:
-    """チェックポイントの観測の版・次元・行動数が今のエンジンと違うか（gravy の型だけ。obs_version の無い型は写さない）。"""
+def needs_remap(cfg: dict, view=None) -> bool:
+    """チェックポイントの観測の版・カードのビュー・次元・行動数が、今のエンジンのビュー view（名前の列。None で全カード）と
+    違うか（gravy の型だけ。obs_version の無い型は写さない）。版が同じでビューの無い net_config は全カードのビューとみなす。"""
     if cfg.get("obs_version") is None:
         return False
-    # 先にエンジン（gravy_py）の次元と比べる。同じなら並びの表（エンジンのソースを読む）を作らない（PR #22 再レビュー R5b）
+    from .envs import _import_gravy_py, view_info
+
+    g = _import_gravy_py()
+    if int(cfg["obs_version"]) != int(g.GRAVY_OBS_VERSION):
+        return True
     try:
-        from .envs import _import_gravy_py
-
-        g = _import_gravy_py()
-        E = g.GravyVecEnv
-        cur = {"obs_version": int(g.GRAVY_OBS_VERSION), "obs_dim": E.OBS_DIM, "cobs_dim": E.COBS_DIM, "n_actions": E.N_ACTIONS}
-        if all(int(cfg.get(k) or -1) == int(v) for k, v in cur.items()):
-            return False
-    except Exception:
-        pass
-    cur = current_layout()
-    return any(int(cfg.get(k) or -1) != int(cur[k]) for k in ("obs_version", "obs_dim", "cobs_dim", "n_actions"))
+        src = _canon_view(cfg.get("card_view"))
+    except ValueError:  # 今のカード表に無いカードを含むビュー（カードを表から消した）。写して落とす
+        return True
+    if src != _canon_view(view):
+        return True
+    info = view_info(view)
+    return any(int(cfg.get(k) or -1) != int(info[k]) for k in ("obs_dim", "cobs_dim", "n_actions"))
 
 
-def remap_ckpt(ck: dict, old: dict | None = None, new: dict | None = None) -> dict:
-    """チェックポイント全体（model・net_config・opt・league）を写す。env_state は None（再開は --fresh-env）。"""
+def remap_ckpt(ck: dict, old: dict | None = None, new: dict | None = None, view=None) -> dict:
+    """チェックポイント全体（model・net_config・opt・league）を写す。env_state は None（再開は --fresh-env）。
+    写す先は今のエンジンのビュー view（名前の列。None で全カード）。"""
     cfg = ck["net_config"]
-    old = old if old is not None else saved_layout(int(cfg["obs_version"]))
-    new = new if new is not None else current_layout()
+    old = old if old is not None else source_layout(cfg)
+    new = new if new is not None else current_layout(view)
     ncfg, state, rec = remap_net(cfg, ck["model"], old, new)
     specs, _ = param_specs(cfg, old, new)
     out = dict(ck)
@@ -407,7 +481,8 @@ def remap_ckpt(ck: dict, old: dict | None = None, new: dict | None = None) -> di
     out["env_state"] = None
     rec.update(iter=int(ck.get("iter", 0)), obs_version=[cfg.get("obs_version"), ncfg["obs_version"]],
                obs_dim=[cfg["obs_dim"], ncfg["obs_dim"]], cobs_dim=[cfg["cobs_dim"], ncfg["cobs_dim"]],
-               n_actions=[cfg["n_actions"], ncfg["n_actions"]], old_layout_commit=old.get("commit"))
+               n_actions=[cfg["n_actions"], ncfg["n_actions"]], old_layout_commit=old.get("commit"),
+               card_view=[len(cfg.get("card_view") or []) or None, len(ncfg.get("card_view") or []) or None])
     out["remap"] = list(ck.get("remap") or []) + [rec]
     return out
 
@@ -451,12 +526,18 @@ def compare(cfg, state, ncfg, nstate, old, new, xo: torch.Tensor, xn: torch.Tens
 
 
 def max_diff(cfg, state, ncfg, nstate, old, new, n: int = 256, seed: int = 0) -> tuple[float, float]:
-    """無作為の入力（古い並びで各要素 0..最大値。半分は疎）での差（surgery.max_diff と同じ割合）。"""
+    """無作為の入力（古い並びで各要素 0..最大値。半分は疎。写せない要素は 0）での差（surgery.max_diff と同じ割合）。"""
     g = torch.Generator().manual_seed(seed)
     hi = torch.tensor([max(int(mx), 1) for lay in (old["obs_layout"], old["critic_layout"]) for _n, k, mx in lay
                        for _ in range(int(k))], dtype=torch.float32)
     x = (torch.rand(n, hi.numel(), generator=g) * (hi + 1)).floor().clamp(max=255)
     x[n // 2:] *= (torch.rand(n - n // 2, hi.numel(), generator=g) < 0.1)
+    # 写せない古い要素（新しいビューに無いカードの区間の要素）は 0: そのカードは新しいビューの対局に現れない（現れるデッキは
+    # VecEnv が拒否する）ので、その入力で同じ出力になることだけを確かめる
+    a, _, _ = input_map(old, new)
+    lost = np.ones(hi.numel(), dtype=bool)
+    lost[a] = False
+    x[:, torch.as_tensor(lost)] = 0
     x = x.to(torch.uint8)
     r = compare(cfg, state, ncfg, nstate, old, new, x, to_new_inputs(x, old, new))
     return r["logit_diff"], r["value_diff"]
@@ -466,23 +547,40 @@ def _unpack(m: np.ndarray, n: int) -> np.ndarray:
     return np.unpackbits(m, axis=-1)[..., :n]
 
 
-def verify_on_engine(src: str, old_pyenv: str, deck: str = DEFAULT_DECK, envs: int = 32, steps: int = 64, seed: int = 7,
-                     policy: bool = True, workdir: str | None = None) -> dict:
-    """古いエンジン（old_pyenv の gravy_py）と今のエンジンで、同じ seed・同じデッキ・同じ手順で局面を進め（手は古い側で選ぶ。
-    policy なら src の方策の確率どおり、そうでなければ合法手から一様）、同じ局面で写す前と後のネットの出力を比べる。
+def verify_on_engine(src: str, old_pyenv: str | None = None, deck: str = DEFAULT_DECK, envs: int = 32, steps: int = 64, seed: int = 7,
+                     policy: bool = True, workdir: str | None = None, view=None) -> dict:
+    """古いエンジン（old_pyenv の gravy_py。None なら今のエンジンをチェックポイントのビューで）と今のエンジン（ビュー view。None で
+    全カード）で、同じ seed・同じデッキ・同じ手順で局面を進め（手は古い側で選ぶ。policy なら src の方策の確率どおり、そうでなければ
+    合法手から一様。今の側へは行動の名前で写した番号を打つ）、同じ局面で写す前と後のネットの出力を比べる。
     局面が同じことも確かめる（写せる観測の要素が全部一致し、合法手の集合が行動の名前で一致する）。"""
     ck = torch.load(src, map_location="cpu", weights_only=False)
     cfg = ck["net_config"]
-    old = saved_layout(int(cfg["obs_version"]))
-    new = current_layout()
+    old = source_layout(cfg)
+    new = current_layout(view)
     ncfg, nstate, _ = remap_net(cfg, ck["model"], old, new)
     from .engine_probe import run_probe
 
+    same_version = old_pyenv is None
+    old_pyenv = old_pyenv or os.path.join(ROOT, "pyenv")
     with tempfile.TemporaryDirectory(dir=workdir) as d:
-        po, pn = os.path.join(d, "old.npz"), os.path.join(d, "new.npz")
+        po, pn, pt = os.path.join(d, "old.npz"), os.path.join(d, "new.npz"), os.path.join(d, "acts.npz")
+        vo, vn = os.path.join(d, "vo.json"), os.path.join(d, "vn.json")
         args = ["rollout", "--deck", os.path.abspath(deck), "--envs", str(envs), "--steps", str(steps), "--seed", str(seed)]
-        run_probe(args + ["--pyenv", old_pyenv, "--out", po] + (["--policy", os.path.abspath(src)] if policy else []))
-        run_probe(args + ["--pyenv", os.path.join(ROOT, "pyenv"), "--actions", po, "--out", pn])
+        ov = []
+        if old.get("card_view") is not None and (same_version or cfg.get("card_view") is not None):
+            json.dump(old["card_view"], open(vo, "w"))
+            ov = ["--view", vo]
+        run_probe(args + ["--pyenv", old_pyenv, "--out", po] + ov + (["--policy", os.path.abspath(src)] if policy else []))
+        json.dump(new["card_view"], open(vn, "w"))
+        # 古い側の手（古い番号）を行動の名前で今の番号へ
+        ao_, an_, _ = action_map(old, new)
+        tr = np.full(old["n_actions"], -1, dtype=np.int64)
+        tr[ao_] = an_
+        acts = tr[np.load(po)["actions"]]
+        if (acts < 0).any():
+            raise RuntimeError("古い側の手に今のビューで写せない行動がある（デッキのカードがビューに無い）")
+        np.savez(pt, actions=acts)
+        run_probe(args + ["--pyenv", os.path.join(ROOT, "pyenv"), "--actions", pt, "--out", pn, "--view", vn])
         ro, rn = dict(np.load(po)), dict(np.load(pn))
     T, E = ro["actions"].shape
     oo = ro["obs"].reshape(T * E, -1)
@@ -523,19 +621,38 @@ def remove_worktree(worktree: str):
     subprocess.run(["git", "-C", ROOT, "worktree", "remove", "--force", worktree], check=False, capture_output=True)
 
 
+def add_view_args(ap):
+    ap.add_argument("--view-decks", nargs="+", default=None,
+                    help="写す先のカードのビュー: このデッキ JSON（かディレクトリの *.json）の全カード＋トークン（無ければ全カード）")
+    ap.add_argument("--view-json", default=None, help="写す先のカードのビュー: カードの名前の JSON の列のファイル")
+
+
+def view_from_args(a):
+    if a.view_json:
+        with open(a.view_json, encoding="utf-8") as f:
+            return json.load(f)
+    if a.view_decks:
+        from .envs import deck_files_card_names
+
+        return sorted(deck_files_card_names(a.view_decks))
+    return None
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "verify":
         ap = argparse.ArgumentParser(prog="train.remap verify", description="古いエンジンと今のエンジンの同じ局面で、写す前後の出力を比べる")
         ap.add_argument("src")
-        ap.add_argument("--old-pyenv", required=True, help="古いエンジンの pyenv（gravy_py.so のあるディレクトリ）")
+        ap.add_argument("--old-pyenv", default=None, help="古いエンジンの pyenv（gravy_py.so のあるディレクトリ）。観測の版が今と同じ"
+                        "チェックポイント（ビューだけ違う）なら省略して今のエンジンで")
+        add_view_args(ap)
         ap.add_argument("--deck", default=DEFAULT_DECK)
         ap.add_argument("--envs", type=int, default=32)
         ap.add_argument("--steps", type=int, default=64)
         ap.add_argument("--seed", type=int, default=7)
         ap.add_argument("--random-actions", action="store_true", help="手を方策でなく合法手から一様に選ぶ")
         a = ap.parse_args(argv[1:])
-        r = verify_on_engine(a.src, a.old_pyenv, a.deck, a.envs, a.steps, a.seed, policy=not a.random_actions)
+        r = verify_on_engine(a.src, a.old_pyenv, a.deck, a.envs, a.steps, a.seed, policy=not a.random_actions, view=view_from_args(a))
         print(json.dumps(r, ensure_ascii=False))
         ok = r["same"] > 0 and r["logit_diff"] < TOL and r["value_diff"] < TOL
         print(f"局面 {r['positions']}（同じ局面 {r['same']}）: logit の差 {r.get('logit_diff', float('nan')):.2e}・"
@@ -562,14 +679,16 @@ def main(argv=None):
             remove_worktree(a.worktree)
         print(dst)
         return dst
-    ap = argparse.ArgumentParser(description="古い観測の版のチェックポイントを今のエンジンへ名前で写す")
+    ap = argparse.ArgumentParser(description="古い観測の版・別のカードのビューのチェックポイントを今のエンジン（のビュー）へ名前で写す")
     ap.add_argument("src")
     ap.add_argument("dst")
+    add_view_args(ap)
     a = ap.parse_args(argv)
+    view = view_from_args(a)
     ck = torch.load(a.src, map_location="cpu", weights_only=False)
-    if not needs_remap(ck["net_config"]):
-        raise SystemExit("今のエンジンと同じ観測・行動の型なので写す必要がない")
-    out = remap_ckpt(ck)
+    if not needs_remap(ck["net_config"], view):
+        raise SystemExit("今のエンジン（のビュー）と同じ観測・行動の型なので写す必要がない")
+    out = remap_ckpt(ck, view=view)
     torch.save(out, a.dst)
     r = out["remap"][-1]
     print(f"{a.src} → {a.dst}: 観測の版 {r['obs_version'][0]} → {r['obs_version'][1]}、入力 {r['inputs_moved']}/{r['inputs_old']} 要素"

@@ -27,12 +27,14 @@ pub struct SideConfig {
 }
 
 impl SideConfig {
-    /// v2（Levia）のカード（ID > N_V11）を 1 枚でも持つか（Game.v2）。
-    pub fn has_v2(&self) -> bool {
-        let v2 = |c: u8| c as usize > crate::cards_gen::N_V11;
-        v2(self.hero)
-            || [&self.weapons, &self.equip, &self.deck, &self.hand, &self.grave, &self.arsenal, &self.allies].iter().any(|z| z.iter().any(|&c| v2(c)))
-            || self.banish.iter().any(|&(c, _)| v2(c))
+    /// この席のカード（ヒーロー・武器・装備・デッキと、シナリオのゾーン）が立てる Game.feat のビット（`cards::feat_of_card` の和）。
+    pub fn feat(&self) -> u32 {
+        let f = crate::cards::feat_of_card;
+        let mut x = f(self.hero);
+        for z in [&self.weapons, &self.equip, &self.deck, &self.hand, &self.grave, &self.arsenal, &self.allies] {
+            x |= z.iter().fold(0, |a, &c| a | f(c));
+        }
+        self.banish.iter().fold(x, |a, &(c, _)| a | f(c))
     }
 }
 
@@ -243,7 +245,7 @@ impl Game {
             rng: Rng::new(seed),
             rig: Rig::default(),
             steps: 0,
-            v2: c.p.iter().any(|s| s.has_v2()),
+            feat: c.p[0].feat() | c.p[1].feat(),
         };
         for k in 0..2 {
             let s = &c.p[k];
@@ -375,7 +377,7 @@ impl Game {
                 np += 1;
             }
             for &i in &int_pos[..n_int] {
-                pool[np] = pl.banish.c[i as usize] & 0x7f;
+                pool[np] = pl.banish.c[i as usize];
                 np += 1;
             }
             for j in lo..hi {
@@ -415,7 +417,7 @@ impl Game {
             hs[nrh..n_hs].copy_from_slice(&pool[..take_h]);
             // 威圧の枠 = 山の続き
             for (j, &i) in int_pos[..n_int].iter().enumerate() {
-                pl.banish.c[i as usize] = pool[take_h + j] | FACE_DOWN;
+                pl.banish.set(i as usize, pool[take_h + j]); // 威圧の枠は裏向きのまま
             }
             let take_h = take_h + n_int;
             let mut ds = [0u8; MAX_DECK];

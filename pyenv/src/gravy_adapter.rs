@@ -20,6 +20,7 @@ use gravy_engine::cards_gen::card_by_id;
 use gravy_engine::game::{ci, phase_name, Game, Player, MAX_ALLY, MAX_DECK};
 use gravy_engine::obs;
 use gravy_engine::types::{Action, ActionList, Rng, CL_GENERIC, N_ACTIONS as ENGINE_N_ACTIONS, SUB_ALLY, TY_EQUIP, TY_HERO, TY_TOKEN, TY_WEAPON};
+use gravy_engine::view::CardView;
 use gravy_engine::{Config, SideConfig};
 
 const _: () = assert!(!std::mem::needs_drop::<Game>(), "Game は POD であること");
@@ -173,9 +174,9 @@ pub fn parse_side(txt: &str, min_cards: usize) -> Result<SideConfig, String> {
 #[derive(Clone, Default)]
 pub struct DeckPool {
     pub players: Vec<Player>,
-    /// 席のデッキに v2（Levia など、ID > N_V11）のカードがあるか。Game::new が Config から決める Game.v2 を、席を入れ替える
+    /// 席のデッキのカードが立てる Game.feat のビット（Levia などの処理）。Game::new が Config から決める Game.feat を、席を入れ替える
     /// reset_at で作り直すために持つ（PR #22 再レビュー R1）
-    pub v2: Vec<bool>,
+    pub feat: Vec<u32>,
     pub ids: Vec<i32>,
     /// 重みの累積（整数。最後の値が合計）
     pub cum: Vec<u64>,
@@ -190,12 +191,12 @@ impl DeckPool {
             return Err("デッキが多すぎる".into());
         }
         let mut players = Vec::with_capacity(decks.len());
-        let mut v2 = Vec::with_capacity(decks.len());
+        let mut feat = Vec::with_capacity(decks.len());
         for (k, d) in decks.iter().enumerate() {
             let side = parse_side(d, min_cards).map_err(|e| format!("デッキ {k}: {e}"))?;
             let g = Game::new(&Config { p: [side.clone(), side], first: 0, turn: 0 }, 0);
             players.push(g.p[0]);
-            v2.push(g.v2);
+            feat.push(g.feat);
         }
         let ids = match ids {
             Some(v) => {
@@ -233,7 +234,20 @@ impl DeckPool {
         if acc == 0 {
             return Err("weights の合計が 0".into());
         }
-        Ok(DeckPool { players, v2, ids, cum })
+        Ok(DeckPool { players, feat, ids, cum })
+    }
+
+    /// 集合の全デッキのカード（ヒーロー・装備・武器・メイン）がビューに入っているか。
+    pub fn check_view(&self, view: &CardView) -> Result<(), String> {
+        for (k, p) in self.players.iter().enumerate() {
+            let chr = p.chr[..p.n_chr as usize].iter().map(|e| e.card);
+            for c in chr.chain(p.deck.as_slice().iter().copied()).chain(p.hand.as_slice().iter().copied()) {
+                if c != 0 && !view.contains(c) {
+                    return Err(format!("デッキ {k} のカード {} がビューに無い（VecEnv の view にそのカードを入れる）", ci(c).id));
+                }
+            }
+        }
+        Ok(())
     }
 
     #[inline]
@@ -261,6 +275,10 @@ pub struct GravyCfg {
     /// 打ち切りの局をライフの多い席の勝ちにする（同じなら引き分け）。false は引き分け
     pub life_win: bool,
     pub deck_paths: [String; 2],
+    /// 観測のカードの区間と行動番号のカードのビュー（案 2）。既定は全カード。VecEnv を作るときに決め、後から変えない
+    /// （観測・マスクのバッファの長さがこれで決まる）。デッキのカードがビューに無いと、そのカードは観測で「その他」に数えられ
+    /// 行動番号が重なりうるので、set_deck_pool がビューに無いカードのデッキを拒否する
+    pub view: CardView,
 }
 
 impl Default for GravyCfg {
@@ -289,6 +307,7 @@ impl GravyCfg {
             max_rounds: 0,
             life_win: false,
             deck_paths: Default::default(),
+            view: CardView::all(),
         })
     }
 
@@ -321,6 +340,7 @@ impl DeckCfg for GravyCfg {
     ) -> Result<(), String> {
         let r = seats(seat)?;
         let pool = DeckPool::build(decks, weights, ids, min_cards)?;
+        pool.check_view(&self.view)?;
         for k in r {
             // 固定が新しい集合の範囲を超えるなら外す（呼び出し側が set_deck_assign で付け直す）
             if self.assign[k].iter().any(|&x| x >= pool.players.len() as i32) {
@@ -405,12 +425,12 @@ impl GravyEnv {
     }
 
     /// 合法手を [{"index": 行動番号, "action": 正規化した入力}] の JSON 文字列に（show_game 用。対局の経路の外）。
-    fn legal_json(&self) -> String {
+    fn legal_json(&self, view: &CardView) -> String {
         let parts: Vec<String> = self
             .legal
             .as_slice()
             .iter()
-            .map(|a| format!("{{\"index\":{},\"action\":{}}}", a.index(), self.g.normalize(*a)))
+            .map(|a| format!("{{\"index\":{},\"action\":{}}}", view.index(*a), self.g.normalize(*a)))
             .collect();
         format!("[{}]", parts.join(","))
     }
@@ -421,6 +441,16 @@ impl EnvCore for GravyEnv {
     const COBS_DIM: usize = obs::COBS_DIM;
     const N_ACTIONS: usize = ENGINE_N_ACTIONS;
     type Cfg = GravyCfg;
+
+    fn obs_dim(cfg: &GravyCfg) -> usize {
+        obs::obs_dim(&cfg.view)
+    }
+    fn cobs_dim(cfg: &GravyCfg) -> usize {
+        obs::cobs_dim(&cfg.view)
+    }
+    fn n_actions(cfg: &GravyCfg) -> usize {
+        cfg.view.n_actions()
+    }
 
     fn blank(cfg: &GravyCfg) -> Self {
         GravyEnv { g: Game::new(&cfg.base, 0), legal: ActionList::default(), decisions: 0, truncated: false, trunc_winner: 2, deck_ids: [0; 2] }
@@ -434,16 +464,16 @@ impl EnvCore for GravyEnv {
         self.g = Game::new(&cfg.base, seed);
         // デッキの選択（席ごとに独立。固定があればそれ）。乱数は切り混ぜとは別の系列
         let mut drng = Rng::new(splitmix64(seed ^ 0x6465_636b_7069_636b));
-        let mut v2 = false;
+        let mut feat = 0u32;
         for k in 0..2 {
             let pool = &cfg.pools[k];
             let fixed = cfg.assign[k].get(env).copied().unwrap_or(-1);
             let idx = if fixed >= 0 { fixed as usize } else { pool.pick(&mut drng) };
             self.g.p[k] = pool.players[idx];
             self.deck_ids[k] = pool.ids[idx];
-            v2 |= pool.v2[idx];
+            feat |= pool.feat[idx];
         }
-        self.g.v2 = v2;
+        self.g.feat = feat;
         let mut rng = Rng::new(splitmix64(seed ^ 0x6772_6176_7900_0001));
         for k in 0..2 {
             let p = &mut self.g.p[k];
@@ -474,16 +504,16 @@ impl EnvCore for GravyEnv {
         self.advance();
     }
 
-    fn action_card(&self, idx: usize) -> i32 {
+    fn action_card(&self, cfg: &GravyCfg, idx: usize) -> i32 {
         use gravy_engine::types::*;
-        let Some(a) = self.legal.as_slice().iter().find(|a| a.index() == idx) else { return -1 };
+        let Some(a) = self.legal.as_slice().iter().find(|a| cfg.view.index(**a) == idx) else { return -1 };
         let me = self.g.to_act() as usize;
         let arg = a.arg() as usize;
         let c = match a.kind() {
             A_HAND | A_ITEM | A_GRAVE | A_TO_ARS | A_PDECK => arg as u8,
             A_EQUIP => self.g.p[me].chr.get(arg).map(|e| e.card).unwrap_or(0),
             A_ALLY => self.g.p[me].allies.get(arg).map(|x| x.card).unwrap_or(0),
-            A_ARS_PLAY => self.g.p[me].arsenal & 0x7f,
+            A_ARS_PLAY => self.g.p[me].arsenal,
             // 裏向きで出る「デッキの上を破壊」は行動番号にカードを持たない（legal.rs opt_action_card）。集計用には実際の上のカード
             A_CHOOSE if a.zone() == Z_MYDECK && a.card() == 0 => self.g.p[me].deck.as_slice().first().copied().unwrap_or(0),
             A_CHOOSE => a.card(),
@@ -523,19 +553,20 @@ impl EnvCore for GravyEnv {
     }
 
     #[inline]
-    fn write_obs(&self, o: &mut [u8], c: &mut [u8], mask: &mut [u8]) {
+    fn write_obs(&self, cfg: &GravyCfg, o: &mut [u8], c: &mut [u8], mask: &mut [u8]) {
         let p = self.g.to_act();
-        obs::write_policy_obs(&self.g, p, o);
-        obs::write_critic_extra(&self.g, p, c);
+        let v = &cfg.view;
+        obs::write_policy_obs_view(&self.g, p, v, o);
+        obs::write_critic_extra_view(&self.g, p, v, c);
         mask.fill(0);
         for a in self.legal.as_slice() {
-            mask[a.index()] = 1;
+            mask[v.index(*a)] = 1;
         }
     }
 
     #[inline]
     fn step_auto(&mut self, cfg: &GravyCfg, idx: usize) {
-        let a: Action = match self.legal.as_slice().iter().find(|a| a.index() == idx) {
+        let a: Action = match self.legal.as_slice().iter().find(|a| cfg.view.index(**a) == idx) {
             Some(a) => *a,
             None => panic!("マスクにない行動 {idx}（VecEnv がマスクで確かめているはず）"),
         };
@@ -560,11 +591,11 @@ impl EnvCore for GravyEnv {
         self.truncated && !self.g.is_over()
     }
 
-    fn determinized_obs(&self, viewer: u8, seed: u64, o: &mut [u8], c: &mut [u8]) -> bool {
+    fn determinized_obs(&self, cfg: &GravyCfg, viewer: u8, seed: u64, o: &mut [u8], c: &mut [u8]) -> bool {
         let mut h = self.g; // Copy の POD。元の局は変えない
         h.determinize(viewer, seed);
-        obs::write_policy_obs(&h, viewer, o);
-        obs::write_critic_extra(&h, viewer, c);
+        obs::write_policy_obs_view(&h, viewer, &cfg.view, o);
+        obs::write_critic_extra_view(&h, viewer, &cfg.view, c);
         true
     }
 
@@ -581,7 +612,7 @@ impl EnvCore for GravyEnv {
         self.g.turn_no as u32
     }
 
-    fn describe(&self) -> String {
+    fn describe(&self, cfg: &GravyCfg) -> String {
         let g = &self.g;
         let p = g.to_act() as usize;
         format!(
@@ -609,13 +640,13 @@ impl EnvCore for GravyEnv {
             grave_down_json(&g.p[0]),
             grave_down_json(&g.p[1]),
             g.snapshot(),
-            self.legal_json()
+            self.legal_json(&cfg.view)
         )
     }
 }
 
 fn grave_down_json(p: &Player) -> String {
-    let v: Vec<&str> = p.grave.as_slice().iter().map(|&c| if c & gravy_engine::game::FACE_DOWN != 0 { "true" } else { "false" }).collect();
+    let v: Vec<&str> = p.grave.iter_down().map(|(_, d)| if d { "true" } else { "false" }).collect();
     format!("[{}]", v.join(","))
 }
 
@@ -627,12 +658,12 @@ mod tests {
     fn run_one(cfg: &GravyCfg, seed: u64, rseed: u64) -> (u32, Option<u8>, Vec<usize>) {
         let mut e = GravyEnv::blank(cfg);
         e.reset(cfg, seed);
-        let (mut o, mut c, mut m) = (vec![0u8; obs::OBS_DIM], vec![0u8; obs::COBS_DIM], vec![0u8; ENGINE_N_ACTIONS]);
+        let (mut o, mut c, mut m) = (vec![0u8; GravyEnv::obs_dim(cfg)], vec![0u8; GravyEnv::cobs_dim(cfg)], vec![0u8; GravyEnv::n_actions(cfg)]);
         let mut rng = rseed | 1;
         let mut hist = Vec::new();
         let mut l = ActionList::default();
         while e.winner().is_none() {
-            e.write_obs(&mut o, &mut c, &mut m);
+            e.write_obs(cfg, &mut o, &mut c, &mut m);
             e.g.legal(&mut l);
             let n = m.iter().filter(|&&x| x != 0).count();
             assert_eq!(n, l.len(), "マスクの数 == legal() の数");
@@ -642,6 +673,28 @@ mod tests {
             e.step_auto(cfg, a);
         }
         (e.decisions, e.winner(), hist)
+    }
+
+    /// 案 2: デッキのカードだけのビューでも同じ局が同じに進む（ローカル番号は ID 順なので、合法手の番号の並びも全カードと同じ）。
+    /// 行動番号はビューの番号で、意味（Action）は同じ。ビューに無いカードのデッキは拒否する。
+    #[test]
+    fn small_view_same_games() {
+        let full = GravyCfg::from_paths(&[DEFAULT_DECK.to_string()], 3000).unwrap();
+        let mut small = full.clone();
+        let p = &full.pools[0].players[0];
+        let ids: Vec<u8> = p.chr[..p.n_chr as usize].iter().map(|e| e.card).chain(p.deck.as_slice().iter().copied()).collect();
+        small.view = CardView::from_ids(&ids).unwrap();
+        assert!(GravyEnv::obs_dim(&small) < obs::OBS_DIM && GravyEnv::n_actions(&small) < ENGINE_N_ACTIONS);
+        for s in 0..8 {
+            let (d1, w1, h1) = run_one(&full, s, s + 3);
+            let (d2, w2, h2) = run_one(&small, s, s + 3);
+            assert_eq!((d1, w1), (d2, w2));
+            for (a, b) in h1.iter().zip(&h2) {
+                assert_eq!(full.view.from_index(*a), small.view.from_index(*b));
+            }
+        }
+        let levia = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/decks/levia_1207/l01.json")).unwrap();
+        assert!(small.set_deck_pool(1, &[levia], None, None, 60).unwrap_err().contains("ビューに無い"));
     }
 
     #[test]
@@ -681,7 +734,7 @@ mod tests {
                 let (mut turns, mut last_main) = ([0u32; 2], e.g.main);
                 while e.winner().is_none() {
                     assert!(!up(&e), "上限に達した局面で判断を求めない（種 {s}）");
-                    e.write_obs(&mut o, &mut c, &mut m);
+                    e.write_obs(&cfg, &mut o, &mut c, &mut m);
                     let a = pick_uniform(&m, &mut rng);
                     e.step_auto(&cfg, a);
                     if e.g.main != last_main {

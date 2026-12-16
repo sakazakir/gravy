@@ -279,7 +279,7 @@ fn determinize_redeals_intimidated_hand() {
         assert!(h.kn_check().is_ok(), "{:?}", h.kn_check());
         assert_eq!(count(&g), count(&h));
         assert_eq!(h.p[0].ban_int, g.p[0].ban_int);
-        assert!(h.p[0].banish.c[0] & FACE_DOWN != 0);
+        assert!(h.p[0].banish.is_down(0));
         changed |= h.p[0].banish.c[0] != g.p[0].banish.c[0];
         // 持ち主から見た決定化では動かない
         let mut h = g;

@@ -54,11 +54,11 @@ impl RandLog {
         r
     }
     fn was_discarded(&self, c: u8) -> bool {
-        let n = crate::cards_gen::CARDS[c as usize & 0x7f].name;
+        let n = crate::cards_gen::CARDS[c as usize].name;
         self.discarded.iter().any(|x| x == n)
     }
     fn was_banished(&self, c: u8) -> bool {
-        let n = crate::cards_gen::CARDS[c as usize & 0x7f].name;
+        let n = crate::cards_gen::CARDS[c as usize].name;
         // ログの行から名前を完全一致で探す（"Vigor" ⊂ "Vigorous Smashup" のような部分一致を避ける。PR #22 再レビュー R6）。
         // 1 行に複数の名前が並ぶことがあるので、区切り（", " と " and "）で分けた各片と比べる。名前自体がカンマを含むカード
         // （"Blasmophet, the Soul Harvester" など）は、行全体の中で前後が名前の境目になっている出現も数える
@@ -94,7 +94,6 @@ pub fn name_in_line(line: &str, name: &str) -> bool {
 /// 効果で追放する）では、エンジンが無作為に選んでも記録の結果を押し付けないので、違いは不一致として出る。
 pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
     use crate::cards_gen::card_by_id;
-    use crate::game::FACE_DOWN;
     let mut r = crate::game::Rig::default();
     let rl = RandLog::read(log);
     for l in log.as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
@@ -110,7 +109,7 @@ pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
     }
     for (k, p) in ["p1", "p2"].iter().enumerate() {
         let pl = &g.p[k];
-        let grave_now: Vec<u8> = pl.grave.as_slice().iter().map(|&c| c & 0x7f).collect();
+        let grave_now: Vec<u8> = pl.grave.as_slice().iter().map(|&c| c).collect();
         let grave_next: Vec<u8> = ids_of(&next[*p]["grave"]).iter().filter_map(|s| card_by_id(s)).collect();
         let ban_next: Vec<(u8, bool)> = ids_of(&next[*p]["banish"])
             .iter()
@@ -126,7 +125,7 @@ pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
         // 残っている分（前から突き合わせ、次に無いカードは抜けたとみなす）の後ろが新しい分
         let mut kept = 0;
         for &c in pl.banish.as_slice() {
-            if kept < ban_next.len() && ban_next[kept].0 == c & 0x7f {
+            if kept < ban_next.len() && ban_next[kept].0 == c {
                 kept += 1;
             }
         }
@@ -172,7 +171,7 @@ pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
         let mut removed = vec![false; cur.len()];
         let mut j = 0;
         for (i, &x) in cur.iter().enumerate() {
-            if j < grave_next.len() && grave_next[j] == x & 0x7f {
+            if j < grave_next.len() && grave_next[j] == x {
                 j += 1;
             } else {
                 removed[i] = true;
@@ -183,7 +182,7 @@ pub fn rig_from(g: &Game, log: &Value, next: &Value) -> crate::game::Rig {
             if down || !rl.was_banished(c) {
                 continue;
             }
-            if let Some(pos) = (0..cur.len()).find(|&i| removed[i] && !taken[i] && cur[i] == c && cur[i] & FACE_DOWN == 0) {
+            if let Some(pos) = (0..cur.len()).find(|&i| removed[i] && !taken[i] && cur[i] == c && !pl.grave.is_down(i)) {
                 let idx = pos - taken[..pos].iter().filter(|&&t| t).count();
                 taken[pos] = true;
                 if (r.n_grave as usize) < r.grave.len() {

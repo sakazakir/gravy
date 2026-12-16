@@ -292,6 +292,7 @@ fn doomsday_needs_six_blood_debt() {
 #[test]
 fn beast_within_digs_until_six() {
     let mut g = setup(levia(&[], &[WRECKER_ROMP_BLUE], &[], &[]));
+    g.feat |= FT_LEVIA_K2; // 局面に無い Beast Within を墓地に置くので、その処理（K2）を立てる
     // Wrecker Romp（青）はパワー 6。デッキの上 2 枚目以降は FILL
     let life = g.p[0].life;
     g.add_graveyard_from(BEAST_WITHIN_YELLOW, 0, F_HAND, false);
@@ -319,6 +320,7 @@ fn deadwood_rumbler_attack_trigger() {
 #[test]
 fn gate_layer_target_follows_banish_removal() {
     let mut g = setup(levia(&[], &[], &[], &[FILL, DREAD_SCREAMER_RED, WRECKER_ROMP_BLUE]));
+    g.feat |= FT_LEVIA_K2; // 局面に無い Gate の層を積むので、その処理（K2）を立てる
     let gate = Layer { kind: LK_CARD, player: 0, card: GATE_TO_IARATHAEL, target: 2, ..Default::default() }; // Dread Screamer（位置 1）
     g.add_layer(gate);
     let k = g.n_layers as usize - 1;
@@ -332,6 +334,7 @@ fn gate_layer_target_follows_banish_removal() {
     assert_ne!(levia_k2::banish_modes(&g, 0, 0) & 1 << MODE_GATE, 0, "詰めた位置の Dread Screamer に許可");
     // 対象自身が離れた
     let mut g = setup(levia(&[], &[], &[], &[FILL, DREAD_SCREAMER_RED, WRECKER_ROMP_BLUE]));
+    g.feat |= FT_LEVIA_K2;
     g.add_layer(gate);
     g.banish_remove(0, 1);
     assert_eq!(g.layers[k].target, GATE_TARGET_GONE);
