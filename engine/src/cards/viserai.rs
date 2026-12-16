@@ -99,9 +99,16 @@ pub fn play_runechant(g: &mut Game, p: u8, n: u8) {
     }
 }
 
-/// NumRunechants（ARCRuneblade.php:74-77）
+/// NumRunechants（ARCRuneblade.php:74-77）= SearchAurasForCard("runechant", p, false)（Search.php:1138-1153）: IsRunechant のオーラ
+/// （AuraAbilities.php:1935-1940: トークンの Runechant と、IsRunechant が真のカード = このプールでは Runechant of Lust。v3 担当 N）。
 #[inline]
 pub fn num_runechants(g: &Game, p: u8) -> usize {
+    g.p[p as usize].auras.as_slice().iter().filter(|&&c| viserai_n::is_runechant(c)).count()
+}
+
+/// トークンの Runechant だけの数（AuraPlayAbilities の case "runechant"、AuraAbilities.php:1527-1531 はカード ID で見る）。
+#[inline]
+pub fn num_runechant_tokens(g: &Game, p: u8) -> usize {
     g.p[p as usize].auras.count(RUNECHANT)
 }
 
@@ -109,7 +116,7 @@ pub fn num_runechants(g: &Game, p: u8) -> usize {
 /// 能力の種類が I でないとき、Runechant 1 枚ごとに誘発を積む。PlayCard の支払いの後（NetworkingLibraries.php:3156-3159。ブロック以外）。
 pub fn card_play_triggers(g: &mut Game, card: CardId, from: u8) {
     let p = g.current;
-    let n = num_runechants(g, p);
+    let n = num_runechant_tokens(g, p);
     if n == 0 {
         return;
     }

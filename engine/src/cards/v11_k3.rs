@@ -148,6 +148,8 @@ pub fn order_key(l: &Layer) -> crate::types::CardId {
         super::levia::ORDER_KEY_BD // v2: "BLOODDEBT"
     } else if super::levia_k3::is_cardless_trigger(l) {
         super::levia_k3::ORDER_KEY_INT // v2 K3: "INTIMIDATE"
+    } else if super::viserai_n::is_usurped_layer(l) {
+        super::viserai_n::ORDER_KEY_USURPED // v3 担当 N: "USURPED"
     } else {
         l.card
     }
@@ -161,6 +163,8 @@ pub fn order_key_name(k: CardId) -> &'static str {
         "BLOODDEBT" // v2
     } else if k == super::levia_k3::ORDER_KEY_INT {
         "INTIMIDATE" // v2 K3
+    } else if k == super::viserai_n::ORDER_KEY_USURPED {
+        "runechant_of_lust_yellow-USURPED" // v3 担当 N（DefaultTriggerOrderCardIDs の USURPED の層の名前）
     } else {
         ci(k).id
     }

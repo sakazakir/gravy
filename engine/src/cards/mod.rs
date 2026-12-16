@@ -40,6 +40,7 @@ pub mod viserai_i; // v3 担当 I（2 回目）: Spoiled Skull など Levia 側
 pub mod viserai_l; // v3 担当 L（3 回目）: Consuming Appetite・Nourishing Emptiness・Swing Big・Quicken
 pub mod viserai_k; // v3 担当 K（3 回目）: Haunting Rendition・Shelter from the Storm
 pub mod viserai_j; // v3 担当 J（3 回目）: Sonata Fantasmia（X コスト）
+pub mod viserai_n; // v3 担当 N（4 回目）: Runechant of Lust（IsRunechant のオーラ）
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
 // ---- カード固有の決定キュー操作（100 以上）----
@@ -112,6 +113,7 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     t[FAM_VISERAI_L as usize] = FT_VISERAI | viserai_l::FT_VISERAI_L | FT_LEVIA | FT_LEVIA_K1 | FT_LEVIA_K2 | FT_GRAVE_BANISH | FT_BLOOD_DEBT;
     t[FAM_VISERAI_K as usize] = FT_VISERAI; // v3 担当 K
     t[FAM_VISERAI_J as usize] = FT_VISERAI | FT_LEVIA_K2; // v3 担当 J（Runechant・追放からのプレイ）
+    t[FAM_VISERAI_N as usize] = FT_VISERAI; // v3 担当 N
     t
 };
 
@@ -337,6 +339,7 @@ fn hand_playable_v2(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: 
         FAM_VISERAI_G => viserai_g::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 担当 G
         FAM_VISERAI_H => viserai_basic::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 担当 H: Deep Recesses の Rune Gate
         FAM_VISERAI_K => viserai_k::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 担当 K
+        FAM_VISERAI_N => viserai_n::hand_playable(g, p, c, phase, from, strict), // v3 担当 N: Runechant of Lust（Instant）
         _ => None,
     };
     if let Some(r) = r {
@@ -801,6 +804,7 @@ pub fn card_play_triggers(g: &mut Game, card: CardId, from: u8) {
     }
     if g.feat & FT_VISERAI != 0 {
         viserai::on_play_counted(g, card, from); // v3: CS_NumBloodDebtAttacksPlayed（NetworkingLibraries.php:3102）
+        viserai_n::card_play_triggers(g, card, from); // v3 担当 N: Runechant of Lust（AuraPlayAbilities の最初のループ。Runechant より先）
         viserai::card_play_triggers(g, card, from); // v3: Runechant（AuraPlayAbilities）
         viserai_k1::card_play_triggers(g, card, from); // v3 担当 B: Malefic（Runechant の後）と class state
         viserai_f::card_play_triggers(g, card, from); // v3 担当 F: CS_NumPlayedFromBanish・CS_NextNAAInstant を戻す
@@ -1567,6 +1571,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             FAM_VISERAI_K5 => viserai_k5::process_trigger(g, l), // v3 K5
             FAM_VISERAI_F => viserai_f::process_trigger(g, l), // v3 担当 F
             FAM_VISERAI_J => viserai_j::process_trigger(g, l), // v3 担当 J
+            FAM_VISERAI_N => viserai_n::process_trigger(g, l), // v3 担当 N: Runechant of Lust
             FAM_VISERAI_G => viserai_g::process_trigger(g, l), // v3 担当 G
             FAM_VISERAI_H => viserai_h::process_trigger(g, l), // v3 担当 H
             FAM_VISERAI_L => viserai_l::process_trigger(g, l), // v3 担当 L: Nourishing Emptiness・Quicken
@@ -1981,6 +1986,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         op if viserai_i::is_my_op(op) => viserai_i::exec_op(g, f, last), // v3 I
         op if viserai_k::is_my_op(op) => viserai_k::exec_op(g, f, last), // v3 担当 K
         op if viserai_j::is_my_op(op) => viserai_j::exec_op(g, f, last), // v3 担当 J
+        op if viserai_n::is_my_op(op) => viserai_n::exec_op(g, f, last), // v3 担当 N
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)

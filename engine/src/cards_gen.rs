@@ -233,8 +233,9 @@ pub const FAM_VISERAI_I: u8 = 18;
 pub const FAM_VISERAI_L: u8 = 19;
 pub const FAM_VISERAI_K: u8 = 20;
 pub const FAM_VISERAI_J: u8 = 21;
-pub const N_FAM: usize = 22;
-pub const FAM_NAMES: [&str; N_FAM] = ["base", "v11_k1", "v11_k2", "v11_k3", "v11_k4", "levia", "levia_k1", "levia_k2", "levia_k3", "viserai", "viserai_k1", "viserai_k2", "viserai_k3", "viserai_k4", "viserai_k5", "viserai_f", "viserai_g", "viserai_h", "viserai_i", "viserai_l", "viserai_k", "viserai_j"];
+pub const FAM_VISERAI_N: u8 = 22;
+pub const N_FAM: usize = 23;
+pub const FAM_NAMES: [&str; N_FAM] = ["base", "v11_k1", "v11_k2", "v11_k3", "v11_k4", "levia", "levia_k1", "levia_k2", "levia_k3", "viserai", "viserai_k1", "viserai_k2", "viserai_k3", "viserai_k4", "viserai_k5", "viserai_f", "viserai_g", "viserai_h", "viserai_i", "viserai_l", "viserai_k", "viserai_j", "viserai_n"];
 
 pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "", name: "", ty: 0, sub: 0, pirate: false, necro: false, cost: -1, pitch: 0, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 0, class: 0, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
@@ -383,7 +384,7 @@ pub static CARDS: [CardInfo; N_CARDS] = [
     CardInfo { id: "otherworldly_sins_red", name: "Otherworldly Sins", ty: TY_ACTION, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 0, block: 2, go_again: true, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "bloodfrenzy_gloomblade_blue", name: "Bloodfrenzy Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 3, power: 1, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "shadow_of_ursur_blue", name: "Shadow of Ursur", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 3, power: 2, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 3, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
-    CardInfo { id: "runechant_of_lust_yellow", name: "Runechant of Lust", ty: TY_INSTANT, sub: SUB_AURA, pirate: false, necro: false, cost: 0, pitch: 2, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: false },
+    CardInfo { id: "runechant_of_lust_yellow", name: "Runechant of Lust", ty: TY_INSTANT, sub: SUB_AURA, pirate: false, necro: false, cost: 0, pitch: 2, power: 0, block: -1, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 2, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "looking_for_a_scrap_red", name: "Looking for a Scrap", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 4, block: 2, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_GENERIC, legendary: false, temper: false, blood_debt: false, talent: 0, implemented: true },
     CardInfo { id: "demonbound_gloomblade_red", name: "Demonbound Gloomblade", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 0, pitch: 1, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: true, talent: TL_SHADOW, implemented: true },
     CardInfo { id: "embrace_ursur_red", name: "Embrace Ursur", ty: TY_ATTACK, sub: SUB_NONE, pirate: false, necro: false, cost: 1, pitch: 1, power: 3, block: 3, go_again: false, watery_grave: false, high_tide: false, blade_break: false, battleworn: false, ally_health: 0, color: 1, class: CL_RUNEBLADE, legendary: false, temper: false, blood_debt: false, talent: TL_SHADOW, implemented: true },
@@ -458,7 +459,7 @@ pub static FAMILY: [u8; ID_TBL] = [
     FAM_VISERAI_K2, FAM_VISERAI, FAM_VISERAI_K1, FAM_VISERAI, FAM_VISERAI, FAM_VISERAI, FAM_VISERAI, FAM_VISERAI,
     FAM_VISERAI_F, FAM_VISERAI_K1, FAM_VISERAI_K2, FAM_VISERAI_G, FAM_VISERAI_G, FAM_VISERAI_K2, FAM_VISERAI_G, FAM_VISERAI_K2,
     FAM_VISERAI_K1, FAM_VISERAI_K1, FAM_VISERAI_K1, FAM_VISERAI_J, FAM_VISERAI_G, FAM_VISERAI_K3, FAM_VISERAI, FAM_VISERAI_K2,
-    FAM_VISERAI_K1, FAM_VISERAI_K2, FAM_VISERAI_J, FAM_VISERAI_K3, FAM_VISERAI_K1, FAM_VISERAI_K2, FAM_VISERAI_H, FAM_VISERAI_K1,
+    FAM_VISERAI_K1, FAM_VISERAI_K2, FAM_VISERAI_N, FAM_VISERAI_K3, FAM_VISERAI_K1, FAM_VISERAI_K2, FAM_VISERAI_H, FAM_VISERAI_K1,
     FAM_VISERAI_K3, FAM_VISERAI_K1, FAM_VISERAI_K1, FAM_VISERAI_K3, FAM_VISERAI_F, FAM_VISERAI_K3, FAM_VISERAI_K5, FAM_VISERAI_K1,
     FAM_VISERAI_K1, FAM_VISERAI_K2, FAM_VISERAI_K2, FAM_VISERAI_J, FAM_VISERAI_K3, FAM_VISERAI_K1, FAM_VISERAI_K, FAM_VISERAI_K3,
     FAM_VISERAI_H, FAM_VISERAI_H, FAM_VISERAI_K5, FAM_VISERAI_F, FAM_VISERAI_K, FAM_VISERAI_K2, FAM_VISERAI_K5, FAM_VISERAI_K3,

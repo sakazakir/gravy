@@ -107,7 +107,12 @@ pub fn chain_playable(g: &Game, p: u8, phase: u8) -> bool {
     }
     let chain = &g.chain[..g.n_chain as usize];
     ((s.aa_attacked > 0 || s.aa_blocked > 0) && chain.iter().any(|c| c.card == SPELLBOUND_CREEPERS && c.from == F_EQUIP))
-        || (s.naa_instant && chain.iter().any(|c| c.from != F_EQUIP && c.from != F_PLAY && ci(c.card).ty == TY_ACTION))
+        || (s.naa_instant
+            && chain.iter().any(|c| {
+                // v3 担当 N: RequiresDiscard のカード（Bloodrush Bellow）は手札 0 枚なら出せない（IsPlayable、CardDictionary.php:1887-1891。
+                // 記録 n g9646 #26・n2 g9677 #14・g9691 #28: 防御に出た相手の Bloodrush Bellow で Talishar は自動パス）
+                c.from != F_EQUIP && c.from != F_PLAY && ci(c.card).ty == TY_ACTION && !(levia::requires_discard(c.card) && g.p[p as usize].hand.is_empty())
+            }))
 }
 
 #[inline]
