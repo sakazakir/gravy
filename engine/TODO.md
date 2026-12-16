@@ -55,6 +55,16 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
   - Widespread が決定キューを積んだときだけ、チェインに残ったカードの墓地行き・リンク数・装備の「チェインにある」印を後の
     OP_V_CLEARCHAIN（ClearCombatChain・CloseCombatChain の Await）まで残す。積まないときは今までどおりすぐ（ミラーの道は変わらない）。
   - 定数: COMMON の範囲 OP 170..=181 のうち 170..=172 は v11_k2 の OPT（OP_C_OPT_*）が使っていたので 173..=178 を使った。効果 ID は 1..=127 までなので 121・122。
+- **v3 K3（担当 D、cards/viserai_k3.rs）の残り**:
+  - 未実装（implemented = false）: Call for Backup（防御時の誘発で墓地の攻撃 1〜2 枚を MULTICHOOSEDISCARD、相手が 1 枚を選んで追放・残りを
+    デッキの上。CardLogic.php:4066-4092。複数選択の判断点の作りが要る）、Permanent Interment（攻撃時に払う量の BUTTONINPUT →
+    MULTICHOOSEBANISH で Shadow を裏向き。IARCards.php:8195-8247。複数選択）、Shelter from the Storm（手札から I と DR を選ぶ・
+    防ぐ効果の残り 3 回。CardDictionary.php:1254 など）、Painful Passage（手札の攻撃を追放 → ボタンで +3 か go again の
+    ADDLIMITEDCURRENTEFFECT。追放からのプレイの許可の出どころを確かめていない。SUPCards.php:2775-2806）、Deep Recesses of Existence
+    （CombatChainClosedTriggers の YESNO で過去のリンクのこのカードを裏向きで追放し、ライフを失った側の墓地を 1 枚ずつ追放。
+    CombatChain.php:1717-1723、PENCards.php:4203-4230。チェインが閉じたときの誘発の土台が要る）。
+  - Overcrowded の数えるオーラは「種類 T のオーラ」だけ（PlayAura の isToken の印はこのプールで立たない）。
+  - Pummel の CCS_AttackCost は X コストのカードだけが書くので見ない（このプールに X コストの攻撃は無い）。
 
 ## 簡略化（意図した違い）
 

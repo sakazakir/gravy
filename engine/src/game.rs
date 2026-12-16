@@ -304,6 +304,7 @@ pub struct Player {
     pub bd_attacks: u8, // CS_NumBloodDebtAttacksPlayed（NetworkingLibraries.php:3102）
     /// CS_AdditionalCosts = USURPED（Usurp した。プレイの解決で読む。cards/viserai_basic.rs）
     pub usurped: bool,
+    pub arc_dealt: u8, // CS_ArcaneDamageDealt（このターンに与えた秘術ダメージ。ARCANEHITEFFECT、GameLogic.php:1867-1869。v3 K3: Sigil of Suffering が読む）
     /// CS_OriginalHero（変身する前のヒーロー。0 = "-"。ターンをまたいで残る: ResetMainClassState が戻さない）
     pub orig_hero: CardId,
     /// v3 担当 B（cards/viserai_k1.rs）: CS_NumAuras・CS_NumNonAttackCards・CS_NumAttackCards・CS_DamageDealtToOpponent と Malefic の状態

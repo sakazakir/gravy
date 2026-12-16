@@ -3240,7 +3240,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "vantom_wraith_blue",
@@ -3378,7 +3378,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "demonbound_gloomblade_red",
@@ -3493,7 +3493,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "revel_in_runeblood_red",
@@ -3562,7 +3562,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "machinations_of_dominion_blue",
@@ -3608,7 +3608,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "dyadic_carapace",
@@ -3769,7 +3769,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "swarming_gloomveil_red",
@@ -3838,7 +3838,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "deep_recesses_of_existence_blue",
@@ -4022,7 +4022,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "bloodfrenzy_gloomblade_red",
@@ -4068,7 +4068,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "permanent_interment_blue",
@@ -4206,7 +4206,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "consuming_strength_yellow",
@@ -4252,7 +4252,7 @@
         "ally_health": 20,
         "blood_debt": false,
         "pool": "v3",
-        "implemented": false
+        "implemented": true
     },
     {
         "id": "consuming_appetite_yellow",

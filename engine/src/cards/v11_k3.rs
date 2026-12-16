@@ -228,5 +228,6 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
 
 #[inline]
 pub fn is_my_op(op: u8) -> bool {
-    (195..=196).contains(&op) // 使っているのは 195・196 だけ（v3 担当 C が 197..=213 を使うので狭めた）
+    // v3 K3（担当 D）: 使っているのは 195・196 だけ。214..=219 は viserai_k3 が使う（前は 195..=219 を取っていた）
+    (OP_C_MORAY_OPTS..=OP_C_MORAY_SET).contains(&op)
 }

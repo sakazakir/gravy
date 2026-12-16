@@ -244,6 +244,15 @@ effects! {
         /// Corrupt and Conquer（追放から）: 防御リアクション不可（CardDictionary.php:3299）
         E_CORRUPT = 160, "corrupt_and_conquer_red", CORRUPT_AND_CONQUER_RED, G("eff.corrupt_and_conquer");
     }
+    /// v3 K3（cards/viserai_k3.rs、範囲 181〜200）
+    mod viserai_k3 {
+        /// Looking for a Scrap「パワー 1 のカードを墓地から追放したら +1 と go again」（OUTShared.php:104,158,416-421）
+        E_SCRAP_R = 181, "looking_for_a_scrap_red", LOOKING_FOR_A_SCRAP_RED, G("eff.scrap_r");
+        E_SCRAP_Y = 182, "looking_for_a_scrap_yellow", LOOKING_FOR_A_SCRAP_YELLOW, G("eff.scrap_y");
+        E_SCRAP_B = 183, "looking_for_a_scrap_blue", LOOKING_FOR_A_SCRAP_BLUE, G("eff.scrap_b");
+        /// Pummel「この攻撃 +4、ヒーローに命中したら相手は 1 枚捨てる」（WTRShared.php:93,143,363-365、CardLogic.php:1431-1438）
+        E_PUMMEL = 184, "pummel_red", PUMMEL_RED, G("eff.pummel");
+    }
 }
 
 // ---------------- 表から作るもの（すべて const。実行時の確保なし） ----------------
