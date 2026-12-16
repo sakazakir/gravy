@@ -238,7 +238,9 @@ fn card_family_matches_old_is_mine() {
         // v3 担当 G（[viserai_g]）
         (FAM_VISERAI_G, &[USURP_THE_SHADOW_THRONE_BLUE, DIMENXXIONAL_FERRYMAN_BLUE, INVERT_EXISTENCE_BLUE, SUCCUMB_TO_TEMPTATION_YELLOW, HAUNTING_RENDITION_RED]),
         // v3 担当 F（[viserai_f]）
-        (FAM_VISERAI_F, &[SPELLBOUND_CREEPERS, RUNECHANT_OF_LUST_YELLOW, RUNEBLOOD_BARRIER_YELLOW, SONATA_FANTASMIA_BLUE, MACHINATIONS_OF_DOMINION_BLUE, SEVEN_SIN_NEBULA]),
+        (FAM_VISERAI_F, &[SPELLBOUND_CREEPERS, MACHINATIONS_OF_DOMINION_BLUE, SEVEN_SIN_NEBULA]),
+        // v3 担当 J（[viserai_j]）
+        (FAM_VISERAI_J, &[SONATA_FANTASMIA_BLUE, RUNECHANT_OF_LUST_YELLOW, RUNEBLOOD_BARRIER_YELLOW]),
         // v3 担当 I（[viserai_i]）
         (FAM_VISERAI_I, &[SPOILED_SKULL]),
     ];
@@ -283,7 +285,7 @@ fn feat_from_card_families() {
     }
     // v3（ID > N_V2）: Viserai のモジュールのカードは FT_VISERAI。まだどのモジュールにも無いカード（未実装）は Blood Debt の印だけ
     for c in (N_V2 + 1) as CardId..N_CARDS as CardId {
-        let viserai = matches!(FAMILY[c as usize], FAM_VISERAI | FAM_VISERAI_K1 | FAM_VISERAI_K2 | FAM_VISERAI_K3 | FAM_VISERAI_K4 | FAM_VISERAI_K5 | FAM_VISERAI_F | FAM_VISERAI_G | FAM_VISERAI_H | FAM_VISERAI_I);
+        let viserai = matches!(FAMILY[c as usize], FAM_VISERAI | FAM_VISERAI_K1 | FAM_VISERAI_K2 | FAM_VISERAI_K3 | FAM_VISERAI_K4 | FAM_VISERAI_K5 | FAM_VISERAI_F | FAM_VISERAI_G | FAM_VISERAI_H | FAM_VISERAI_I | FAM_VISERAI_J);
         assert_eq!(feat_of_card(c) & FT_VISERAI != 0, viserai, "{}", CARDS[c as usize].id);
         if !viserai {
             assert_eq!(feat_of_card(c) & !FT_BLOOD_DEBT, 0, "{}", CARDS[c as usize].id);

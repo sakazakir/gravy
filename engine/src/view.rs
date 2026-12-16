@@ -176,8 +176,10 @@ impl CardView {
         }
         let v = CardView::from_mask(&m, other);
         // 番号そのもののゾーン（Levia の許可の選択）の番号が区間に収まること（トークンを常に入れるので普通は満たす）
-        if v.card_block() <= N_MODE_ARGS {
-            return Err(format!("ビューが小さすぎる（カードの区間 {} ≤ 許可の選択の番号の数 {N_MODE_ARGS}）", v.card_block()));
+        // v3 担当 J: DYNPITCH の数（Sonata Fantasmia の X/2）は Sonata を含むビューでだけ要る（含まないビューでは出ない）
+        let need = if m[crate::cards_gen::SONATA_FANTASMIA_BLUE as usize] { N_MODE_ARGS } else { crate::cards::levia_k2::MODE_NAMES.len() };
+        if v.card_block() <= need {
+            return Err(format!("ビューが小さすぎる（カードの区間 {} ≤ 番号そのもののゾーンの番号の数 {need}）", v.card_block()));
         }
         Ok(v)
     }
@@ -398,7 +400,7 @@ pub const fn is_mode_zone(z: u8) -> bool {
     z == crate::cards::levia_k2::Z_K2_MISC
 }
 /// そのゾーンの番号の数（levia_k2::MODE_NAMES）。どのビューでも区間の幅（カード数＋1）より小さい。
-pub const N_MODE_ARGS: usize = crate::cards::levia_k2::MODE_NAMES.len();
+pub const N_MODE_ARGS: usize = (crate::cards::viserai_j::DYN_BASE + crate::cards::viserai_j::DYN_N) as usize; // v3 担当 J: DYNPITCH の数（X/2）も
 
 impl Default for CardView {
     fn default() -> Self {

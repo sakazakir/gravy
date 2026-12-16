@@ -366,6 +366,7 @@ pub fn normalize(&self, a: Action) -> Value {
         A_NO => json!({"t": "no"}),
         A_CHOOSE => {
             let (z, mut c) = (a.zone(), a.card());
+            if let Some(v) = crate::cards::viserai_j::normalize_choose(z, c) { return v; } // v3 担当 J: DYNPITCH の数
             if let Some(v) = crate::cards::levia_k2::normalize_choose(g, z, c) { return v; } // v2 K2
             if let Some(v) = crate::cards::viserai_k2::normalize_choose(g, z) { return v; } // v3 C: CARDID-SKIP
             if let Some(v) = crate::cards::viserai_g::normalize_choose(g, c) { return v; } // v3 担当 G: CHOOSEBOTTOM
