@@ -85,6 +85,19 @@ def test_choose_returns_legal_and_does_not_touch_real_game():
     assert s.stats.leaves_value + s.stats.leaves_terminal + s.stats.leaves_cap == len(s.stats.depth_hist)
 
 
+def test_sample_legal_reproducible_and_matches_policy():
+    """試し打ちの抽選: 塞いだ手は出ない、同じ種なら同じ手、頻度は方策の確率に近い。"""
+    _, pool, cap = _env_at_midgame(steps=10)
+    lg = torch.full((4000, 6), -1e9)
+    lg[:, [1, 3, 4]] = torch.log(torch.tensor([0.2, 0.5, 0.3]))
+    a = TurnSearcher(_agent(), SearchConfig(seed=5), cap, pool)._sample(lg)
+    b = TurnSearcher(_agent(), SearchConfig(seed=5), cap, pool)._sample(lg)
+    assert (a == b).all()
+    assert set(np.unique(a).tolist()) <= {1, 3, 4}
+    freq = np.bincount(a, minlength=6)[[1, 3, 4]] / len(a)
+    assert np.allclose(freq, [0.2, 0.5, 0.3], atol=0.03)
+
+
 @pytest.mark.slow
 def test_compare_counts_both_seats():
     decks, c, o, _, _ = deck_pairs(META, 2, 5, "holdout")
