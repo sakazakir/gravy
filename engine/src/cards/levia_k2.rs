@@ -471,6 +471,10 @@ pub fn legal_modes(g: &Game, out: &mut ActionList) -> bool {
         return false;
     }
     for o in &g.opts[..g.n_opts as usize] {
+        // v3 C: Pay_resources で払えないなら行き止まり（Enshrine Sin は Gate でなければコスト +1。記録 g3200 #78）
+        if o.idx() == MODE_PAY as u16 && g.feat & FT_VISERAI != 0 && !super::viserai_k2::pay_mode_affordable(g) {
+            continue;
+        }
         out.push(Action::choose(Z_K2_MISC, o.idx() as CardId));
     }
     true

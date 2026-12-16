@@ -323,7 +323,25 @@ impl Game {
         if a != b {
             return false;
         }
+        let old: [CardId; 80] = { let mut t = [0 as CardId; 80]; let n = d.len().min(80); t[..n].copy_from_slice(&d.c[..n]); t };
         d.c[..order.len()].copy_from_slice(order);
+        // v3 C: 切り混ぜの直後に同じ手の中でデッキのカードを選ばせている（Become the Arknight: SHUFFLEDECK → MYDECK の選択）なら、
+        // 選択肢（デッキの添字）を新しい並びに付け直す。選択肢はカードで決まる検索の結果なので、同じカードの位置を昇順に取り直す
+        if self.current == p && self.n_opts > 0 && self.opts[..self.n_opts as usize].iter().all(|o| o.zone() == Z_MYDECK) {
+            let mut want = [0u8; crate::cards_gen::N_CARDS + 1];
+            for o in &self.opts[..self.n_opts as usize] {
+                want[old[o.idx() as usize] as usize] += 1;
+            }
+            let mut k = 0;
+            for i in 0..order.len() {
+                let c = order[i] as usize;
+                if want[c] > 0 && k < self.n_opts as usize {
+                    want[c] -= 1;
+                    self.opts[k] = Opt::new(Z_MYDECK, i as u16);
+                    k += 1;
+                }
+            }
+        }
         true
     }
 

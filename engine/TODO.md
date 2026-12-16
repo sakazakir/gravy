@@ -173,3 +173,16 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - `A_ORDER`（誘発の順番）は順列の番号を引数に持つ（`flow.rs` order_permutation の数え方、24 個 = 違う 4 種まで。超えると debug_assert）。
 - `Game::apply` を `pub` にした（unsettled の判断点をテストで作るため）。
 - `Effect` に `active` を足した（6 バイト）。`Game` は 2672 バイト（既知情報、広げたゾーン、Ally 24 枠）。
+
+- **v3 担当 C（cards/viserai_k2.rs、2026-12-16）**:
+  - 未実装（`implemented` は false のまま）: Usurp the Shadow Throne（Usurp の仕組み・CS_UsurpedThisTurn が土台に無い。コスト 13 で無作為対局では出ない）、
+    Invert Existence（MULTICHOOSETHEIRDISCARD の 2 枚までの複数選択）、Dimenxxional Ferryman（CHOOSEBOTTOM のフェイズが要る）、
+    Succumb to Temptation（CS_ArcaneDamageDealt と Instant でのプレイ、相手の手札の選択）、Machinations of Dominion（CS_NumAuras）、
+    Haunting Rendition（種類 "B,I" のブロックと Instant）。
+  - 「選ばない」（ChooseMultiZone の exp_may = CHOOSEMULTIZONE ＋ CARDID-SKIP）は levia_k3 の Z_K3 を借りた（プロンプトのカードで意味が決まる）。
+  - 観測の `k2.banish_playable`（obs.rs の追放からプレイできる数）は `n_eff == 0 && ban_tt == 0` の近道で 0 にするので、カード自身が追放から
+    プレイできる Shadow of Ursur・Enshrine Sin だけのときは数えない（観測だけ。規則には効かない）。
+  - 記録で見つけた担当 C のカード以外の違い（直していない）: Levia の Intimidate を受けた Viserai 側（Blood Debt あり）の終了フェイズで、
+    エンジンは INTIMIDATE と BLOODDEBT の 2 つの誘発の順番を聞く（ORDERTRIGGERS）が、Talishar は聞かずに Blood Debt を解決する
+    （levia_all_b 対 c_c の 48 局のうち 23 局、例 /tmp/vk/rec_c4 g3314 #19）。Gate の対象の同名カードの自動選択（上の「新しい記録で見つかった違い」の 1 つ目）も
+    Viserai の対局で 4 局。

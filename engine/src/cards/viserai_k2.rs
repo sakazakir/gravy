@@ -11,6 +11,8 @@
 //!   CardDictionary.php:3299）
 //! - Arknight Descendancy（Runechant の数だけコスト減、追放されたら 0〜3 ライフを払って同じ数の Runechant。IARCards.php:5576-5607）
 //! - Shadow of Ursur（追放からプレイできる、追加コストで手札の Blood Debt を追放すると go again。MONCards.php:3457-3495）
+//! - Become the Arknight（手札の A か AA を捨ててよい → 切り混ぜ → 違う種類の Runeblade をデッキから手札へ。ARCRuneblade.php:19-27、
+//!   DecisionQueueEffects.php:601-608）
 //! - Enshrine Sin 赤（Opt 1 → Runechant。追放からプレイできて、Gate 以外ならコスト +1。IARCards.php:8274-8306）
 //!
 //! 番号の割り当て（担当 C）: DQ の操作 OP_ 197..=213（割り当ては 196..=213 だが 196 は v11_k3 の OP_C_MORAY_SET）、効果 E_ 156..=180。新しいフェイズ・ゾーンは作らない。
@@ -41,6 +43,19 @@ pub const OP_VK2_DESC_DO: u8 = 204;
 pub const OP_VK2_OPT_PROMPT: u8 = 205;
 /// Await PlayAura runechant（Enshrine Sin、IARCards.php:8277）
 pub const OP_VK2_RUNECHANT: u8 = 206;
+/// Become the Arknight（ARCRuneblade.php:19-27）: MULTIZONEINDICES "MYHAND:type=A&MYHAND:type=AA" → MAYCHOOSEMULTIZONE
+pub const OP_VK2_BTA_OPTS: u8 = 207;
+/// MZREMOVE（手札から取り除く。捨てるのは切り混ぜの後）
+pub const OP_VK2_BTA_REMOVE: u8 = 208;
+/// SHUFFLEDECK（subsequent でない: 選ばなくても切り混ぜる）
+pub const OP_VK2_BTA_SHUFFLE: u8 = 209;
+/// DISCARDCARD "HAND-p"（CardDiscarded と AddGraveyard、GameLogic.php:1160-1164）
+pub const OP_VK2_BTA_DISCARD: u8 = 210;
+/// SPECIFICCARD BECOMETHEARKNIGHT（DecisionQueueEffects.php:601-608）: 捨てたのが A なら AA、そうでなければ A の Runeblade を
+/// デッキから MAYCHOOSEMULTIZONE（p = 探す種類）
+pub const OP_VK2_BTA_DECK_OPTS: u8 = 211;
+/// MZREMOVE → REVEALCARDS → MULTIADDHAND
+pub const OP_VK2_BTA_TAKE: u8 = 212;
 
 #[inline]
 pub fn is_my_op(op: u8) -> bool {
@@ -119,6 +134,16 @@ pub fn play_cost(g: &Game, card: CardId, from: u8) -> Option<i8> {
     Some((ci(card).cost + self_cost_modifier(g, g.current, card, from, gate)).max(0))
 }
 
+/// 追放からのプレイで Pay_resources を選んだとき払えるか（このモジュールでコストの変わるカードだけ見る。他は true）。
+pub fn pay_mode_affordable(g: &Game) -> bool {
+    let c = g.pend_card;
+    if c != ENSHRINE_SIN_RED || g.pend_from != F_BANISH {
+        return true;
+    }
+    let p = g.current;
+    super::affordable(g, p, (ci(c).cost + self_cost_modifier(g, p, c, F_BANISH, false)).max(0), 0)
+}
+
 /// 手札・アーセナル・追放からプレイできるか（コストの変わるカードだけ。他は共通の判定へ）。
 pub fn hand_playable(g: &Game, p: u8, c: CardId, _phase: u8, main_ok: bool, from: u8, strict: bool) -> Option<bool> {
     if !matches!(c, ARKNIGHT_DESCENDANCY_BLUE | ENSHRINE_SIN_RED) {
@@ -160,6 +185,14 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 g.add_dq(OP_VK2_HAND_OPTS, p, l.card, false);
                 g.add_dq(OP_VK2_SHADOWLORD_DO, p, 0, true);
             }
+        }
+        // ARCRuneblade.php:19-27
+        BECOME_THE_ARKNIGHT_BLUE => {
+            g.add_dq(OP_VK2_BTA_OPTS, p, 0, false);
+            g.add_dq(OP_VK2_BTA_REMOVE, p, 0, true);
+            g.add_dq(OP_VK2_BTA_SHUFFLE, p, 0, false);
+            g.add_dq(OP_VK2_BTA_DISCARD, p, 0, true);
+            g.add_dq(OP_VK2_BTA_DECK_OPTS, p, 0, true);
         }
         // IARCards.php:2148-2151
         OTHERWORLDLY_SINS_RED => {
@@ -425,6 +458,71 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         OP_VK2_RUNECHANT => {
             viserai::play_runechant(g, p, 1);
             Ret::Static(last)
+        }
+        OP_VK2_BTA_OPTS => {
+            // 検索の順: 種類 A の後に AA
+            g.n_opts = 0;
+            for ty in [TY_ACTION, TY_ATTACK] {
+                for i in 0..g.p[pl].hand.len() {
+                    if ci(g.p[pl].hand.c[i]).ty == ty {
+                        push_opt(g, Z_MYHAND, i);
+                    }
+                }
+            }
+            if g.n_opts == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            prompt(g, PH_MAYCHOOSEMZ, BECOME_THE_ARKNIGHT_BLUE)
+        }
+        OP_VK2_BTA_REMOVE => {
+            let Lr::Mz(Z_MYHAND, i) = last else { return Ret::Static(Lr::Pass) };
+            let i = i as usize;
+            if i >= g.p[pl].hand.len() {
+                return Ret::Static(Lr::Pass);
+            }
+            let c = g.p[pl].hand.remove(i);
+            g.kn_hand_public(p, c);
+            Ret::Static(Lr::Card(c))
+        }
+        OP_VK2_BTA_SHUFFLE => {
+            g.shuffle_deck(p);
+            Ret::Static(last)
+        }
+        OP_VK2_BTA_DISCARD => {
+            let Lr::Card(c) = last else { return Ret::Static(Lr::Pass) };
+            levia::card_discarded(g, p, c);
+            g.add_graveyard_from(c, p, F_HAND, false);
+            Ret::Static(Lr::Card(c))
+        }
+        OP_VK2_BTA_DECK_OPTS => {
+            let Lr::Card(c) = last else { return Ret::Static(Lr::Pass) };
+            let want = if ci(c).ty == TY_ACTION { TY_ATTACK } else { TY_ACTION };
+            // MULTIZONEINDICES は前に積まれ subsequent でなく、続く MAYCHOOSEMULTIZONE 以降は subsequent
+            g.prepend_dq(OP_VK2_BTA_TAKE, p, 0, true);
+            g.n_opts = 0;
+            for i in 0..g.p[pl].deck.len() {
+                let d = g.p[pl].deck.c[i];
+                if ci(d).ty == want && is_runeblade(d) {
+                    push_opt(g, Z_MYDECK, i);
+                }
+            }
+            if g.n_opts == 0 {
+                return Ret::Static(Lr::Pass);
+            }
+            prompt(g, PH_MAYCHOOSEMZ, BECOME_THE_ARKNIGHT_BLUE)
+        }
+        OP_VK2_BTA_TAKE => {
+            let Lr::Mz(Z_MYDECK, i) = last else { return Ret::Static(Lr::Pass) };
+            let i = i as usize;
+            if i >= g.p[pl].deck.len() {
+                return Ret::Static(Lr::Pass);
+            }
+            let c = g.p[pl].deck.remove(i);
+            // 公開して手札へ（REVEALCARDS → MULTIADDHAND）
+            g.kn_deck_removed(p, i, c, false);
+            g.p[pl].hand.push(c);
+            g.kn_hand_add(p, c);
+            Ret::Static(Lr::Card(c))
         }
         _ => Ret::Static(last),
     }
