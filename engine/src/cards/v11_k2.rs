@@ -97,6 +97,9 @@ pub fn on_pitch(g: &mut Game, player: u8, card: CardId) {
     if card == EYE_OF_OPHIDIA_BLUE {
         g.add_layer(Layer { kind: LK_TRIGGER, player, card, ..Default::default() });
     }
+    if g.feat & FT_VISERAI != 0 {
+        super::viserai_k2::on_pitch(g, player, card); // v3 C: Arknight Shard・Soul of Existence
+    }
 }
 
 // ---- 墓地に置かれたときの誘発（AddGraveyard の中、CardSetters.php:851-859）----

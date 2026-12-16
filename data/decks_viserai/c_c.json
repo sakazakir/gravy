@@ -1,0 +1,34 @@
+{
+  "name": "c_c（担当 C の照合用。viserai_core に Viserai・Arknight・Ursur・Gate の系 10 種（Become the Arknight を足す） ×3 と arknight_shard_blue。人間のリストではない）",
+  "hero": "viserai_the_forsaken",
+  "weapons": [
+    "reaping_blade"
+  ],
+  "equip": [
+    "grasp_of_the_arknight",
+    "scabskin_leathers"
+  ],
+  "deck": {
+    "become_the_shadow_lord_blue": 3,
+    "otherworldly_sins_red": 3,
+    "embrace_ursur_red": 3,
+    "embrace_ursur_blue": 3,
+    "open_the_gate_to_iarathael_red": 3,
+    "corrupt_and_conquer_red": 3,
+    "arknight_descendancy_blue": 3,
+    "shadow_of_ursur_blue": 3,
+    "enshrine_sin_red": 3,
+    "engulfing_shadows_yellow": 3,
+    "back_alley_breakline_red": 3,
+    "back_alley_breakline_blue": 3,
+    "fallen_herald_yellow": 3,
+    "pull_from_beyond_blue": 3,
+    "rites_of_nightfall_blue": 3,
+    "doomsday_blue": 3,
+    "dread_screamer_red": 3,
+    "endless_maw_red": 3,
+    "sink_below_red": 3,
+    "arknight_shard_blue": 1,
+    "become_the_arknight_blue": 3
+  }
+}

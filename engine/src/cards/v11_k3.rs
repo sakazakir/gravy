@@ -228,5 +228,5 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
 
 #[inline]
 pub fn is_my_op(op: u8) -> bool {
-    (195..=219).contains(&op)
+    (195..=196).contains(&op) // 使っているのは 195・196 だけ（v3 担当 C が 197..=213 を使うので狭めた）
 }

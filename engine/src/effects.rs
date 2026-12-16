@@ -231,6 +231,19 @@ effects! {
         /// Revel in Runeblood: 終了フェイズに Runechant を全部壊す（CurrentEffectAbilities.php:2295-2300）
         E_REVEL = 146, "revel_in_runeblood_red", REVEL_IN_RUNEBLOOD_RED, G("eff.revel_in_runeblood");
     }
+    /// v3 担当 C（cards/viserai_k2.rs）
+    mod viserai_k2 {
+        /// Otherworldly Sins: 次の Shadow / Runeblade の攻撃 +3（IARCards.php:2147-2179）
+        E_OTHERWORLDLY = 156, "otherworldly_sins_red", OTHERWORLDLY_SINS_RED, G("eff.otherworldly_sins");
+        /// Embrace Ursur 赤: この攻撃に go again（IARCards.php:4527、4556-4558）
+        E_EMBRACE_RED = 157, "embrace_ursur_red", EMBRACE_URSUR_RED, G("eff.embrace_ursur_red");
+        /// Embrace Ursur 青
+        E_EMBRACE_BLUE = 158, "embrace_ursur_blue", EMBRACE_URSUR_BLUE, G("eff.embrace_ursur_blue");
+        /// Shadow of Ursur: この攻撃に go again（MONCards.php:3484、3492-3494）
+        E_SHADOW_URSUR = 159, "shadow_of_ursur_blue", SHADOW_OF_URSUR_BLUE, G("eff.shadow_of_ursur");
+        /// Corrupt and Conquer（追放から）: 防御リアクション不可（CardDictionary.php:3299）
+        E_CORRUPT = 160, "corrupt_and_conquer_red", CORRUPT_AND_CONQUER_RED, G("eff.corrupt_and_conquer");
+    }
 }
 
 // ---------------- 表から作るもの（すべて const。実行時の確保なし） ----------------

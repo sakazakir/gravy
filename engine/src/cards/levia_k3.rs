@@ -93,6 +93,7 @@ pub fn zone_name(g: &Game) -> &'static str {
         SCOWLING_FLESH_BAG => "mychar",
         VIOLENT_GUSTO_RED | BLOODSONG_GLOOMBLADE_RED => "theirauras", // v3 担当 B: Bloodsong
         DEADWOOD_DIRGE_RED => "myauras", // v3 担当 A
+        c if super::viserai_k2::is_skip_prompt(c) => "raw", // v3 C: CARDID-SKIP
         _ => "?",
     }
 }
@@ -104,6 +105,7 @@ pub fn mz_string(g: &Game, o: Opt) -> String {
         SCOWLING_FLESH_BAG => "MYCHAR-0".to_string(),
         VIOLENT_GUSTO_RED | BLOODSONG_GLOOMBLADE_RED => format!("THEIRAURAS-{}", o.idx() as usize * 15), // AuraPieces
         DEADWOOD_DIRGE_RED => format!("MYAURAS-{}", o.idx() as usize * 15), // v3 担当 A
+        c if super::viserai_k2::is_skip_prompt(c) => "CARDID-SKIP".to_string(), // v3 C
         _ => "?".to_string(),
     }
 }
@@ -116,6 +118,7 @@ pub fn opt_card(g: &Game, o: Opt) -> CardId {
         SCOWLING_FLESH_BAG => g.p[1 - th].hero(),
         VIOLENT_GUSTO_RED | BLOODSONG_GLOOMBLADE_RED => g.p[th].auras.c[o.idx() as usize],
         DEADWOOD_DIRGE_RED => g.p[1 - th].auras.c[o.idx() as usize], // v3 担当 A
+        c if super::viserai_k2::is_skip_prompt(c) => c, // v3 C: CARDID-SKIP（行動のカードはプロンプトのカード）
         _ => 0,
     }
 }

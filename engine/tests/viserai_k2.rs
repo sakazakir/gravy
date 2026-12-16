@@ -1,0 +1,158 @@
+//! v3 担当 C（cards/viserai_k2.rs: Viserai・Arknight・Ursur・Gate の系）のテスト。
+//! 根拠は Talishar（/tmp/Talishar、b34ad12b）の ファイル:行。局面: p1 = Viserai が先手で M、p2 = Levia（装備なし）。
+
+use gravy_engine::cards::levia_k2;
+use gravy_engine::cards::levia_k3::Z_K3;
+use gravy_engine::cards::viserai::{self, num_runechants, BTN_ARC0};
+use gravy_engine::cards::viserai_k2::*;
+use gravy_engine::cards_gen::*;
+use gravy_engine::config::SideConfig;
+use gravy_engine::game::*;
+use gravy_engine::types::*;
+use gravy_engine::{Config, Game};
+
+const FILL: CardId = GRAVELING_GROWL_RED;
+const VFILL: CardId = DREAD_SCREAMER_RED; // Shadow・Blood Debt・Runeblade でない攻撃
+
+fn viserai_side(hand: &[CardId], banish: &[CardId], auras: &[CardId]) -> SideConfig {
+    SideConfig {
+        hero: VISERAI_THE_FORSAKEN,
+        weapons: vec![REAPING_BLADE],
+        hand: hand.to_vec(),
+        deck: vec![VFILL; 20],
+        banish: banish.iter().map(|&c| (c, false)).collect(),
+        auras: auras.to_vec(),
+        ..Default::default()
+    }
+}
+
+fn levia_side() -> SideConfig {
+    SideConfig { hero: LEVIA_SHADOWBORN_ABOMINATION, weapons: vec![HEXAGORE_THE_DEATH_HYDRA], deck: vec![FILL; 20], ..Default::default() }
+}
+
+fn setup(s: SideConfig) -> Game {
+    Game::new(&Config { p: [s, levia_side()], first: 0, turn: 1 }, 7)
+}
+
+fn legal(g: &Game) -> Vec<Action> {
+    let mut l = ActionList::default();
+    g.legal(&mut l);
+    l.as_slice().to_vec()
+}
+
+#[track_caller]
+fn act(g: &mut Game, a: Action) {
+    let l = legal(g);
+    assert!(l.contains(&a), "合法でない: kind {} arg {}（phase {} 合法手 {:?}）", a.kind(), a.arg(), phase_name(g.phase),
+        l.iter().map(|x| (x.kind(), x.arg())).collect::<Vec<_>>());
+    g.step(a);
+}
+
+/// 層が無くなって M に戻るか、選択のプロンプトが出るまで進める（支払いは先頭の手）。
+#[track_caller]
+fn resolve(g: &mut Game) {
+    for _ in 0..200 {
+        if matches!(g.phase, PH_CHOOSEMZ | PH_MAYCHOOSEMZ | PH_BUTTON | PH_OPT) || (g.phase == PH_M && g.n_layers == 0) {
+            return;
+        }
+        let l = legal(g);
+        g.step(if l.contains(&Action::PASS) { Action::PASS } else { l[0] });
+    }
+    panic!("解決が終わらない（{}）", phase_name(g.phase));
+}
+
+/// CoreLogic.php:4049・CardLogic.php:2222-2224: Arknight Shard をピッチすると誘発、解決で Runechant。
+/// Otherworldly Sins（IARCards.php:2148-2151）の Runechant と合わせて 2 枚、効果が 1 つ。
+#[test]
+fn arknight_shard_pitch_and_otherworldly_sins() {
+    let mut g = setup(viserai_side(&[OTHERWORLDLY_SINS_RED, ARKNIGHT_SHARD_BLUE], &[], &[]));
+    act(&mut g, Action::with_card(A_HAND, OTHERWORLDLY_SINS_RED));
+    resolve(&mut g); // ピッチできるカードが 1 枚なので支払いは自動
+    assert_eq!(g.p[0].pitch.as_slice(), &[ARKNIGHT_SHARD_BLUE]);
+    assert_eq!(num_runechants(&g, 0), 2);
+    assert!(g.has_effect(E_OTHERWORLDLY, 0));
+}
+
+/// IARCards.php:1012-1014: Soul of Existence をピッチすると 1 ライフを失う。
+#[test]
+fn soul_of_existence_loses_life() {
+    let mut g = setup(viserai_side(&[OTHERWORLDLY_SINS_RED, SOUL_OF_EXISTENCE_PURPLE], &[], &[]));
+    let life = g.p[0].life;
+    act(&mut g, Action::with_card(A_HAND, OTHERWORLDLY_SINS_RED));
+    resolve(&mut g);
+    assert_eq!(g.p[0].pitch.as_slice(), &[SOUL_OF_EXISTENCE_PURPLE]);
+    assert_eq!(g.p[0].life, life - 1);
+}
+
+/// IARCards.php:1680-1705: 手札を 1 枚追放（選ばないは無し）。Runeblade なら Runechant、Shadow なら Gate（両方なら両方）。
+#[test]
+fn become_the_shadow_lord_banishes_and_makes_both() {
+    let mut g = setup(viserai_side(&[BECOME_THE_SHADOW_LORD_BLUE, EMBRACE_URSUR_RED, VFILL], &[], &[]));
+    act(&mut g, Action::with_card(A_HAND, BECOME_THE_SHADOW_LORD_BLUE));
+    resolve(&mut g);
+    assert_eq!(g.phase, PH_CHOOSEMZ);
+    assert!(!legal(&g).contains(&Action::PASS));
+    act(&mut g, Action::choose(Z_MYHAND, EMBRACE_URSUR_RED));
+    resolve(&mut g);
+    assert_eq!(g.p[0].banish.find_up(EMBRACE_URSUR_RED).is_some(), true);
+    assert_eq!(num_runechants(&g, 0), 1, "Embrace Ursur は Runeblade");
+    assert_eq!(g.p[0].auras.count(GATE_TO_IARATHAEL), 1, "Embrace Ursur は Shadow");
+    assert_eq!(g.p[0].gates, 1);
+}
+
+/// IARCards.php:4510-4529、AwaitEffects.php:158-176: Embrace Ursur の攻撃時の誘発は CHOOSEMULTIZONE に CARDID-SKIP を足す。
+/// Shadow のカードを追放すると、この攻撃に go again。
+#[test]
+fn embrace_ursur_skip_and_go_again() {
+    let mut g = setup(viserai_side(&[EMBRACE_URSUR_BLUE, VFILL, VFILL, VFILL], &[], &[]));
+    act(&mut g, Action::with_card(A_HAND, EMBRACE_URSUR_BLUE));
+    resolve(&mut g);
+    assert_eq!(g.phase, PH_CHOOSEMZ);
+    assert_eq!(g.options_string(), "MYHAND-0,MYHAND-1,CARDID-SKIP");
+    let l = legal(&g);
+    assert!(l.contains(&Action::choose(Z_K3, EMBRACE_URSUR_BLUE)), "選ばない");
+    act(&mut g, Action::choose(Z_MYHAND, VFILL));
+    assert!(g.has_effect(E_EMBRACE_BLUE, 0));
+    assert!(gravy_engine::cards::attack_has_go_again(&g));
+}
+
+/// IARCards.php:5586-5606: Arknight Descendancy は Runechant の数だけ安い。追放されると 0〜3 を選び、その数のライフを失って Runechant。
+#[test]
+fn arknight_descendancy_cost_and_banished() {
+    let mut g = setup(viserai_side(&[VFILL], &[], &[RUNECHANT, RUNECHANT]));
+    assert_eq!(gravy_engine::cards::play_cost(&g, ARKNIGHT_DESCENDANCY_BLUE, F_HAND, 0), 3);
+    let life = g.p[0].life;
+    g.banish_card(ARKNIGHT_DESCENDANCY_BLUE, 0, F_HAND, BM_NONE, 0, 6);
+    resolve(&mut g);
+    assert_eq!(g.phase, PH_BUTTON);
+    assert_eq!(g.options_string(), "0,1,2,3");
+    act(&mut g, Action::new(A_BUTTON, BTN_ARC0 + 2));
+    resolve(&mut g);
+    assert_eq!(g.p[0].life, life - 2);
+    assert_eq!(num_runechants(&g, 0), 4);
+}
+
+/// IARCards.php:1264-1267: Open the Gate は手札・デッキから追放されたときだけ Gate を作る。
+#[test]
+fn open_the_gate_banished_from_hand() {
+    let mut g = setup(viserai_side(&[VFILL], &[], &[]));
+    g.banish_card(OPEN_THE_GATE_TO_IARATHAEL_RED, 0, F_GY, BM_NONE, 0, 4);
+    assert_eq!(g.n_layers, 0, "墓地からは誘発しない");
+    g.banish_card(OPEN_THE_GATE_TO_IARATHAEL_RED, 0, F_HAND, BM_NONE, 0, 4);
+    resolve(&mut g);
+    assert_eq!(g.p[0].auras.count(GATE_TO_IARATHAEL), 1);
+}
+
+/// MONCards.php:3468-3470・IARCards.php:8281-8297: Shadow of Ursur・Enshrine Sin は追放からプレイできる（Pay_resources）。
+/// Enshrine Sin は Gate 以外なら +1。
+#[test]
+fn playable_from_banish() {
+    let g = setup(viserai_side(&[VFILL, VFILL], &[SHADOW_OF_URSUR_BLUE, ENSHRINE_SIN_RED], &[]));
+    assert_eq!(levia_k2::banish_modes(&g, 0, 0), 1 << levia_k2::MODE_PAY);
+    assert_eq!(levia_k2::banish_modes(&g, 0, 1), 1 << levia_k2::MODE_PAY);
+    let l = legal(&g);
+    assert!(l.contains(&Action::choose(levia_k2::Z_MYBANISH, SHADOW_OF_URSUR_BLUE)));
+    assert!(l.contains(&Action::choose(levia_k2::Z_MYBANISH, ENSHRINE_SIN_RED)));
+    assert_eq!(gravy_engine::cards::play_cost(&g, ENSHRINE_SIN_RED, F_BANISH, 0), 1);
+    let _ = viserai::num_runechants;
+}

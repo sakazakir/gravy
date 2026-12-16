@@ -314,8 +314,10 @@ pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
             m |= 1 << MODE_HUNGER;
         }
     }
-    if (pos < 128 && me.ban_tt >> pos & 1 != 0) || (g.feat & FT_VISERAI != 0 && super::viserai_k1::playable_from_banish(c)) {
-        m |= 1 << MODE_PAY; // v3 担当 B: Gloomblade の PlayableFromBanish（常に真）
+    if (pos < 128 && me.ban_tt >> pos & 1 != 0)
+        || (g.feat & FT_VISERAI != 0 && (super::viserai_k1::playable_from_banish(c) || super::viserai_k2::playable_from_banish(c)))
+    {
+        m |= 1 << MODE_PAY; // v3 担当 B: Gloomblade の PlayableFromBanish（常に真）。担当 C: Shadow of Ursur・Enshrine Sin
     }
     if g.feat & FT_VISERAI != 0 {
         m |= super::viserai_basic::banish_modes(g, p, c); // v3: Rune Gate・追放からプレイできるカード
@@ -357,7 +359,12 @@ pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, sho
         }
         if !checked.has(c) {
             checked.insert(c);
-            if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict) && !(shortcut && super::is_shortcut_action_g(g, c, F_BANISH)) {
+            // 解決ステップの近道（§3.3）は legal.php が追放の分には当てない（手札・アーセナルだけ）。Talishar の PlayCard は追放からの
+            // アクションを出さずにパスする（NetworkingLibraries.php:2731-2747 の switch は HAND・ARS だけ戻し、追放のカードはそのまま残る）。
+            // エンジンの play_card も同じ（v3 C: Enshrine Sin の記録 g3006 #137）
+            // そのときは支払わないので、払えるかは見ない（行き止まりにならない。記録 g3046 #91: 資源も手札も無い）
+            let sc = shortcut && super::is_shortcut_action_g(g, c, F_BANISH);
+            if super::hand_playable(g, p, c, phase, main_ok, F_BANISH, strict && !sc) {
                 ok.insert(c);
             }
         }
@@ -452,7 +459,8 @@ pub fn apply_banish_mode(g: &mut Game) {
     if let Some(k) = k {
         g.remove_effect_at(k);
     }
-    g.k2_ban_mode = 0xff;
+    // v3 C: Gate でプレイしたかを残す（Enshrine Sin の SelfCostModifier が CS_PlayedFromGateUID を読む。次の追放からのプレイで戻る）
+    g.k2_ban_mode = if g.k2_ban_mode == MODE_GATE { super::viserai_k2::BAN_MODE_GATE_USED } else { 0xff };
 }
 
 /// 支払いの後、追放領域からプレイしたカードを取り除く（NetworkingLibraries.php:3139-3141）。
@@ -475,7 +483,10 @@ pub fn legal_modes(g: &Game, out: &mut ActionList) -> bool {
     let (p, c) = (g.current, g.pend_card);
     let cost = ci(c).cost - if g.feat & FT_LEVIA != 0 { levia::cost_reduction(g, p, c, F_BANISH) } else { 0 };
     for o in &g.opts[..g.n_opts as usize] {
-        if o.idx() as u8 != MODE_RUNEGATE && !super::affordable(g, p, cost, 0) {
+        // v3 C: Pay_resources で払えないなら行き止まり（Enshrine Sin は Gate でなければコスト +1。記録 g3200 #78）
+        if (o.idx() as u8 != MODE_RUNEGATE && !super::affordable(g, p, cost, 0))
+            || (o.idx() == MODE_PAY as u16 && g.feat & FT_VISERAI != 0 && !super::viserai_k2::pay_mode_affordable(g))
+        {
             continue;
         }
         out.push(Action::choose(Z_K2_MISC, o.idx() as CardId));

@@ -29,6 +29,7 @@ pub mod levia; // v2: Levia の土台（武器・追放・Blood Debt・無作為
 pub mod levia_k3; // v2 K3: 装備・汎用・Gravy 側の対 Levia のカード（Hooves、Skullcap、Flesh Bag、Smashup、Bellow、Circlet、Flexors、Exorcism、Base of the Mountain、Gusto）
 pub mod viserai_basic; // v3 担当 A: Viserai の基本のカード（viserai.rs から振り分け）
 pub mod viserai_k1; // v3 担当 B: Runeblade の攻撃（Gloomblade の Usurp）と Runechant を作るカード
+pub mod viserai_k2; // v3 担当 C: Viserai・Arknight・Ursur・Gate の系のカード
 pub mod viserai; // v3: Viserai の土台（Runechant・秘術ダメージ・Arcane Barrier・ヒーローの変身・Reaping Blade・Grasp）
 pub mod v11_k4; // 頭の装備（Dominion、Tricorn、Balance of Justice、Providence）と Sloop、Salvage、Give No Quarter（回数つきのコスト軽減）
 
@@ -88,7 +89,7 @@ pub const FAM_FEAT: [u32; N_FAM] = {
     // 担当 A: 追放からのプレイ（Rune Gate・Gloomblade・Cull）は K2 の許可の仕組みを使う
     t[FAM_VISERAI as usize] = FT_VISERAI | FT_LEVIA_K2;
     t[FAM_VISERAI_K1 as usize] = FT_VISERAI | FT_LEVIA_K2; // 担当 B: Gloomblade の追放からのプレイ（levia_k2 の許可の仕組み）
-    t[FAM_VISERAI_K2 as usize] = FT_VISERAI;
+    t[FAM_VISERAI_K2 as usize] = FT_VISERAI | FT_LEVIA_K2; // v3 C: 追放からのプレイ（levia_k2 の許可の仕組み）を使う
     t[FAM_VISERAI_K3 as usize] = FT_VISERAI;
     t[FAM_VISERAI_K4 as usize] = FT_VISERAI;
     t[FAM_VISERAI_K5 as usize] = FT_VISERAI; // v3 K5: Levia 側の残りのカード（担当が必要なら Levia のビットも足す）
@@ -290,7 +291,11 @@ pub fn hand_playable(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from:
 /// hand_playable の v2 の局の分（カードのモジュールの判定の後に共通の判定）。
 #[inline(never)]
 fn hand_playable_v2(g: &Game, p: u8, c: CardId, phase: u8, main_ok: bool, from: u8, strict: bool) -> bool {
+    if g.feat & FT_VISERAI != 0 && viserai_k2::dr_blocked(g, c) {
+        return false; // v3 C: Corrupt and Conquer
+    }
     let r = match family(c) {
+        FAM_VISERAI_K2 => viserai_k2::hand_playable(g, p, c, phase, main_ok, from, strict), // v3 C
         FAM_LEVIA => levia::hand_playable(g, p, c, phase, main_ok, from, strict), // v2
         FAM_LEVIA_K1 => levia_k1::hand_playable(g, p, c, phase, main_ok, from, strict), // v2 K1: 能力か攻撃かを選ぶカード
         FAM_LEVIA_K2 => levia_k2::hand_playable(g, p, c, phase, main_ok, from, strict), // v2 K2
@@ -587,6 +592,7 @@ pub fn play_cost(_g: &Game, card: CardId, from: u8, ability: u8) -> i8 {
             }
             if let Some(c) = v11_k1::play_cost(_g, card, from) { return c; } // v1.1 K1
             if let Some(c) = levia_k1::play_cost(card, from, ability) { return c; } // v2 K1
+            if let Some(c) = viserai_k2::play_cost(_g, card, from) { return c; } // v3 C: SelfCostModifier
             ci(card).cost.max(0)
         }
     }
@@ -711,6 +717,7 @@ pub fn pay_additional_costs(_g: &mut Game, _card: CardId, _from: u8, _idx: u8) {
     if _g.feat & FT_VISERAI != 0 {
         viserai_basic::pay_additional_costs(_g, _card, _from); // v3: Usurp
         viserai_k1::pay_additional_costs(_g, _card, _from); // v3 担当 B: Usurp
+        viserai_k2::pay_additional_costs(_g, _card, _from); // v3 C: Shadow of Ursur
     }
 }
 
@@ -801,6 +808,9 @@ pub fn on_attack(g: &mut Game, card: CardId, from: u8, _idx: u8) {
         }
         if g.feat & FT_LEVIA_K3 != 0 {
             levia_k3::on_attack(g, card, from); // v2 K3
+        }
+        if g.feat & FT_VISERAI != 0 {
+            viserai_k2::on_attack(g, card); // v3 C
         }
     }
 }
@@ -985,6 +995,7 @@ pub fn play_ability(g: &mut Game, l: Layer) {
                 FAM_LEVIA_K3 => levia_k3::play_ability(g, l), // v2 K3
                 FAM_VISERAI => viserai::play_ability(g, l), // v3
                 FAM_VISERAI_K1 => viserai_k1::play_ability(g, l), // v3 担当 B
+                FAM_VISERAI_K2 => viserai_k2::play_ability(g, l), // v3 C
                 _ => {}
             },
         },
@@ -1185,6 +1196,7 @@ pub fn combat_effect_active(g: &Game, e: Effect) -> bool {
         id if levia_k3::is_my_effect(id) => levia_k3::combat_effect_active(g, e), // v2 K3
         id if viserai_basic::is_my_effect(id) => true, // v3: Gloomblade（IARCards.php:6481-6483）
         id if viserai_k1::is_my_effect(id) => viserai_k1::combat_effect_active(id), // v3 担当 B
+        id if viserai_k2::is_my_effect(id) => viserai_k2::combat_effect_active(g, id), // v3 C
         _ => false,
     }
 }
@@ -1241,6 +1253,7 @@ pub fn hit_effects(g: &mut Game, hero: bool) {
     }
     if g.feat & FT_VISERAI != 0 {
         viserai_basic::hit_effects(g); // v3: Murmuring Gloomblade（AnyHitTrigger）
+        viserai_k2::hit_effects(g, hero); // v3 C: 攻撃のカード自身（Open the Gate は Ally でも）
     }
     if !hero || g.n_chain == 0 {
         return;
@@ -1415,6 +1428,7 @@ pub fn process_trigger(g: &mut Game, l: Layer) {
             FAM_LEVIA_K3 => levia_k3::process_trigger(g, l), // v2 K3（トークンの Vigor は誘発にならない）
             FAM_VISERAI => viserai::process_trigger(g, l), // v3: Runechant・ヒーロー
             FAM_VISERAI_K1 => viserai_k1::process_trigger(g, l), // v3 担当 B
+            FAM_VISERAI_K2 => viserai_k2::process_trigger(g, l), // v3 C
             _ => {}
         },
     }
@@ -1817,6 +1831,7 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
         150..=169 => viserai::exec_op(g, f, last), // v3: Viserai の土台
         173..=181 => viserai_basic::exec_op(g, f, last), // v3 担当 A（170..=172 は v11_k2）
         op if viserai_k1::is_my_op(op) => viserai_k1::exec_op(g, f, last), // v3 担当 B
+        op if viserai_k2::is_my_op(op) => viserai_k2::exec_op(g, f, last), // v3 C
         _ => {
             debug_assert!(false, "unknown op {}", f.op);
             Ret::Static(last)
