@@ -123,6 +123,24 @@ vantom_wraith_red
 
 # v3 の残りのカード群（後の担当 K1〜K4 が各自の節にカードを書く。今は空）
 [viserai_k1]
+cullingsong_gloomblade_red
+demonbound_gloomblade_blue
+demonbound_gloomblade_red
+bloodfrenzy_gloomblade_blue
+bloodfrenzy_gloomblade_red
+bloodsong_gloomblade_red
+plundersong_gloomblade_red
+sinspeaker_gloomblade_red
+swarming_gloomveil_red
+mordred_tide_red
+read_the_runes_red
+revel_in_runeblood_red
+runechant_of_lust_yellow
+malefic_incantation_red
+malefic_incantation_yellow
+spellblade_assault_blue
+spellblade_assault_yellow
+sonata_fantasmia_blue
 
 [viserai_k2]
 

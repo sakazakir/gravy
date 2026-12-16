@@ -214,6 +214,23 @@ effects! {
         E_GLOOM_R = 121, "murmuring_gloomblade_red", MURMURING_GLOOMBLADE_RED, K2;
         E_GLOOM_B = 122, "murmuring_gloomblade_blue", MURMURING_GLOOMBLADE_BLUE, K2;
     }
+    /// v3 担当 B（cards/viserai_k1.rs、範囲 136〜155）。Gloomblade は usurp したら「この攻撃 +2」（効果の名前はカード ID）
+    mod viserai_k1 {
+        E_CULL = 136, "cullingsong_gloomblade_red", CULLINGSONG_GLOOMBLADE_RED, G("eff.cullingsong");
+        E_DEMON_R = 137, "demonbound_gloomblade_red", DEMONBOUND_GLOOMBLADE_RED, G("eff.demonbound_r");
+        E_DEMON_B = 138, "demonbound_gloomblade_blue", DEMONBOUND_GLOOMBLADE_BLUE, G("eff.demonbound_b");
+        E_BFRENZY_R = 139, "bloodfrenzy_gloomblade_red", BLOODFRENZY_GLOOMBLADE_RED, G("eff.bloodfrenzy_r");
+        E_BFRENZY_B = 140, "bloodfrenzy_gloomblade_blue", BLOODFRENZY_GLOOMBLADE_BLUE, G("eff.bloodfrenzy_b");
+        E_BSONG = 141, "bloodsong_gloomblade_red", BLOODSONG_GLOOMBLADE_RED, G("eff.bloodsong");
+        E_PLUNDER = 142, "plundersong_gloomblade_red", PLUNDERSONG_GLOOMBLADE_RED, G("eff.plundersong");
+        E_SINSPEAK = 143, "sinspeaker_gloomblade_red", SINSPEAKER_GLOOMBLADE_RED, G("eff.sinspeaker");
+        /// Swarming Gloomveil のヒット: 受けたプレイヤーへの秘術ダメージは防げない（EVRShared.php:598-600、CoreLogic.php:713-714）
+        E_SWARM = 144, "swarming_gloomveil_red", SWARMING_GLOOMVEIL_RED, G("eff.swarming_gloomveil");
+        /// Mordred Tide: このターン Runechant を作るたびに +1 枚（AuraAbilities.php:93）
+        E_MORDRED = 145, "mordred_tide_red", MORDRED_TIDE_RED, G("eff.mordred_tide");
+        /// Revel in Runeblood: 終了フェイズに Runechant を全部壊す（CurrentEffectAbilities.php:2295-2300）
+        E_REVEL = 146, "revel_in_runeblood_red", REVEL_IN_RUNEBLOOD_RED, G("eff.revel_in_runeblood");
+    }
 }
 
 // ---------------- 表から作るもの（すべて const。実行時の確保なし） ----------------
@@ -225,7 +242,7 @@ const ROW: [u8; 256] = {
     let mut i = 0;
     while i < EFFECTS.len() {
         let id = EFFECTS[i].id;
-        assert!(id >= 1 && id < 0x80, "効果 ID は 1..=127");
+        assert!(id >= 1 && id < 0xFF, "効果 ID は 1..=254");
         assert!(t[id as usize] == 0xFF, "効果 ID が重複している");
         t[id as usize] = i as u8;
         i += 1;

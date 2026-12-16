@@ -361,6 +361,9 @@ impl Game {
                 let dmg = self.dqvar_damage();
                 if dmg > 0 {
                     self.lose_life(f.player, dmg);
+                    // v3 担当 B: CS_DamageDealtToOpponent（CoreLogic.php:853）。このプールのダメージは相手から（戦闘・秘術）だけとみなす（推測）
+                    let o = 1 - f.player as usize;
+                    self.p[o].vk1.dealt_opp = self.p[o].vk1.dealt_opp.saturating_add(dmg.clamp(0, 255) as u8);
                 }
                 Ret::Static(Lr::Num(dmg))
             }

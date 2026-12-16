@@ -1,0 +1,33 @@
+{
+  "name": "b_runes（担当 B の照合用: viserai_k1 のカード 15 種×3 と土台の 5 種。人間のリストではない）",
+  "hero": "viserai_the_forsaken",
+  "weapons": [
+    "reaping_blade"
+  ],
+  "equip": [
+    "grasp_of_the_arknight",
+    "scabskin_leathers"
+  ],
+  "deck": {
+    "cullingsong_gloomblade_red": 3,
+    "demonbound_gloomblade_blue": 3,
+    "demonbound_gloomblade_red": 3,
+    "bloodfrenzy_gloomblade_blue": 3,
+    "bloodfrenzy_gloomblade_red": 3,
+    "bloodsong_gloomblade_red": 3,
+    "plundersong_gloomblade_red": 3,
+    "swarming_gloomveil_red": 3,
+    "mordred_tide_red": 3,
+    "read_the_runes_red": 3,
+    "revel_in_runeblood_red": 3,
+    "malefic_incantation_red": 3,
+    "malefic_incantation_yellow": 3,
+    "spellblade_assault_blue": 3,
+    "spellblade_assault_yellow": 3,
+    "sink_below_red": 3,
+    "back_alley_breakline_blue": 3,
+    "pull_from_beyond_blue": 3,
+    "rites_of_nightfall_blue": 3,
+    "fearless_confrontation_blue": 3
+  }
+}

@@ -314,8 +314,8 @@ pub fn banish_modes(g: &Game, p: u8, pos: usize) -> u8 {
             m |= 1 << MODE_HUNGER;
         }
     }
-    if pos < 128 && me.ban_tt >> pos & 1 != 0 {
-        m |= 1 << MODE_PAY;
+    if (pos < 128 && me.ban_tt >> pos & 1 != 0) || (g.feat & FT_VISERAI != 0 && super::viserai_k1::playable_from_banish(c)) {
+        m |= 1 << MODE_PAY; // v3 担当 B: Gloomblade の PlayableFromBanish（常に真）
     }
     if g.feat & FT_VISERAI != 0 {
         m |= super::viserai_basic::banish_modes(g, p, c); // v3: Rune Gate・追放からプレイできるカード

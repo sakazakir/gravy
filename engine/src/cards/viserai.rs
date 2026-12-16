@@ -69,12 +69,14 @@ pub fn reset_turn(p: &mut Player) {
     p.health_lost = 0;
     p.bd_attacks = 0;
     p.usurped = false;
+    viserai_k1::reset_turn(p); // v3 担当 B
 }
 
 // ======================= Runechant =======================
 /// PlayAura("runechant", player, n)（AuraAbilities.php:31-198）。このプールで数を変える効果（Mordred Tide・Verdant Tide・Ripple Away・
 /// Peaceful Sanctuary など）は無い。CS_NumRunechantsCreated を増やし、ヒーローが使える Viserai, the Forsaken なら誘発を積む（:168-173）。
 pub fn play_runechant(g: &mut Game, p: u8, n: u8) {
+    let n = n + viserai_k1::runechant_bonus(g, p); // v3 担当 B: Mordred Tide（AuraAbilities.php:93）
     if n == 0 {
         return;
     }
@@ -83,6 +85,7 @@ pub fn play_runechant(g: &mut Game, p: u8, n: u8) {
         g.p[pl].auras.push(RUNECHANT);
     }
     g.p[pl].rc_created = g.p[pl].rc_created.saturating_add(n);
+    g.p[pl].vk1.num_auras = g.p[pl].vk1.num_auras.saturating_add(n); // v3 担当 B: CS_NumAuras（AuraAbilities.php:164）
     let h = g.p[pl].chr[0];
     if h.status == 2 && h.card == VISERAI_THE_FORSAKEN {
         g.add_layer(Layer { kind: LK_TRIGGER, player: p, card: h.card, ..Default::default() });
@@ -317,6 +320,8 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 Lr::Num(x) => x,
                 _ => 0,
             };
+            // v3 担当 B: Swarming Gloomveil の効果を受けていれば防げない（GameLogic.php:1901）
+            let prevented = if viserai_k1::arcane_unpreventable(g, p) { 0 } else { prevented };
             let dmg = (f.p as i16 - prevented).max(0);
             g.prepend_dq(OP_DEALDAMAGE, p, dmg as u16, false);
             Ret::Static(last)

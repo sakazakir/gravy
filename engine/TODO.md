@@ -185,3 +185,14 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - `A_ORDER`（誘発の順番）は順列の番号を引数に持つ（`flow.rs` order_permutation の数え方、24 個 = 違う 4 種まで。超えると debug_assert）。
 - `Game::apply` を `pub` にした（unsettled の判断点をテストで作るため）。
 - `Effect` に `active` を足した（6 バイト）。`Game` は 2672 バイト（既知情報、広げたゾーン、Ally 24 枠）。
+
+## v3 担当 B（cards/viserai_k1.rs）の残り（2026-12-16）
+- 未実装（implemented false）: Sinspeaker Gloomblade（追放からの攻撃時の MaySearchDeck: BUTTONINPUT Search/No_search と、一致が無いときの
+  MULTISHOWCARDSDECK のフェイズ・SHUFFLEDECK が要る。GameLogic.php:3663-3684）、Runechant of Lust（IsRunechant のオーラ。Usurp の
+  MYAURAS の選択肢が 2 つになる・DESTROYED / USURPED の誘発・行動フェイズの始めの破壊。IARCards.php:533-766）、Sonata Fantasmia（X コスト。
+  エンジンに動的コストが無い）。
+- Usurp は相手の Runechant を選択肢に入れない（このプールで相手が Runechant を持たない）。
+- Swarming Gloomveil の効果は TAKEARCANE の防いだ量だけ 0 にする。DealDamageAsync の preventable（防ぐ効果の選択、CoreLogic.php:749）は見ない。
+  記録 96 局でヒット時の誘発は 1 回、効果の下での秘術ダメージは照合されていない。
+- Bloodsong のヒット（相手のオーラを追放）は選択肢の提示まで照合済み、解決（Gate を選ぶ）は記録に出ていない。
+- CS_DamageDealtToOpponent は FINALIZEDAMAGE で受けた側の相手に数える（ダメージの元は相手とみなす。推測）。
