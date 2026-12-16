@@ -1,0 +1,42 @@
+{
+ "name": "Viserai 人間リスト v56（Talishar 12-07〜12-12、Viserai 対 Levia で使用 1 回、0 勝 1 敗、メイン 72 枚。そのまま使う。学習の教師にはしない）",
+ "hero": "viserai_the_forsaken",
+ "weapons": [
+  "reaping_blade"
+ ],
+ "equip": [
+  "face_purgatory",
+  "fyendals_spring_tunic",
+  "grasp_of_the_arknight",
+  "quickdodge_flexors"
+ ],
+ "deck": {
+  "become_the_arknight_blue": 3,
+  "become_the_shadow_lord_blue": 3,
+  "corrupt_and_conquer_red": 3,
+  "cull_red": 3,
+  "cullingsong_gloomblade_red": 3,
+  "deadwood_dirge_red": 3,
+  "demonbound_gloomblade_blue": 3,
+  "dimenxxional_ferryman_blue": 3,
+  "fate_foreseen_red": 3,
+  "invert_existence_blue": 3,
+  "murmuring_gloomblade_red": 3,
+  "pull_from_beyond_blue": 3,
+  "shelter_from_the_storm_red": 3,
+  "sigil_of_suffering_red": 3,
+  "sink_below_red": 3,
+  "spellblade_assault_blue": 3,
+  "succumb_to_temptation_yellow": 3,
+  "usurp_the_shadow_throne_blue": 3,
+  "vantom_wraith_red": 3,
+  "widespread_annihilation_blue": 3,
+  "widespread_ruin_red": 3,
+  "plundersong_gloomblade_red": 2,
+  "rites_of_nightfall_blue": 2,
+  "sonata_fantasmia_blue": 2,
+  "arknight_shard_blue": 1,
+  "read_the_runes_red": 1,
+  "widespread_destruction_yellow": 1
+ }
+}

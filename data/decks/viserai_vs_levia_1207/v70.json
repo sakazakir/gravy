@@ -1,0 +1,36 @@
+{
+ "name": "Viserai 人間リスト v70（Talishar 12-07〜12-12、Viserai 対 Levia で使用 1 回、0 勝 1 敗、メイン 60 枚。そのまま使う。学習の教師にはしない）",
+ "hero": "viserai_the_forsaken",
+ "weapons": [
+  "reaping_blade"
+ ],
+ "equip": [
+  "face_purgatory",
+  "fyendals_spring_tunic",
+  "grasp_of_the_arknight",
+  "spellbound_creepers"
+ ],
+ "deck": {
+  "arknight_descendancy_blue": 3,
+  "become_the_arknight_blue": 3,
+  "become_the_shadow_lord_blue": 3,
+  "cull_red": 3,
+  "cullingsong_gloomblade_red": 3,
+  "deadwood_dirge_red": 3,
+  "embrace_ursur_red": 3,
+  "malefic_incantation_red": 3,
+  "malefic_incantation_yellow": 3,
+  "mordred_tide_red": 3,
+  "murmuring_gloomblade_blue": 3,
+  "open_the_gate_to_iarathael_red": 3,
+  "pull_from_beyond_blue": 3,
+  "succumb_to_temptation_yellow": 3,
+  "vantom_wraith_blue": 3,
+  "vantom_wraith_red": 3,
+  "widespread_annihilation_blue": 3,
+  "widespread_destruction_yellow": 3,
+  "widespread_ruin_red": 3,
+  "rites_of_nightfall_blue": 2,
+  "arknight_shard_blue": 1
+ }
+}

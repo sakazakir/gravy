@@ -340,6 +340,8 @@ pub fn exec_op(g: &mut Game, f: Frame, last: Lr) -> Ret {
                 Lr::Mz(Z_MYARS, _) if g.p[pl].arsenal != 0 => {
                     let c = g.p[pl].arsenal;
                     g.p[pl].arsenal = 0;
+                    g.p[pl].arsenal_up = false;
+                    g.kn_hand_public(p, c); // 裏向きのアーセナルの既知（khand）も消す（selfplay の既知情報の不変量で見つかった）
                     (c, F_ARS)
                 }
                 _ => return Ret::Static(Lr::Pass),
