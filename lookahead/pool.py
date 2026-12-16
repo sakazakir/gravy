@@ -151,14 +151,28 @@ class PoolSearcher:
         self.stats.searches += 1
         me = int(r["me"])
         owner = me if r["my_turn"] else 1 - me
-        seed = self.root_seed(self._n_submit)
-        self._n_submit += 1
+        seed = self._seed_for(r, 0)
         if r.get("oracle"):  # 診断専用（lookahead/diag_oracle.py）: 決定化せず本物の局面で試し打ち
             rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps, oracle=True)
         else:
             rid = self.pool.submit(r["rec"], r["base_seed"], me, owner, cands, cfg.n, seed, cfg.max_steps)
         self._roots[rid] = r
         return rid
+
+    def _seed_for(self, r: dict, part: int) -> int:
+        """根の種。r["seed_key"]（整数の組。play_pool は (局の番号, その局の何局目, その局の何手目)）があればそれと part
+        （0 = 最初の世界、1 = 足した世界）から決める → 枠の大きさ・局数・進め方に依らない。無ければ submit の通し番号から。"""
+        key = r.get("seed_key")
+        if key is None:
+            seed = self.root_seed(self._n_submit)
+            self._n_submit += 1
+            return seed
+        from .pool_ref import splitmix64
+
+        h = splitmix64(self.cfg.seed & ((1 << 64) - 1))
+        for x in (*key, part):
+            h = splitmix64(h ^ (int(x) & ((1 << 64) - 1)))
+        return h & ((1 << 63) - 1)
 
     def root_seed(self, i: int) -> int:
         """i 番目に入れた根の種（決定化の世界は world_seed(root_mix(プールの種, この種), w)、rust と ref で同じ）。"""
@@ -189,8 +203,7 @@ class PoolSearcher:
                 self.stats.extended += 1
                 me = int(r["me"])
                 owner = me if r["my_turn"] else 1 - me
-                seed = self.root_seed(self._n_submit)
-                self._n_submit += 1
+                seed = self._seed_for(r, 1)
                 nrid = self.pool.submit(r["rec"], r["base_seed"], me, owner, r["cands"], cfg.n_extra, seed, cfg.max_steps,
                                         **({"oracle": True} if r.get("oracle") else {}))
                 self._roots[nrid] = r
@@ -335,6 +348,7 @@ def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg
     counted = np.zeros(n, np.int64)
     rows = {k: [] for k in ("env", "ep", "pair", "a_seat", "first", "result", "len", "turns", "trunc")}
     pend = np.full(n, -1, np.int64)  # 決まった次の手（−1 = まだ）
+    n_dec = np.zeros(n, np.int64)  # 局ごとの判断の数（根の種に使う。局が終わったら 0 に戻す）
     waiting = np.zeros(n, bool)  # 根を submit して待っている
     rid_game: dict[int, int] = {}
     tr_prev = env.truncated_counts().copy()
@@ -379,7 +393,8 @@ def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg
                     samp = torch.multinomial(torch.softmax(lg, -1), 1, generator=gen).squeeze(-1).numpy() \
                         if arm == "search1" else None
                     for k, j in enumerate(idx):
-                        r = dict(rec=recs[int(j)], base_seed=base_seed, me=int(env.seat[j]), my_turn=int(obs_mt[k]), logits=lg[k])
+                        r = dict(rec=recs[int(j)], base_seed=base_seed, me=int(env.seat[j]), my_turn=int(obs_mt[k]), logits=lg[k],
+                                 seed_key=(int(j), int(counted[j]), int(n_dec[j])))
                         if cfg_b is not None and m is not a_turn:  # B の腕の根だけ cfg_b
                             r["cfg"] = cfg_b
                         if oracle_a and m is a_turn:
@@ -395,6 +410,7 @@ def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg
         if not go.any():
             continue
         env.step(np.where(go, pend, -1), skip_neg=True)  # 待っている局（−1）は今回は進めない。ほかの非合法はエラー
+        n_dec += go
         pend[go] = -1
         step += 1
         d = env.done.astype(bool) & go
@@ -414,6 +430,7 @@ def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg
                 rows["turns"].append(env.last_turns()[idx].astype(np.int64))
                 rows["trunc"].append((tr[idx] > tr_prev[idx]).astype(np.int64))
             counted += d & active
+            n_dec[d] = 0
             tr_prev = tr.copy()
         if log and step % 200 == 0:
             log(f"step {step} loops {loops} done {int((counted >= G).sum())}/{n} "

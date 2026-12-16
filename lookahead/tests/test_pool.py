@@ -292,3 +292,19 @@ def test_oracle_uses_real_state():
             np.testing.assert_allclose(v, v[0], atol=1e-6)
         qs[kind] = np.array([x[1][0] for x in vs])
     np.testing.assert_allclose(qs["rust"], qs["ref"], atol=1e-5)
+
+
+def test_play_pool_independent_of_capacity():
+    """根の種は (局, 何局目, 何手目) から決まる → 枠の大きさ（詰め替えの並び・待ちの長さ）を変えても同じ対局になる。"""
+    decks, c, o, _, _ = deck_pairs(META, 2, 5, "holdout")
+    ag = _agent()
+    cap = dict(max_decisions=120, max_rounds=0, life_win=True)
+    rs = [play_pool(ag, "search", "plain0", decks, c, o, 5, SearchConfig(k=2, n=2, max_steps=20), cap=cap, capacity=cn,
+                    pool_kind="rust") for cn in (8, 16, 256)]
+    def rows(x):  # 終わった順は枠で変わるので (局, 何局目) で並べる
+        o = np.lexsort((x["ep"], x["env"]))
+        return [x[k][o].tolist() for k in ("env", "ep", "result", "len", "a_seat", "first")]
+
+    for r in rs[1:]:
+        assert rows(rs[0]) == rows(r)
+        assert rs[0]["search"]["search"]["changed"] == r["search"]["search"]["changed"]
