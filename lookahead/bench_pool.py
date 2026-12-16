@@ -351,12 +351,12 @@ def cmd_play_async(a, agent, decks, lev, cfg):
     o_idx = np.tile(np.arange(1, len(lev) + 1), a.reps).astype(np.int64)
     kind = "rust" if a.searcher == "pool" else "ref"
     rows = play_pool(agent, "search", "plain0", decks, c_idx, o_idx, 950_000 + a.seed, cfg, a.threads, cap=CAP,
-                     capacity=a.capacity, pool_kind=kind, a_seat0_only=True, device=a.device,
+                     capacity=a.capacity, pool_kind=kind, a_seat0_only=True, device=a.device, fast=a.fast,
                      log=lambda x: print(x, flush=True))
     r = rows["result"].astype(float)
     g = np.where(r > 0, 1.0, np.where(r < 0, 0.0, 1 / 3))
     st = rows["search"]["search"]
-    rec = dict(searcher=a.searcher, loop="async", seed=a.seed, reps=a.reps, games=len(g), gravy_score=float(g.mean()),
+    rec = dict(searcher=a.searcher, loop="async", fast=a.fast, seed=a.seed, reps=a.reps, games=len(g), gravy_score=float(g.mean()),
                se=float(g.std(ddof=1) / math.sqrt(len(g))), draws=int((r == 0).sum()), sec=round(rows["sec"], 1),
                sec_per_game=round(rows["sec"] / len(g), 3), steps=rows["steps"], loops=rows["loops"],
                torch_threads=a.torch_threads, threads=a.threads, capacity=a.capacity, device=a.device,
@@ -389,7 +389,7 @@ def cmd_h2h(a):
     cfg_a, cfg_b = _cfg(a), _cfg(a, "_b")
     rows = play_pool(agent, "search", "search", decks, c_idx, o_idx, 970_000 + a.seed, cfg_a, a.threads, cap=CAP,
                      capacity=a.capacity, pool_kind="rust", device=a.device, cfg_b=cfg_b, log=lambda x: print(x, flush=True),
-                     oracle_a=a.diag_oracle_a)
+                     oracle_a=a.diag_oracle_a, fast=a.fast)
     r = rows["result"].astype(float) * np.where(rows["a_seat"] == 0, 1.0, -1.0)  # A から見た +1/0/−1
     g = np.where(r > 0, 1.0, np.where(r < 0, 0.0, 1 / 3))
     pair = rows["pair"]
@@ -456,6 +456,7 @@ def main(argv=None):
             for k, v in (("k", 6), ("n", 8), ("p-min", 0.03), ("c-q", 25.0)) + ext:
                 p.add_argument(f"--b-{k}", type=type(v), default=v, dest=f"{k.replace('-', '_')}_b")
         p.add_argument("--rollout-greedy", action="store_true", help="試し打ちの中の手を最大確率に（両者、両腕）")
+        p.add_argument("--fast", action="store_true", help="pool の速い形（疎な転送・同期 1 回。選ぶ手は同じ）")
     a = ap.parse_args(argv)
     {"q": cmd_q, "play": cmd_play, "h2h": cmd_h2h}[a.cmd](a)
 

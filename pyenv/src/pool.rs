@@ -116,6 +116,31 @@ pub struct LanePool {
     in_lanes: usize,
     pub stats: PoolStats,
     tp: rayon::ThreadPool,
+    /// write_csr の 1 段目（密な観測）の置き場所（capacity × OBS、最初に確保）
+    scratch: Vec<u8>,
+}
+
+/// 生のポインタを rayon の中で行ごとの別々の範囲に書くための包み（範囲は ptr の前置和で重ならない）
+#[derive(Clone, Copy)]
+struct SendPtr<T>(*mut T);
+unsafe impl<T> Send for SendPtr<T> {}
+unsafe impl<T> Sync for SendPtr<T> {}
+
+/// write_csr の出力先（Python が最初に確保して使い回す。pinned のメモリーでもよい）
+pub struct CsrBufs<'a> {
+    /// 方策の行の観測の非零: 列（u16）と値。行 i は ptr[i]..ptr[i+1]
+    pub cols: &'a mut [u16],
+    pub vals: &'a mut [u8],
+    pub ptr: &'a mut [i32],
+    /// 方策の行の合法手（昇順）。行 i は lptr[i]..lptr[i+1]
+    pub lact: &'a mut [u16],
+    pub lptr: &'a mut [i32],
+    pub keys: &'a mut [u64],
+    pub own: &'a mut [u8],
+    pub rid: &'a mut [u64],
+    /// 価値の行は密（少ない）
+    pub vobs: &'a mut [u8],
+    pub vcobs: &'a mut [u8],
 }
 
 #[inline]
@@ -181,6 +206,7 @@ impl LanePool {
             in_lanes: 0,
             stats: PoolStats::default(),
             tp,
+            scratch: vec![0u8; capacity * GravyEnv::OBS_DIM],
         })
     }
 
@@ -499,6 +525,96 @@ impl LanePool {
         });
     }
 
+    /// write_rows の疎な版（転送を軽くする）: 方策の行の観測を非零の (列, 値)、マスクを合法手の番号のリストで書く。
+    /// 出力先の長さが足りなければ何も書かずに Err((必要な非零の数, 必要な合法手の数)) を返す（呼び出し側が広げて呼び直す）。
+    /// 何度呼んでも同じ内容（pump の状態を変えない）。Ok((非零の数, 合法手の数))。
+    pub fn write_csr(&mut self, b: CsrBufs<'_>) -> Result<(usize, usize), (usize, usize)> {
+        let t0 = std::time::Instant::now();
+        let (od, cd) = (GravyEnv::OBS_DIM, GravyEnv::COBS_DIM);
+        let (p, v) = self.rows();
+        assert!(b.ptr.len() > p && b.lptr.len() > p && b.keys.len() >= p && b.own.len() >= p && b.rid.len() >= p);
+        assert!(b.vobs.len() >= v * od && b.vcobs.len() >= v * cd);
+        let lanes = &self.lanes;
+        let roots = &self.roots;
+        let pol_rows = &self.pol_rows;
+        let scratch = &mut self.scratch[..p * od];
+        // 1 段目: 密な観測を scratch に書き、行ごとの非零と合法手の数を数える（ptr[i+1], lptr[i+1] に一時的に入れる）
+        self.tp.install(|| {
+            scratch
+                .par_chunks_mut(od)
+                .zip(b.ptr[1..=p].par_iter_mut())
+                .zip(b.lptr[1..=p].par_iter_mut())
+                .zip(b.keys[..p].par_iter_mut())
+                .zip(b.own[..p].par_iter_mut())
+                .zip(b.rid[..p].par_iter_mut())
+                .zip(pol_rows.par_iter())
+                .for_each(|((((((o, np_), nl), k), ow), r), &l)| {
+                    let ln = &lanes[l as usize];
+                    let s = ln.env.g.to_act();
+                    obs::write_policy_obs(&ln.env.g, s, o);
+                    *np_ = o.iter().filter(|&&x| x != 0).count() as i32;
+                    *nl = ln.env.legal.as_slice().len() as i32;
+                    *k = crate::pool::pol_key(ln.rs, ln.w, ln.k);
+                    *ow = (s == ln.me) as u8;
+                    *r = roots[ln.root as usize].rid;
+                });
+        });
+        b.ptr[0] = 0;
+        b.lptr[0] = 0;
+        for i in 0..p {
+            b.ptr[i + 1] += b.ptr[i];
+            b.lptr[i + 1] += b.lptr[i];
+        }
+        let (nnz, nleg) = (b.ptr[p] as usize, b.lptr[p] as usize);
+        if nnz > b.cols.len() || nnz > b.vals.len() || nleg > b.lact.len() {
+            return Err((nnz, nleg));
+        }
+        // 2 段目: 行ごとに自分の範囲へ詰める（範囲は前置和なので重ならない）
+        let (pc, pv, pa) = (SendPtr(b.cols.as_mut_ptr()), SendPtr(b.vals.as_mut_ptr()), SendPtr(b.lact.as_mut_ptr()));
+        let (ptr, lptr) = (&*b.ptr, &*b.lptr);
+        let scratch = &self.scratch[..p * od];
+        self.tp.install(|| {
+            scratch.par_chunks(od).zip(pol_rows.par_iter()).enumerate().for_each(|(i, (o, &l))| {
+                let (pc, pv, pa) = (pc, pv, pa);
+                let mut j = ptr[i] as usize;
+                for (c, &x) in o.iter().enumerate() {
+                    if x != 0 {
+                        // 安全性: j は ptr[i]..ptr[i+1] の中（数えたのと同じ条件）、ほかの行と重ならない
+                        unsafe {
+                            *pc.0.add(j) = c as u16;
+                            *pv.0.add(j) = x;
+                        }
+                        j += 1;
+                    }
+                }
+                let ln = &lanes[l as usize];
+                let mut j = lptr[i] as usize;
+                // 合法手は昇順で書く（密なマスクの argmax と同じ並び = 同点なら番号の小さい手）
+                let leg = ln.env.legal.as_slice();
+                let start = j;
+                for x in leg {
+                    unsafe {
+                        *pa.0.add(j) = x.index() as u16;
+                    }
+                    j += 1;
+                }
+                // 安全性: start..j はこの行の範囲
+                let sl = unsafe { std::slice::from_raw_parts_mut(pa.0.add(start), j - start) };
+                sl.sort_unstable();
+            });
+            b.vobs[..v * od].par_chunks_mut(od).zip(b.vcobs[..v * cd].par_chunks_mut(cd)).zip(self.val_rows.par_iter()).for_each(
+                |((o, c), &l)| {
+                    let ln = &lanes[l as usize];
+                    let s = ln.env.g.to_act();
+                    obs::write_policy_obs(&ln.env.g, s, o);
+                    obs::write_critic_extra(&ln.env.g, s, c);
+                },
+            );
+        });
+        self.stats.sec += t0.elapsed().as_secs_f64();
+        Ok((nnz, nleg))
+    }
+
     /// 前回の pump が決めた方策の行ごとに、手番の席が根の me か（1 / 0）と根の rid を書く
     /// （根ごとの設定で、試し打ちの自分の手だけ最大確率にする用）。
     pub fn write_pol_own(&self, own: &mut [u8], rid: &mut [u64]) {
@@ -520,11 +636,11 @@ impl LanePool {
 
 #[cfg(feature = "python")]
 pub mod py {
-    use super::{DoneRoot, LanePool};
+    use super::{CsrBufs, DoneRoot, LanePool};
     use crate::core::{DeckCfg, EnvCore};
     use crate::gravy_adapter::{GravyCfg, GravyEnv};
     use crate::py::FromKw;
-    use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1};
+    use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadwriteArray1, PyReadwriteArray2};
     use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
     use pyo3::types::{PyDict, PyList, PyTuple};
@@ -637,6 +753,65 @@ pub mod py {
             }
             d.set_item("done", lst)?;
             Ok(d)
+        }
+
+        /// pump の速い版の 1 段目: 答えを渡して道を進めるだけ（行は write_csr で書く）。(方策の行の数, 価値の行の数, done)。
+        fn pump_only<'py>(&mut self, py: Python<'py>, pol_actions: PyReadonlyArray1<'_, i64>, values: PyReadonlyArray1<'_, f32>) -> PyResult<(usize, usize, Bound<'py, PyList>)> {
+            let a = pol_actions.as_slice().map_err(|_| PyValueError::new_err("pol_actions は連続した int64"))?;
+            let v = values.as_slice().map_err(|_| PyValueError::new_err("values は連続した float32"))?;
+            let mut done: Vec<DoneRoot> = Vec::new();
+            let core = &mut self.core;
+            let (p, nv) = py.detach(|| core.pump(a, v, &mut done)).map_err(PyValueError::new_err)?;
+            let lst = PyList::empty(py);
+            for (rid, q, vv) in done {
+                lst.append(PyTuple::new(py, [rid.into_pyobject(py)?.into_any(), PyArray1::from_vec(py, q).into_any(), PyArray1::from_vec(py, vv).into_any()])?)?;
+            }
+            Ok((p, nv, lst))
+        }
+
+        /// pump_only の後に、前回決めた行を呼び出し側の配列（使い回す。pinned でもよい）へ疎な形で書く:
+        /// cols u16・vals u8（方策の行の観測の非零、行 i は ptr[i]..ptr[i+1]）、ptr i32 (≥P+1)、lact u16（合法手の昇順）、lptr i32 (≥P+1)、
+        /// keys u64・own u8・rid u64 (≥P)、vobs u8 (≥V, OBS)、vcobs u8 (≥V, COBS)。
+        /// 戻り値 (ok, 非零の数, 合法手の数)。ok=False なら長さが足りず何も書いていない（広げて呼び直す）。
+        #[allow(clippy::too_many_arguments)]
+        fn write_csr(
+            &mut self,
+            py: Python<'_>,
+            mut cols: PyReadwriteArray1<'_, u16>,
+            mut vals: PyReadwriteArray1<'_, u8>,
+            mut ptr: PyReadwriteArray1<'_, i32>,
+            mut lact: PyReadwriteArray1<'_, u16>,
+            mut lptr: PyReadwriteArray1<'_, i32>,
+            mut keys: PyReadwriteArray1<'_, u64>,
+            mut own: PyReadwriteArray1<'_, u8>,
+            mut rid: PyReadwriteArray1<'_, u64>,
+            mut vobs: PyReadwriteArray2<'_, u8>,
+            mut vcobs: PyReadwriteArray2<'_, u8>,
+        ) -> PyResult<(bool, usize, usize)> {
+            let e = |_| PyValueError::new_err("write_csr の配列は連続していること");
+            let b = CsrBufs {
+                cols: cols.as_slice_mut().map_err(e)?,
+                vals: vals.as_slice_mut().map_err(e)?,
+                ptr: ptr.as_slice_mut().map_err(e)?,
+                lact: lact.as_slice_mut().map_err(e)?,
+                lptr: lptr.as_slice_mut().map_err(e)?,
+                keys: keys.as_slice_mut().map_err(e)?,
+                own: own.as_slice_mut().map_err(e)?,
+                rid: rid.as_slice_mut().map_err(e)?,
+                vobs: vobs.as_slice_mut().map_err(e)?,
+                vcobs: vcobs.as_slice_mut().map_err(e)?,
+            };
+            let (p, v) = self.core.rows();
+            if b.ptr.len() <= p || b.lptr.len() <= p || b.keys.len() < p || b.own.len() < p || b.rid.len() < p
+                || b.vobs.len() < v * GravyEnv::OBS_DIM || b.vcobs.len() < v * GravyEnv::COBS_DIM
+            {
+                return Err(PyValueError::new_err(format!("write_csr の配列が行の数（方策 {p}、価値 {v}）より短い")));
+            }
+            let core = &mut self.core;
+            Ok(match py.detach(|| core.write_csr(b)) {
+                Ok((n, l)) => (true, n, l),
+                Err((n, l)) => (false, n, l),
+            })
         }
 
         /// 根の種 seed のときの世界 0..n の決定化の種（確認用。GravyVecEnv.determinize に渡すと同じ世界になる）。

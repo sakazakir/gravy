@@ -83,6 +83,12 @@ def sample_gumbel(logits: torch.Tensor, keys: torch.Tensor, mask: torch.Tensor |
     return sc.argmax(-1)
 
 
+# numpy の型 → (torch の型, numpy で見るときの型)。u16・u64 は torch の対応が薄いので同じ幅の符号つきで持ち、numpy では符号なしで見る
+# （列 < 5808、行動 < 3260 なので int16 で正しい。鍵は同じビットの int64）。
+_TORCH_DT = {np.dtype(np.uint8): torch.uint8, np.dtype(np.uint16): torch.int16, np.dtype(np.int32): torch.int32,
+             np.dtype(np.uint64): torch.int64, np.dtype(np.float32): torch.float32, np.dtype(np.int64): torch.int64}
+
+
 # ---- 溜まりを作る ----
 def make_pool(kind: str, capacity: int, threads: int, seed: int, cap_kw: dict, deck_pool: list[str]):
     """kind: "ref"（PyRolloutPool）か "rust"（gravy_py.RolloutPool）。"""
@@ -103,7 +109,7 @@ class PoolSearcher:
     """TurnSearcher と同じ choose(roots) の口。step() で溜まりを 1 回進め、外の方策の行も同じ推論にまとめられる。"""
 
     def __init__(self, agent, cfg: SearchConfig, cap_kw: dict, deck_pool: list[str], threads: int = 1, pool=None,
-                 pool_kind: str = "ref", capacity: int = 256, device=None):
+                 pool_kind: str = "ref", capacity: int = 256, device=None, fast: bool = False):
         self.agent = agent
         self.cfg = cfg
         self.device = torch.device(device) if device is not None else getattr(agent, "device", torch.device("cpu"))
@@ -115,6 +121,13 @@ class PoolSearcher:
         self._ans_val = np.zeros(0, np.float32)
         self._roots: dict[int, dict] = {}
         self._any_greedy_me = False  # 根ごとの cfg（r["cfg"]）に rollout_greedy_me があるか
+        # fast: 溜まりから疎な形（観測の非零・合法手のリスト）で受け取り、使い回す（cuda なら pinned の）配列で GPU に送る。
+        # 選ぶ手は遅い形と同じ（同じ入力・同じ雑音・同点なら番号の小さい手）。rust の溜まりだけ（write_csr）。
+        self.fast = bool(fast)
+        if self.fast and not hasattr(self.pool, "write_csr"):
+            raise ValueError("fast は rust の溜まり（write_csr）だけ")
+        self._buf: dict[str, np.ndarray] = {}
+        self._tbuf: dict[str, torch.Tensor] = {}
 
     # ---- 推論 ----
     @torch.inference_mode()
@@ -128,8 +141,14 @@ class PoolSearcher:
         return self.agent.value(torch.from_numpy(obs).to(dev), torch.from_numpy(cobs).to(dev)).float().cpu().numpy()
 
     # ---- 根 ----
-    def candidates(self, logits_row: torch.Tensor, cfg: SearchConfig | None = None) -> np.ndarray:
+    def candidates(self, logits_row, cfg: SearchConfig | None = None) -> np.ndarray:
+        """logits_row: (A,) の logits か、(上位の手の番号, その log π)（確率の大きい順、play_pool が GPU で topk したもの）。"""
         cfg = cfg or self.cfg
+        if isinstance(logits_row, tuple):
+            idx, lp = logits_row
+            p = np.exp(np.asarray(lp, np.float64))
+            keep = [int(idx[0])] + [int(a) for a, q in zip(idx[1: cfg.k], p[1: cfg.k]) if q >= cfg.p_min and q > 0.0]
+            return np.asarray(keep, dtype=np.int64)
         p = torch.softmax(logits_row.detach().float().cpu(), -1).numpy()
         order = np.argsort(-p)[: cfg.k]
         keep = [order[0]] + [a for a in order[1:] if p[a] >= cfg.p_min and p[a] > 0.0]
@@ -140,7 +159,7 @@ class PoolSearcher:
         r["cfg"]（SearchConfig）があればその根だけ k・n・p_min・c_q・max_steps をそれで決める（新旧の探索の直接対戦用。
         rollout_greedy と seed は溜まり全体で self.cfg のもの）。"""
         cfg = r.get("cfg") or self.cfg
-        cands = self.candidates(r["logits"], cfg)
+        cands = self.candidates(r["top"] if "top" in r else r["logits"], cfg)
         if r.get("cfg") is not None and r["cfg"].rollout_greedy_me:
             self._any_greedy_me = True
         r["cands"] = cands
@@ -182,7 +201,11 @@ class PoolSearcher:
         """根が終わった。cfg.n_extra > 0 で僅差なら、別の種の世界を足して submit し直して None（終わるまで待つ）。"""
         r = self._roots.pop(rid)
         cfg = r.get("cfg") or self.cfg
-        logp = torch.log_softmax(r["logits"].detach().float().cpu(), -1).numpy()[r["cands"]]
+        if "top" in r:
+            lpd = dict(zip(np.asarray(r["top"][0]).tolist(), np.asarray(r["top"][1], np.float64).tolist()))
+            logp = np.array([lpd[int(c)] for c in r["cands"]])
+        else:
+            logp = torch.log_softmax(r["logits"].detach().float().cpu(), -1).numpy()[r["cands"]]
         K = len(r["cands"])
         if v is not None and (cfg.n_extra > 0 or cfg.z_gate > 0):
             v = np.asarray(v, np.float64).reshape(K, -1)
@@ -239,6 +262,8 @@ class PoolSearcher:
         """pump 1 回 + その行の推論と抽選（答えは次の step で渡す）。pump は道が残っていても 0 行を返すことがある
         （終わるかどうかは busy() / pool.pending() で見る）。extra_obs/mask（本局の方策の行）を渡すと同じ推論にまとめ、
         その logits（cpu）を返す。戻り値: (終わった根の dict のリスト, extra の logits か None)。"""
+        if self.fast:
+            return self._step_fast(extra_obs, extra_mask)
         t0 = time.time()
         out = self.pool.pump(self._ans_pol, self._ans_val)
         t1 = time.time()
@@ -286,6 +311,103 @@ class PoolSearcher:
         self._ans_pol, self._ans_val = acts, vals
         return done, extra_lg
 
+    # ---- 速い形 ----
+    def _arr(self, name: str, n: int, dtype, cols: int | None = None) -> np.ndarray:
+        """使い回す配列（足りなければ 1.5 倍に広げて作り直す）。cuda なら pinned のメモリー。"""
+        shape = (n,) if cols is None else (n, cols)
+        a = self._buf.get(name)
+        if a is None or a.shape[0] < n:
+            m = max(n, int((a.shape[0] if a is not None else 0) * 1.5), 16)
+            full = (m,) if cols is None else (m, cols)
+            t = torch.empty(full, dtype=_TORCH_DT[np.dtype(dtype)], pin_memory=self.device.type == "cuda")
+            self._tbuf[name] = t
+            a = t.numpy().view(dtype)
+            self._buf[name] = a
+        return a
+
+    def _dev(self, name: str, n: int) -> torch.Tensor:
+        """使い回す配列の先頭 n 行をデバイスへ（cuda なら非同期）。"""
+        return self._tbuf[name][:n].to(self.device, non_blocking=True)
+
+    @torch.inference_mode()
+    def _step_fast(self, extra_obs, extra_mask):
+        t0 = time.time()
+        P, V, dl = self.pool.pump_only(self._ans_pol, self._ans_val)
+        OBS, COBS, A = self.pool.OBS_DIM, self.pool.COBS_DIM, self.pool.N_ACTIONS
+        nnz_guess, leg_guess = max(P * 160, 16), max(P * 8, 16)
+        while True:
+            b = dict(cols=self._arr("cols", nnz_guess, np.uint16), vals=self._arr("vals", nnz_guess, np.uint8),
+                     ptr=self._arr("ptr", P + 1, np.int32), lact=self._arr("lact", leg_guess, np.uint16),
+                     lptr=self._arr("lptr", P + 1, np.int32), keys=self._arr("keys", max(P, 1), np.uint64),
+                     own=self._arr("own", max(P, 1), np.uint8), rid=self._arr("rid", max(P, 1), np.uint64),
+                     vobs=self._arr("vobs", max(V, 1), np.uint8, OBS), vcobs=self._arr("vcobs", max(V, 1), np.uint8, COBS))
+            ok, nnz, nleg = self.pool.write_csr(b["cols"], b["vals"], b["ptr"], b["lact"], b["lptr"], b["keys"], b["own"],
+                                                b["rid"], b["vobs"], b["vcobs"])
+            if ok:
+                break
+            nnz_guess, leg_guess = max(nnz, nnz_guess), max(nleg, leg_guess)
+        t1 = time.time()
+        self.prof["t_pool"] += t1 - t0
+        self.stats.rollout_steps += 1
+        self.stats.lane_steps += P + V
+        done = [r for r in (self._resolve(rid, q, v) for rid, q, v in dl) if r is not None]
+        dev = self.device
+        E = 0 if extra_obs is None else len(extra_obs)
+        extra_lg = None
+        acts_t = vals_t = None
+        if P + E:
+            parts_o, parts_m = [], []
+            if E:
+                parts_o.append(torch.from_numpy(np.ascontiguousarray(extra_obs)).to(dev, non_blocking=True))
+                parts_m.append(torch.from_numpy(np.ascontiguousarray(extra_mask)).to(dev, non_blocking=True))
+            if P:
+                ptr = self._dev("ptr", P + 1).long()
+                lptr = self._dev("lptr", P + 1).long()
+                ar = torch.arange(P, device=dev)
+                row = torch.repeat_interleave(ar, ptr[1:] - ptr[:-1], output_size=nnz)
+                lrow = torch.repeat_interleave(ar, lptr[1:] - lptr[:-1], output_size=nleg)
+                cols = self._dev("cols", nnz).to(torch.int64)
+                lact = self._dev("lact", nleg).to(torch.int64)
+                o = torch.zeros(P * OBS, dtype=torch.uint8, device=dev)
+                o[row * OBS + cols] = self._dev("vals", nnz)
+                m = torch.zeros(P * A, dtype=torch.uint8, device=dev)
+                m[lrow * A + lact] = 1
+                parts_o.append(o.view(P, OBS))
+                parts_m.append(m.view(P, A))
+            obs = parts_o[0] if len(parts_o) == 1 else torch.cat(parts_o)
+            mask = parts_m[0] if len(parts_m) == 1 else torch.cat(parts_m)
+            lg = self.agent.logits(obs, mask).float()
+            self.prof["infer_calls"] += 1
+            self.prof["infer_rows"] += P + E
+            self.prof["pol_rows"] += P
+            if E:
+                extra_lg = lg[:E]
+            if P:
+                lp = lg[E:]
+                if self.cfg.rollout_greedy:
+                    acts_t = lp.argmax(-1)
+                else:
+                    keys = self._dev("keys", P)
+                    sc = torch.full_like(lp, float("-inf"))
+                    sc[lrow, lact] = lp[lrow, lact] + _gumbel(keys[lrow], lact)
+                    acts_t = sc.argmax(-1)
+                    if self.cfg.rollout_greedy_me or self._any_greedy_me:
+                        own = self._buf["own"][:P].astype(bool)
+                        if self._any_greedy_me:
+                            own &= np.array([bool((self._roots[int(x)].get("cfg") or self.cfg).rollout_greedy_me)
+                                             for x in self._buf["rid"][:P]], bool)
+                        acts_t = torch.where(torch.from_numpy(own).to(dev), lp.argmax(-1), acts_t)
+        if V:
+            vals_t = self.agent.value(self._dev("vobs", V), self._dev("vcobs", V)).float()
+            self.prof["val_calls"] += 1
+            self.prof["val_rows"] += V
+            self.stats.leaves_value += V
+        # 同期はここで 1 回（手と価値を一緒に戻す）
+        self._ans_pol = acts_t.cpu().numpy().astype(np.int64) if acts_t is not None else np.zeros(0, np.int64)
+        self._ans_val = vals_t.cpu().numpy().astype(np.float32) if vals_t is not None else np.zeros(0, np.float32)
+        self.prof["t_net"] += time.time() - t1
+        return done, extra_lg
+
     def choose(self, roots: list[dict]) -> list[int]:
         """roots: [{rec, base_seed, me, my_turn, logits (A,)}]。各根の選んだ手。探索した根には q と cands が入る。"""
         t0 = time.time()
@@ -315,7 +437,7 @@ class PoolSearcher:
 @torch.inference_mode()
 def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg: SearchConfig, threads: int = 1, cap=None,
               log=None, pool_kind: str = "ref", capacity: int = 256, device=None, pool=None, a_seat0_only: bool = False,
-              cfg_b: SearchConfig | None = None, oracle_a: bool = False) -> dict:
+              cfg_b: SearchConfig | None = None, oracle_a: bool = False, fast: bool = False) -> dict:
     """lookahead.compare.play と同じ対局・同じ結果の形。先読み（search / search1）は 1 つの PoolSearcher を両腕で共有し（両腕とも探索のとき out["search"] は 2 腕の合計）、
     根を submit して待つ間ほかの局を進める（待っている局は行動 −1 で進めない）。
     a_seat0_only: 席を入れ替えた側（A が席 1）を打たない（A が席 0 = c のリストの局だけ。局の数は半分）。
@@ -341,7 +463,9 @@ def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg
     gen = torch.Generator().manual_seed(seed)
     S = None
     if arm_a.startswith("search") or arm_b.startswith("search"):
-        S = PoolSearcher(agent, cfg, cap, dpool, threads, pool=pool, pool_kind=pool_kind, capacity=capacity, device=device)
+        S = PoolSearcher(agent, cfg, cap, dpool, threads, pool=pool, pool_kind=pool_kind, capacity=capacity, device=device,
+                         fast=fast)
+    k_top = max(cfg.k, cfg_b.k if cfg_b is not None else 0)
     off_mt = _layout_offset("my_turn")
     a_seat = np.concatenate([np.zeros(K), np.ones(K)])[:n].astype(np.uint8)
     pair = np.concatenate([np.arange(K), np.arange(K)])[:n]
@@ -380,20 +504,23 @@ def play_pool(agent, arm_a: str, arm_b: str, decks, c_idx, o_idx, seed: int, cfg
                 if not len(ks):
                     continue
                 idx = need[ks]
-                lg = lg_all[torch.from_numpy(ks)]
+                lg = lg_all[torch.from_numpy(ks).to(lg_all.device)]
                 if arm == "plain0":
-                    pend[idx] = lg.argmax(-1).numpy()
+                    pend[idx] = lg.argmax(-1).cpu().numpy()
                 elif arm == "plain1":
-                    pend[idx] = torch.multinomial(torch.softmax(lg, -1), 1, generator=gen).squeeze(-1).numpy()
+                    pend[idx] = torch.multinomial(torch.softmax(lg.cpu(), -1), 1, generator=gen).squeeze(-1).numpy()
                 else:
+                    # 候補と log π は上位 k_top 手だけ使う → デバイスの上で topk して小さい配列だけ戻す
+                    tv, ti = torch.topk(torch.log_softmax(lg, -1), min(k_top, lg.shape[-1]), dim=-1)
+                    tv, ti = tv.cpu().numpy(), ti.cpu().numpy()
                     if blob is None:
                         base_seed, recs = split_records(env.get_state())
                         blob = True
                     obs_mt = env.obs[idx, off_mt]
-                    samp = torch.multinomial(torch.softmax(lg, -1), 1, generator=gen).squeeze(-1).numpy() \
+                    samp = torch.multinomial(torch.softmax(lg.cpu(), -1), 1, generator=gen).squeeze(-1).numpy() \
                         if arm == "search1" else None
                     for k, j in enumerate(idx):
-                        r = dict(rec=recs[int(j)], base_seed=base_seed, me=int(env.seat[j]), my_turn=int(obs_mt[k]), logits=lg[k],
+                        r = dict(rec=recs[int(j)], base_seed=base_seed, me=int(env.seat[j]), my_turn=int(obs_mt[k]), top=(ti[k], tv[k]),
                                  seed_key=(int(j), int(counted[j]), int(n_dec[j])))
                         if cfg_b is not None and m is not a_turn:  # B の腕の根だけ cfg_b
                             r["cfg"] = cfg_b

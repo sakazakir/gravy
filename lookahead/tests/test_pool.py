@@ -308,3 +308,30 @@ def test_play_pool_independent_of_capacity():
     for r in rs[1:]:
         assert rows(rs[0]) == rows(r)
         assert rs[0]["search"]["search"]["changed"] == r["search"]["search"]["changed"]
+
+
+def test_fast_equals_slow():
+    """速い形（疎な観測・合法手のリスト・同期 1 回）は遅い形と同じ手・同じ q・同じ対局（同じ入力・同じ雑音）。"""
+    ag = _agent()
+    cap = norm_cap(dict(max_decisions=6000, max_rounds=30, life_win=False))
+    roots, dpool = _roots(ag, cap, n_env=4, times=(40, 70, 106))
+    out = []
+    for fast in (False, True):
+        for cfg in (SearchConfig(k=3, n=4, p_min=0.0, seed=5), SearchConfig(k=3, n=4, p_min=0.0, seed=5, rollout_greedy_me=True)):
+            s = PoolSearcher(ag, cfg, cap, dpool, pool_kind="rust", capacity=8, fast=fast)
+            rr = _copy(roots)
+            out.append((s.choose(rr), [r.get("q") for r in rr]))
+    for (a0, q0), (a1, q1) in zip(out[:2], out[2:]):
+        assert a0 == a1
+        for x, y in zip(q0, q1):
+            assert (x is None) == (y is None)
+            if x is not None:
+                np.testing.assert_allclose(x, y, atol=1e-6)
+    decks, c, o, _, _ = deck_pairs(META, 2, 5, "holdout")
+    capg = dict(max_decisions=120, max_rounds=0, life_win=True)
+    rs = [play_pool(ag, "search", "plain0", decks, c, o, 5, SearchConfig(k=2, n=2, max_steps=20), cap=capg, capacity=16,
+                    pool_kind="rust", fast=f) for f in (False, True)]
+    for key in ("result", "len", "a_seat"):
+        assert sorted(rs[0][key].tolist()) == sorted(rs[1][key].tolist()), key
+    assert rs[0]["search"]["search"]["changed"] == rs[1]["search"]["search"]["changed"]
+    assert rs[0]["search"]["search"]["searches"] == rs[1]["search"]["search"]["searches"]
