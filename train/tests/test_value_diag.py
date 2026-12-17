@@ -12,6 +12,7 @@ def make_buf(seed=3, T=120, n=48):
     buf.done[:] = done.to(torch.uint8)
     buf.result[:] = result.to(torch.int8)
     buf.last_seat[:] = last_seat.to(torch.uint8)
+    buf.last_value[:] = torch.rand(n, generator=torch.Generator().manual_seed(seed)) * 10 - 5  # 打ち切り値は使わないこと
     return buf
 
 
@@ -84,3 +85,18 @@ def test_no_samples_gives_none():
     buf.learn.zero_()
     d = value_diagnostics(buf, buf.value.clone(), PPOConfig())
     assert d["ev_ret"] is None and d["ev_outcome"] is None and d["outcome_frac"] == 0.0
+
+
+def test_does_not_change_buffer_or_rng():
+    buf = make_buf(seed=11)
+    buf.value[:] = torch.rand(buf.value.shape) * 2 - 1
+    buf.learn[:] = torch.rand(buf.value.shape) < 0.8
+    ret = buf.value + 0.1
+    names = ("seat", "done", "result", "learn", "value", "last_seat", "last_value")
+    before = {k: getattr(buf, k).clone() for k in names}
+    rng = torch.random.get_rng_state()
+    for dv in (0.0, -1 / 3):
+        value_diagnostics(buf, ret, PPOConfig(draw_value=dv))
+    for k in names:
+        assert torch.equal(getattr(buf, k), before[k]), k
+    assert torch.equal(torch.random.get_rng_state(), rng)
