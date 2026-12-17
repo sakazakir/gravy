@@ -142,7 +142,10 @@ pub fn hand_playable(g: &Game, p: u8, c: CardId, _phase: u8, main_ok: bool, from
     let info = ci(c);
     let excl = if from == F_HAND { c } else { 0 };
     // 追放から: Gate の許可があれば Gate で払う方が安い（コストの判定だけ。どの許可で出すかはプレイの後で選ぶ）
-    let gate = from == F_BANISH && g.p[p as usize].banish.find_up(c).map_or(false, |i| levia_k2::banish_modes(g, p, i) & 1 << levia_k2::MODE_GATE != 0);
+    // カードごとの判定は楽観的に: どれかの表向きの位置が Gate の窓に入っていればよい（位置ごとの絞り込みは levia_k2::banish_pos_ok。PR 33 レビュー 重大2）
+    let me = &g.p[p as usize];
+    let gate = from == F_BANISH
+        && (0..me.banish.len()).any(|i| me.banish.c[i] == c && !me.banish.is_down(i) && levia_k2::banish_modes(g, p, i) & 1 << levia_k2::MODE_GATE != 0);
     let red = if info.ty == TY_ATTACK && g.feat & FT_LEVIA != 0 { levia::cost_reduction(g, p, c, from) } else { 0 };
     let cost = (info.cost + self_cost_modifier(g, p, c, from, gate)).max(0) - red;
     Some(main_ok && (!strict || super::affordable(g, p, cost, excl)))

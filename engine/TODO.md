@@ -388,3 +388,10 @@ Talishar（b34ad12b）との違いになりうるものを正直に並べる。t
 - rig.rs: 同じ手で同じ席のデッキを 2 回切り混ぜると Rig.top がずれる（今の筋では起きない）。
 - train/decks.py gear_swap: `cur` を部位で数える（今は deck_dist.py が元の装備を候補に足して避けている）。
 - 単体テストが無い: 新しいオーラの観測値、Rig.top（rig_from と shuffle_deck）。
+
+## PR 33（追放からのプレイで合法手 0）の残り
+
+- Enshrine Sin を Horror・Hunger の許可で出すとき: Talishar の SelfCostModifier（IARCards.php:8285-8297）は Gate 以外なら +1 で、
+  エンジンの支払い（viserai_k2::play_cost）も +1。合法手の判定（levia_k2::banish_mode_ok）は Pay_resources だけ +1 にしている
+  （Horror でも +1 にすると記録 rec_c2・rec_c3 が 1 局ずつずれた。どちらが正しいか未調査）。Horror のボタンで払えず止まる余地がある。
+- 学習の前に無作為対局でマスクが全部 0 の局面を探す（/tmp/vr/repro.py 相当。学習と同じデッキの分布とビューで 8192 局 × 32 手 × 数百反復）。道具にする。

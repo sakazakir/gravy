@@ -380,11 +380,10 @@ pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, sho
         if !ok.has(c) {
             continue;
         }
-        if strict && !(shortcut && super::is_shortcut_action_g(g, c, F_BANISH)) && !banish_pos_ok(g, p, pos) {
-            continue;
-        }
+        // 組の番号は banish_play_pos と同じく全部の位置で振る（払えない位置を飛ばすと、手の番号と出る位置がずれる。PR 33 レビュー 重大1）。
+        // 組の鍵に Gate・Horror の窓が入るので、同じ組なら払えるかも同じ
         let (v, new) = vs.add(c, banish_class(g, p, pos));
-        if new {
+        if new && (!strict || (shortcut && super::is_shortcut_action_g(g, c, F_BANISH)) || banish_pos_ok(g, p, pos)) {
             if let Some(a) = variant_action(v, c, Action::choose(Z_MYBANISH, c)) {
                 out.push(a);
             }
