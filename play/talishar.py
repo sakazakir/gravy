@@ -118,14 +118,14 @@ class Bridge:
             r = self.app.rematch(self.gid)
             return "OK" if r is None else f"Invalid: {r}"
         if mode == HINT_MODE:
-            _, err = g.hint(self.app.probs)
+            _, err = g.hint(self.app.probs_for(g))
             return "OK" if err is None else f"Invalid: {err}"
         if mode == AUTO_HINT_MODE:
             auto = self.app.auto_hint
             (auto.discard if self.gid in auto else auto.add)(self.gid)
             return "OK"
         if mode == EVAL_MODE:
-            _, err = g.evaluate(self.app.value)
+            _, err = g.evaluate(self.app.value_for(g))
             return "OK" if err is None else f"Invalid: {err}"
         d, mine, _ = g.raw()
         if not mine:
@@ -190,11 +190,11 @@ class Bridge:
         # 「AI の手」: 人の番で、出していれば（または毎回の設定なら）方策の上位の手。一番の手の札は青く光らせ、札に確率を出す
         auto = self.gid in self.app.auto_hint
         hint = None
-        if mine and g.over is None and self.app.probs is not None:
+        if mine and g.over is None and self.app.probs_for(g) is not None:
             hint = g.current_hint()
             if hint is None and auto:
                 try:
-                    hint, _ = g.hint(self.app.probs, log=False)
+                    hint, _ = g.hint(self.app.probs_for(g), log=False)
                 except Exception:   # 方策の失敗で画面の流れ（SSE）を切らない。案内を出さないだけにする
                     hint = None
         self._hint_p = {h["index"]: h["p"] for h in hint} if hint else {}
@@ -285,6 +285,10 @@ class Bridge:
                 if k == 0:
                     eq.append(card(c, ctrl, ("char", k) if mine_side else None, slot="Hero", type="C", tapped=int(tp)))
                     continue
+                if info.get("type") == "W":   # 武器（Levia の Hexagore など）は左手の武器の枠（Talishar の画面の LWep）
+                    eq.append(card(c, ctrl, ("char", k) if mine_side else None, slot="LWep", type="W",
+                                   tapped=int(tp), overlay=1 if st != 2 else 0))
+                    continue
                 slot = SLOT.get(info.get("subtype", ""), "Head")
                 eq.append(card(c, ctrl, ("char", k) if mine_side else None, slot=slot, type="E", defCounters=int(dc),
                                tapped=int(tp), overlay=1 if st != 2 else 0))
@@ -370,14 +374,14 @@ class Bridge:
         if over:
             r = g.over["result"]
             help_text = {1: "あなたの勝ち", -1: "AI の勝ち", 0: "引き分け"}[r]
-        if mine and not over and self.app.probs is not None:
+        if mine and not over and self.app.probs_for(g) is not None:
             if hint:
                 top = hint[0]
                 help_text = help_text + ("　｜　AI: 青く光る札・札の数字 = 選ぶ確率" if self._hint_on_board else f"　｜　AI: ★ {top['label']}")
             elif not auto:
                 btns = btns + [_button("AI の手", HINT_MODE)]
             btns = btns + [_button("毎回を止める" if auto else "AI の手を毎回", AUTO_HINT_MODE)]
-        if mine and not over and getattr(self.app, "value", None) is not None:
+        if mine and not over and self.app.value_for(g) is not None:
             ev = g.current_eval()
             if ev:
                 help_text = help_text + f"　｜　評価: あなたの見込み {ev['p'] * 100:.0f}%"

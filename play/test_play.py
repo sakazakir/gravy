@@ -606,3 +606,64 @@ def test_spectate_bridge_controls_and_runner(tmp_path):
     assert b.input(100000, "", "") == "OK" and isinstance(app.games[gid], SpectateGame)   # もう 1 局も観戦
     assert app.summary()["all"]["games"] == 0 and app.summary()["abandoned"] == 0   # 集計に入れない
     app.games[gid].paused = True   # テストの後に進め続けない
+
+
+# ---- Gravy 対 Levia（play/decks の最良リストと l37） ------------------------------------------------------
+PLAY_DECKS = os.path.join(ROOT, "play", "decks")
+
+
+@pytest.mark.parametrize("human", ["levia_l37.json", "gravy_vs_levia_best.json"])
+def test_levia_matchup_bridge_reaches_every_move(tmp_path, human):
+    """人が Levia でも Gravy でも、Talishar の画面から合法手がすべて押せる（Levia の追放からのプレイ・許可の選択なども）。1 局を最後まで打てる。"""
+    app = App(None, [PLAY_DECKS], str(tmp_path / "r.jsonl"), key=None)
+    other = "gravy_vs_levia_best.json" if human == "levia_l37.json" else "levia_l37.json"
+    assert app.new_game("v" * 32, {"human_deck": "decks/" + human, "ai_deck": "decks/" + other, "first": "human"}) is None
+    b, g = app.bridge("v" * 32), app.games["v" * 32]
+    assert g.meta["model"] == "main"   # 対面ごとの重みが無ければ既定の AI
+    rng = np.random.default_rng(7)
+    n = 0
+    for _ in range(4000):
+        st = b.state()
+        if g.over is not None:
+            break
+        legal = {x["index"]: x["action"] for x in g._desc()["legal"]}
+        reach = {a for acts in b.tokens.values() for a in acts}
+        rest = set(legal) - reach
+        assert all(legal[a].get("t") in ("pass", "ok") for a in rest), [legal[a] for a in rest]   # パスは画面のパスのボタン
+        ins = _fe_inputs(st)
+        mode, cid, btn = ins[int(rng.integers(len(ins)))]
+        r = b.input(mode, cid, btn)
+        if b.multi is not None:   # 同じ場所の 2 つ以上の手: 窓のボタンから選ぶ
+            continue
+        assert r == "OK", (r, st["turnPhase"])
+        n += 1
+    assert n > 50
+    if g.over is None:
+        from play.talishar import CONCEDE_MODE
+        assert b.input(CONCEDE_MODE, "", "") == "OK"
+
+
+def test_hero_model_routing(tmp_path, monkeypatch):
+    """--ckpt-hero: どちらかのデッキがそのヒーローの対局は、その重みの AI（AI の手・「AI の手」・評価とも）。ミラーは既定の AI。"""
+    import play.server as srv
+    made = []
+
+    def fake_load(path, greedy=False):
+        def pick(o, m, greedy_=None):
+            made.append(path)
+            return int(np.flatnonzero(m[0])[0])
+        pick.probs = lambda o, m: np.full(m.shape, 1.0 / m.shape[1], np.float32)
+        pick.value = None
+        return pick
+    monkeypatch.setattr(srv, "load_policy", fake_load)
+    app = App("main.pt", [PLAY_DECKS], str(tmp_path / "r.jsonl"), key=None,
+              ckpt_hero={"levia_shadowborn_abomination": "levia.pt"}, hero_label={"levia_shadowborn_abomination": "levia0 it34555"})
+    assert app.new_game("a" * 32, {"human_deck": "decks/gravy_vs_levia_best.json", "ai_deck": "decks/levia_l37.json", "first": "ai", "old": True}) is None
+    g = app.games["a" * 32]
+    assert g.meta["model"] == "levia_shadowborn_abomination" and g.meta["ckpt"] == "levia0 it34555" and not g.meta["old"]
+    assert made and set(made) == {"levia.pt"}
+    assert app.probs_for(g) is app.hero_models["levia_shadowborn_abomination"]["probs"]
+    made.clear()
+    assert app.new_game("b" * 32, {"human_deck": "decks/gravy_mirror_67.json", "ai_deck": "decks/gravy_mirror_67.json", "first": "ai"}) is None
+    g2 = app.games["b" * 32]
+    assert g2.meta["model"] == "main" and set(made) == {"main.pt"} and app.probs_for(g2) is app.probs

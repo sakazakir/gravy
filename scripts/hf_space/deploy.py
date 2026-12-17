@@ -24,20 +24,23 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def space_files(commit: str, src_file: str, ckpt_repo: str, ckpt_file: str, label: str, title: str, fe_file: str = "-",
-                lookahead: bool = False, ckpt_old_file: str = "-", old_label: str = "") -> dict[str, str]:
+                lookahead: bool = False, ckpt_old_file: str = "-", old_label: str = "", ckpt_hero_file: str = "-",
+                hero_name: str = "-", hero_label: str = "") -> dict[str, str]:
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError(f"コミットは 40 桁の sha: {commit!r}")
     if not re.fullmatch(r"[A-Za-z0-9 ._()+/-]{0,60}", label):
         raise ValueError(f"ラベルに使えない文字: {label!r}")
-    if not re.fullmatch(r"[A-Za-z0-9 ._()+/-]{0,60}", old_label):
-        raise ValueError(f"ラベルに使えない文字: {old_label!r}")
-    for v in (src_file, ckpt_repo, ckpt_file, fe_file, ckpt_old_file):
+    for lb in (old_label, hero_label):
+        if not re.fullmatch(r"[A-Za-z0-9 ._()+/-]{0,60}", lb):
+            raise ValueError(f"ラベルに使えない文字: {lb!r}")
+    for v in (src_file, ckpt_repo, ckpt_file, fe_file, ckpt_old_file, ckpt_hero_file, hero_name):
         if not re.fullmatch(r"[A-Za-z0-9._/-]+", v):
             raise ValueError(f"使えない文字: {v!r}")
     with open(os.path.join(HERE, "Dockerfile")) as f:
         docker = f.read()
     for k, v in {"__COMMIT__": commit, "__SRC_FILE__": src_file, "__FE_FILE__": fe_file, "__CKPT_REPO__": ckpt_repo, "__CKPT_FILE__": ckpt_file, "__CKPT_LABEL__": label,
-                 "__LOOKAHEAD__": "1" if lookahead else "0", "__CKPT_OLD_FILE__": ckpt_old_file, "__CKPT_OLD_LABEL__": old_label}.items():
+                 "__LOOKAHEAD__": "1" if lookahead else "0", "__CKPT_OLD_FILE__": ckpt_old_file, "__CKPT_OLD_LABEL__": old_label,
+                 "__CKPT_HERO_FILE__": ckpt_hero_file, "__CKPT_HERO_NAME__": hero_name, "__CKPT_HERO_LABEL__": hero_label}.items():
         docker = docker.replace(k, v)
     assert "__COMMIT__" not in docker and "__CKPT" not in docker and "__SRC" not in docker and "__FE" not in docker and "__LOOK" not in docker
     readme = (f"---\ntitle: {json.dumps(title)}\nemoji: 🏴‍☠️\ncolorFrom: yellow\ncolorTo: gray\nsdk: docker\napp_port: 7860\nstartup_duration_timeout: 1h\n"
@@ -57,6 +60,9 @@ def main(argv=None):
     ap.add_argument("--ckpt-old", default=None, help="対局ごとに選べる古いチェックポイント（先読みなし）")
     ap.add_argument("--label-old", default="", help="古いチェックポイントの画面の名前")
     ap.add_argument("--lookahead", action="store_true", help="AI が今のターンの終わりまで先読みする（lookahead/）")
+    ap.add_argument("--ckpt-hero", default=None, metavar="HERO=CKPT",
+                    help="対面ごとの AI: どちらかのデッキがこのヒーローの対局はこの重み（例 levia_shadowborn_abomination=ckpt_034555.pt）")
+    ap.add_argument("--label-hero", default="", help="対面ごとの AI の画面の名前")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     root = os.path.dirname(os.path.dirname(HERE))   # リポジトリの根（git archive をサブディレクトリだけにしない）
@@ -70,12 +76,18 @@ def main(argv=None):
         raise SystemExit(f"古い重みが見つからない: {a.ckpt_old}")
     ckpt_old_file = f"{a.space}/old_{os.path.basename(a.ckpt_old)}" if a.ckpt_old else "-"
     fe_file = f"{a.space}/talishar_fe.tar.gz" if a.fe else "-"
+    hero_name, ckpt_hero = (a.ckpt_hero.split("=", 1) if a.ckpt_hero else ("-", None))
+    if ckpt_hero and not os.path.exists(ckpt_hero):
+        raise SystemExit(f"対面ごとの重みが見つからない: {ckpt_hero}")
+    ckpt_hero_file = f"{a.space}/hero_{hero_name}_{os.path.basename(ckpt_hero)}" if ckpt_hero else "-"
     if a.fe:
         for n in ("dist/index.html", "LICENSE", "UPSTREAM", "build.sh", "patches"):   # GPL-3.0 の告知とソースの入手方法も要る
             if not os.path.exists(os.path.join(a.fe, n)):
                 raise SystemExit(f"Talishar の画面のファイルがない: {a.fe}/{n}")
     files = space_files(commit, src_file, ckpt_repo, ckpt_file, a.label or os.path.basename(a.ckpt), a.title, fe_file,
-                        lookahead=a.lookahead, ckpt_old_file=ckpt_old_file, old_label=a.label_old or (os.path.basename(a.ckpt_old) if a.ckpt_old else ""))
+                        lookahead=a.lookahead, ckpt_old_file=ckpt_old_file, old_label=a.label_old or (os.path.basename(a.ckpt_old) if a.ckpt_old else ""),
+                        ckpt_hero_file=ckpt_hero_file, hero_name=hero_name,
+                        hero_label=a.label_hero or (os.path.basename(ckpt_hero) if ckpt_hero else ""))
     if a.dry_run:
         for n, b in files.items():
             print(f"==== {n}\n{b}")
@@ -100,6 +112,9 @@ def main(argv=None):
     if a.ckpt_old:
         api.upload_file(path_or_fileobj=a.ckpt_old, path_in_repo=ckpt_old_file, repo_id=ckpt_repo, repo_type="model")
         print(f"古い重みを上げた: {ckpt_repo}/{ckpt_old_file}")
+    if ckpt_hero:
+        api.upload_file(path_or_fileobj=ckpt_hero, path_in_repo=ckpt_hero_file, repo_id=ckpt_repo, repo_type="model")
+        print(f"対面ごとの重みを上げた: {ckpt_repo}/{ckpt_hero_file}")
     src = subprocess.check_output(["git", "-C", root, "archive", "--format=tar.gz", commit])   # 非公開のコード（.git なし）
     api.upload_file(path_or_fileobj=src, path_in_repo=src_file, repo_id=ckpt_repo, repo_type="model")
     print(f"コードを上げた: {ckpt_repo}/{src_file}（{len(src) // 1024} KB）")
