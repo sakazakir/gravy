@@ -31,6 +31,11 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "
         ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".ico": "image/x-icon",
         ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain", ".mp3": "audio/mpeg", ".wav": "audio/wav"}
 FE_URL = "/game/play/1?playerID=1&authKey=local"
+
+
+def gravy_py_hero_name(hero: str) -> str:
+    """ヒーローの id の短い名前（levia_shadowborn_abomination → Levia）。"""
+    return hero.split("_")[0].capitalize()
 # Talishar の画面に足す CSS（FE のビルドは変えず、配る index.html に差し込む）。手札の札のラベル（「AI の手」の確率）は
 # 左右に 3dvh ずつ空けるので、スマホの幅では「100%」が「10…」に切れる。左右の余白を詰め、省略しない
 FE_STYLE = b"<style>[class*='_handCard_'] > [class^='_label_']{left:2px!important;right:2px!important;text-overflow:clip!important;padding:1px!important}</style>"
@@ -38,7 +43,8 @@ FE_STYLE = b"<style>[class*='_handCard_'] > [class^='_label_']{left:2px!importan
 
 class App:
     def __init__(self, ckpt: str | None, deck_dirs: list[str], results: str, key: str | None, ckpt_label: str = "",
-                 fe_dist: str | None = None, lookahead: bool = False, ckpt_old: str | None = None, old_label: str = ""):
+                 fe_dist: str | None = None, lookahead: bool = False, ckpt_old: str | None = None, old_label: str = "",
+                 ckpt_hero: dict | None = None, hero_label: dict | None = None):
         self.key = key
         self.fe_dist = fe_dist if fe_dist and os.path.isfile(os.path.join(fe_dist, "index.html")) else None
         self.bridges: dict = {}      # 対局の id -> Talishar の画面の橋渡し（play/talishar.py）
@@ -59,12 +65,13 @@ class App:
                 n = sum(j["deck"].values())
                 self.decks.append({"id": f"{os.path.basename(d)}/{os.path.basename(p)}", "path": p,
                                    "name": f"{os.path.basename(p)[:-5]}（{n} 枚）", "desc": j.get("name", ""),
-                                   "group": os.path.basename(d)})
+                                   "group": os.path.basename(d), "hero": j["hero"]})
         self.by_id = {d["id"]: d for d in self.decks}
-        self.pol = {}
-        if ckpt:
-            self.pol[False] = load_policy(ckpt, greedy=False)
-            self.pol[True] = lambda o, m, _p=self.pol[False]: _p(o, m, True)
+        self.ai_lock = threading.Lock()
+        self.lookahead = lookahead
+        m = self._load_model(ckpt, self.ckpt_label)
+        self.pol, self.picker, self.probs, self.value = m["pol"], m["picker"], m["probs"], m["value"]
+        self.lookahead_label = " + 先読み" if self.picker is not None else ""
         self.pol_old = {}   # 選べる古いチェックポイント（--ckpt-old）。先読みなし
         self.old_label = ""
         if ckpt_old:
@@ -76,12 +83,26 @@ class App:
         if ckpt_old:
             self.pol_old[True] = lambda o, m, _p=self.pol_old[False]: _p(o, m, True)
             self.old_label = old_label or os.path.basename(ckpt_old)
-        self.ai_lock = threading.Lock()
-        self.picker = None   # 先読みする AI（--lookahead）。「最大確率」を選んだ対局では使わない
-        if ckpt and lookahead and getattr(self.pol[False], "value", None) is None:
-            raise SystemExit("--lookahead には価値ネット（cobs の次元がエンジンと同じチェックポイント）が要る")
-        self.lookahead_label = ""
-        if ckpt and lookahead:
+        # 対面ごとの AI（--ckpt-hero ヒーロー=重み）: どちらかのデッキがそのヒーローの対局は、その重みで打つ（例: Gravy 対 Levia の学習の重み。
+        # 両方の席を同じ重みで学習しているので、人がどちらのヒーローでも使える）。「相手」の古い重みはミラー用なので、この対局では使わない
+        self.hero_models: dict[str, dict] = {}
+        for hero, path in (ckpt_hero or {}).items():
+            lab = (hero_label or {}).get(hero) or os.path.basename(path)
+            self.hero_models[hero] = self._load_model(path, lab)
+        self.games: dict[str, Game] = {}
+        self.lock = threading.Lock()
+        self.rec_lock = threading.Lock()
+
+    def _load_model(self, ckpt: str | None, label: str) -> dict:
+        """重み 1 つの AI 一式: pol（確率どおり・最大確率）、picker（先読み、--lookahead のとき）、probs（「AI の手」）、value（「局面の評価」）。"""
+        pol = {}
+        if ckpt:
+            pol[False] = load_policy(ckpt, greedy=False)
+            pol[True] = lambda o, m, _p=pol[False]: _p(o, m, True)
+        picker = None   # 先読みする AI（--lookahead）。「最大確率」を選んだ対局では使わない
+        if ckpt and self.lookahead and getattr(pol[False], "value", None) is None:
+            raise SystemExit(f"--lookahead には価値ネット（cobs の次元がエンジンと同じチェックポイント）が要る: {ckpt}")
+        if ckpt and self.lookahead:
             from lookahead.picker import EnvPicker
             from train.evaluate import load_agent
 
@@ -96,32 +117,46 @@ class App:
                 pool = [txt]
                 break
             # 打ち切りは本物の対局と同じ（作業用の局が判断の数の既定の上限で先に引き分けにならないように）
-            self.picker = EnvPicker(load_agent(ckpt, "cpu"), pool, cap=dict(max_decisions=MAX_DECISIONS))
-            self.lookahead_label = " + 先読み"
-        self.probs = None   # 「AI の手」（人の局面で AI ならどう打つか）。AI の手と同じロックで方策を呼ぶ
-        _pr = getattr(self.pol.get(False), "probs", None)
+            picker = EnvPicker(load_agent(ckpt, "cpu"), pool, cap=dict(max_decisions=MAX_DECISIONS))
+        probs = value = None   # AI の手と同じロックで方策・価値ネットを呼ぶ
+        _pr = getattr(pol.get(False), "probs", None)
         if _pr is not None:
-            def _probs(o, m, _pr=_pr):
+            def probs(o, m, _pr=_pr):
                 with self.ai_lock:
                     return _pr(o, m)
-            self.probs = _probs
-        self.value = None   # 「局面の評価」（決定化した局面の価値の平均）
-        _vf = getattr(self.pol.get(False), "value", None)
+        _vf = getattr(pol.get(False), "value", None)
         if _vf is not None:
-            def _value(o, c, _vf=_vf):
+            def value(o, c, _vf=_vf):
                 with self.ai_lock:
                     return _vf(o, c)
-            self.value = _value
-        self.games: dict[str, Game] = {}
-        self.lock = threading.Lock()
-        self.rec_lock = threading.Lock()
+        return {"pol": pol, "picker": picker, "probs": probs, "value": value, "label": label}
 
-    def agent(self, greedy: bool, old: bool = False):
-        p = (self.pol_old if old else self.pol).get(greedy)
+    def model_key(self, *decks) -> str:
+        """対局のデッキから使う AI: どちらかのヒーローに対面ごとの重みがあればそのヒーロー、無ければ "main"。"""
+        for d in decks:
+            if d and d.get("hero") in self.hero_models:
+                return d["hero"]
+        return "main"
+
+    def probs_for(self, g):
+        k = g.meta.get("model", "main") if g is not None else "main"
+        return self.probs if k == "main" else self.hero_models[k]["probs"]
+
+    def value_for(self, g):
+        k = g.meta.get("model", "main") if g is not None else "main"
+        return self.value if k == "main" else self.hero_models[k]["value"]
+
+    def agent(self, greedy: bool, old: bool = False, model: str = "main"):
+        if model != "main":
+            hm = self.hero_models[model]
+            p, picker = hm["pol"].get(greedy), hm["picker"]
+            old = False
+        else:
+            p, picker = (self.pol_old if old else self.pol).get(greedy), self.picker
         if p is None:
             return None
-        if self.picker is not None and not greedy and not old:
-            pk = self.picker
+        if picker is not None and not greedy and not old:
+            pk = picker
 
             def run_env(o, m):   # 局面を受け取れない呼び出し元のため（ふだんは pick_env）
                 with self.ai_lock:
@@ -129,7 +164,11 @@ class App:
 
             def pick_env(env):
                 with self.ai_lock:
-                    return pk(env)
+                    try:
+                        return pk(env)
+                    except Exception as e:   # noqa: BLE001  先読みが失敗しても対局は止めない（素の方策で打つ）
+                        print(f"先読みが失敗したので素の方策で打つ: {type(e).__name__}: {e}", flush=True)
+                        return p(env.obs.copy(), env.mask.copy())
             run_env.uses_env = True
             run_env.pick_env = pick_env
             return run_env
@@ -146,21 +185,27 @@ class App:
         first = body.get("first", "random")
         human_first = random.random() < 0.5 if first == "random" else first == "human"
         greedy = bool(body.get("greedy"))
-        old = bool(body.get("old")) and bool(self.pol_old)
-        la = self.picker is not None and not greedy and not old
+        model = self.model_key(h, a)
+        old = bool(body.get("old")) and bool(self.pol_old) and model == "main"
+        if model == "main":
+            la = self.picker is not None and not greedy and not old
+            label = self.old_label if old else self.ckpt_label + (" + 先読み" if la else "")
+        else:
+            la = self.hero_models[model]["picker"] is not None and not greedy
+            label = self.hero_models[model]["label"] + (" + 先読み" if la else "")
         meta = {"human_deck": h["id"], "ai_deck": a["id"], "first_choice": first, "greedy": greedy, "old": old,
-                "ckpt": self.old_label if old else self.ckpt_label + (self.lookahead_label if la else ""), "lookahead": la}
+                "ckpt": label, "lookahead": la, "model": model}
         spect = bool(body.get("spectate"))
         if spect:   # 観戦（play/spectate.py）: 下 = 最新の AI（human_deck）、上 = 「相手」で選んだ AI（ai_deck）
-            meta.update(ckpt="観戦", labels={"0": self.ckpt_label + (self.lookahead_label if self.picker is not None and not greedy else ""),
-                                            "1": meta["ckpt"]})
+            lab0 = label if model != "main" else self.ckpt_label + (self.lookahead_label if self.picker is not None and not greedy else "")
+            meta.update(ckpt="観戦", labels={"0": lab0, "1": meta["ckpt"]})
         try:
             if spect:
                 from .spectate import SpectateGame
-                g = SpectateGame(h["path"], a["path"], human_first, agents=(self.agent(greedy), self.agent(greedy, old)),
-                                 seed=secrets.randbelow(1 << 30), meta=meta, value=self.value)
+                g = SpectateGame(h["path"], a["path"], human_first, agents=(self.agent(greedy, model=model), self.agent(greedy, old, model=model)),
+                                 seed=secrets.randbelow(1 << 30), meta=meta, value=self.value_for(None) if model == "main" else self.hero_models[model]["value"])
             else:
-                g = Game(h["path"], a["path"], human_first, agent=self.agent(greedy, old), seed=secrets.randbelow(1 << 30), meta=meta)
+                g = Game(h["path"], a["path"], human_first, agent=self.agent(greedy, old, model=model), seed=secrets.randbelow(1 << 30), meta=meta)
         except Exception as e:   # noqa: BLE001  画面にエラーを返す（接続を黙って切らない）
             return f"対局を始められなかった: {type(e).__name__}: {e}"
         with self.lock:
@@ -186,8 +231,9 @@ class App:
 
     def view(self, gid: str, g: Game) -> dict:
         """簡易画面の局面。「AI の手」を自動で出す設定なら、人の番で先に出しておく。"""
-        if gid in self.auto_hint and self.probs is not None:
-            g.hint(self.probs, log=False)
+        pr = self.probs_for(g)
+        if gid in self.auto_hint and pr is not None:
+            g.hint(pr, log=False)
         v = g.view()
         v["auto_hint"] = gid in self.auto_hint
         return v
@@ -341,7 +387,8 @@ def make_handler(app: App):
                     return self._send(200, f.read(), "text/html; charset=utf-8", sc + sc2)
             if u.path == "/api/decks":
                 return self._send(200, {"decks": [{k: d[k] for k in ("id", "name", "desc", "group")} for d in app.decks],
-                                        "ckpt": app.ckpt_label + app.lookahead_label, "old": app.old_label or None, "hint": app.probs is not None, "eval": app.value is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
+                                        "ckpt": app.ckpt_label + app.lookahead_label + "".join(
+                                            f"（{gravy_py_hero_name(h)} が入る対局は {m['label']}{' + 先読み' if m['picker'] is not None else ''}）" for h, m in app.hero_models.items()), "old": app.old_label or None, "hint": app.probs is not None, "eval": app.value is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
             if u.path == "/api/state":
                 g = app.games.get(gid)
                 return self._send(200, {"game": app.view(gid, g) if g else None}, set_cookie=sc + sc2)
@@ -380,10 +427,10 @@ def make_handler(app: App):
                     if "auto" in b:   # 自動で出す設定の切り替え
                         (app.auto_hint.add if b.get("auto") else app.auto_hint.discard)(gid)
                     else:
-                        _, err = g.hint(app.probs)
+                        _, err = g.hint(app.probs_for(g))
                     app.bridge(gid).bump()
                 elif u.path == "/api/eval":
-                    _, err = g.evaluate(app.value)
+                    _, err = g.evaluate(app.value_for(g))
                     app.bridge(gid).bump()
                 else:
                     return self._send(404, {"error": "not found"})
@@ -471,6 +518,10 @@ def main(argv=None):
     ap.add_argument("--ckpt-old", default=os.environ.get("GRAVY_CKPT_OLD") or None,
                     help="対局ごとに選べる古いチェックポイント（先読みなし）")
     ap.add_argument("--ckpt-old-label", "--label-old", dest="ckpt_old_label", default=os.environ.get("GRAVY_CKPT_OLD_LABEL", ""), help="古いチェックポイントの画面の名前")
+    ap.add_argument("--ckpt-hero", action="append", default=[x for x in [os.environ.get("GRAVY_CKPT_HERO")] if x],
+                    metavar="HERO=CKPT", help="対面ごとの AI: どちらかのデッキがこのヒーローの対局はこの重みで打つ（例 levia_shadowborn_abomination=levia.pt）")
+    ap.add_argument("--ckpt-hero-label", action="append", default=[x for x in [os.environ.get("GRAVY_CKPT_HERO_LABEL")] if x],
+                    metavar="HERO=LABEL", help="対面ごとの AI の画面の名前")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 7860)))
     ap.add_argument("--decks-extra", action="append", default=[], help="足すデッキのディレクトリ（推奨リストなど）")
@@ -480,7 +531,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     dirs = [os.path.join(HERE, "decks")] + a.decks_extra + [os.path.join(ROOT, "data", "decks", "mirror_1207")]
     app = App(a.ckpt, dirs, a.results, os.environ.get("PLAY_KEY") or None, a.ckpt_label, a.fe_dist,
-              lookahead=a.lookahead, ckpt_old=a.ckpt_old, old_label=a.ckpt_old_label)
+              lookahead=a.lookahead, ckpt_old=a.ckpt_old, old_label=a.ckpt_old_label,
+              ckpt_hero=dict(x.split("=", 1) for x in a.ckpt_hero), hero_label=dict(x.split("=", 1) for x in a.ckpt_hero_label))
     print(f"デッキ {len(app.decks)} 個、AI {app.ckpt_label}{app.lookahead_label}、http://{a.host}:{a.port}/", flush=True)
     ThreadingHTTPServer((a.host, a.port), make_handler(app)).serve_forever()
 

@@ -1,0 +1,37 @@
+{
+ "name": "Gravy 対 Levia の最良リスト（12-16 の探索: g41 −Loot the Hold 青 +Exorcism 赤、Levia の人間のリスト holdout 21 本に 54.1%）",
+ "hero": "gravy_bones_shipwrecked_looter",
+ "weapons": [],
+ "equip": [
+  "circlet_of_eternal_end",
+  "compass_of_sunken_depths",
+  "dead_threads",
+  "gold_baited_hook",
+  "quickdodge_flexors"
+ ],
+ "deck": {
+  "anka_drag_under_yellow": 3,
+  "avast_ye_blue": 3,
+  "back_alley_breakline_blue": 2,
+  "blood_in_the_water_red": 2,
+  "call_to_the_grave_blue": 3,
+  "chart_the_high_seas_blue": 3,
+  "chum_friendly_first_mate_yellow": 3,
+  "conqueror_of_the_high_seas_red": 3,
+  "exorcism_red": 3,
+  "fearless_confrontation_blue": 2,
+  "golden_tipple_blue": 3,
+  "jittery_bones_blue": 3,
+  "loan_shark_yellow": 2,
+  "murderous_rabble_blue": 3,
+  "oysten_heart_of_gold_yellow": 1,
+  "portside_exchange_blue": 3,
+  "prismatic_leyline_yellow": 3,
+  "riches_of_tropal_dhani_yellow": 1,
+  "riggermortis_yellow": 3,
+  "saltwater_swell_blue": 3,
+  "sawbones_dock_hand_yellow": 3,
+  "sunken_treasure_blue": 3,
+  "tip_the_barkeep_blue": 2
+ }
+}

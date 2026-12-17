@@ -20,6 +20,11 @@ python3 -m scripts.hf_space.deploy --user sakazaki-r --ckpt <.pt> --label "<名�
 - 「1 手戻す」は人の直前の手の前へ戻す（間の AI の手も消える）。山札の順は状態に入っているので、戻すと引いた札や AI の応じ方を
   見てからやり直せてしまう。強さを測るときは「戻さなかった局」の数字を見る（戦績で分けて数える）。
 - 相手の AI: 既定の AI のほかに、古いチェックポイントを 1 つ選べる（`--ckpt-old`、Space は deploy の `--ckpt-old`。先読みなし）。「AI の手」と「局面の評価」はどちらの相手でも最新の重みで出す。
+- Gravy 対 Levia: `--ckpt-hero levia_shadowborn_abomination=<重み>`（Space は deploy の `--ckpt-hero` と `--label-hero`）で、
+  どちらかのデッキが Levia の対局はその重み（Gravy 対 Levia の学習の重み。両方の席を学習しているので人はどちらのヒーローでもよい）が打つ。
+  「AI の手」「局面の評価」・観戦も同じ重み。「相手」の古い重みはミラー用なので、この対局では使わない。デッキは
+  `play/decks/gravy_vs_levia_best.json`（Gravy の最良リスト）と `play/decks/levia_l37.json`（Levia の人間のリスト l37）。
+  Levia の武器（Hexagore）は画面の武器の枠に出す。
 - デッキ: `play/decks/`（推奨リスト）と `data/decks/mirror_1207/`（人間のミラーのリスト）。先攻はランダム・あなた・AI から選ぶ。
 - 残すのは結果（勝ち負け・先攻・デッキ・戻した回数）だけ（`--results` の JSONL）。**対局の記録は学習に入れない**。
 - 裏向きの山札の一番上を選ぶ手は名前を伏せる（エンジンの正規化入力は照合用に本当の名前を入れるため）。
