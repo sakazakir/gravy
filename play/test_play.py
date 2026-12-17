@@ -667,3 +667,22 @@ def test_hero_model_routing(tmp_path, monkeypatch):
     assert app.new_game("b" * 32, {"human_deck": "decks/gravy_mirror_67.json", "ai_deck": "decks/gravy_mirror_67.json", "first": "ai"}) is None
     g2 = app.games["b" * 32]
     assert g2.meta["model"] == "main" and set(made) == {"main.pt"} and app.probs_for(g2) is app.probs
+
+
+def test_max_games_evicts_oldest(tmp_path, monkeypatch):
+    """同時に持つ対局は MAX_GAMES まで（鍵なしで公開したときの守り）。超えたら一番古い対局を消し、打ちかけなら「やめた」と数える。"""
+    import play.server as srv
+    monkeypatch.setattr(srv, "MAX_GAMES", 3)
+    app = App(None, [DECKS], str(tmp_path / "r.jsonl"), key=None)
+    ids = [d["id"] for d in app.decks]
+    for k in "abcd":
+        assert app.new_game(k * 32, {"human_deck": ids[0], "ai_deck": ids[1], "first": "human"}) is None
+        if k == "a":
+            g = app.games["a" * 32]
+            for _ in range(6):
+                v = g.view()
+                g.act(v["legal"][0]["index"], v["decisions"])
+    assert sorted(app.games) == ["b" * 32, "c" * 32, "d" * 32]
+    assert app.summary()["abandoned"] == 1
+    assert app.new_game("b" * 32, {"human_deck": ids[0], "ai_deck": ids[1], "first": "human"}) is None   # 同じ人の作り直しでは消えない
+    assert len(app.games) == 3 and "c" * 32 in app.games
