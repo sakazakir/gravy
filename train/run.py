@@ -586,8 +586,9 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
             ls = f" league={rec['league_score']:.3f}" if rec["league_score"] is not None else ""
             el = f" len={cst['avg_ep_len']:.0f} turns={cst['avg_turns']:.1f} trunc={cst['truncated']}" if cst["avg_ep_len"] else ""
             lrs = f" lr={lr_now:.2e}" if args.lr_end is not None else ""  # 下げている間だけ出す
+            evv = " ".join(f"{k}={ust[k]:.3f}" for k in ("ev_ret", "ev_outcome") if ust.get(k) is not None)
             print(f"it {it} {rec['steps_per_s']:,.0f} 手/s (env {rec['t_env']:.2f}s 推論 {rec['t_infer']:.2f}s "
-                  f"更新 {rec['t_update']:.2f}s) ent={ust['entropy']:.3f} kl={ust['kl']:.4f}{lrs} games={cst['games']}{el}{ls}{evs}",
+                  f"更新 {rec['t_update']:.2f}s) ent={ust['entropy']:.3f} kl={ust['kl']:.4f} {evv}{lrs} games={cst['games']}{el}{ls}{evs}",
                   file=sys.stderr)
         if stop_now:
             if not args.quiet:

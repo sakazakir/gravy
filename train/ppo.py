@@ -187,6 +187,38 @@ def compute_advantages(buf: RolloutBuffer, cfg: PPOConfig):
     return adv, ret
 
 
+def _explained_variance(target: torch.Tensor, pred: torch.Tensor) -> float:
+    """1 − Var(target − pred) / Var(target)。1 = 完全に当たる、0 = 平均を言うのと同じ、負 = 平均より悪い。
+    target の分散が 0（サンプルが 2 未満を含む）なら None（log.jsonl を厳密な JSON に保つため nan にしない）。"""
+    if target.numel() < 2:
+        return None
+    vt = float(target.var())
+    if not vt > 0:
+        return None
+    return 1.0 - float((target - pred).var()) / vt
+
+
+@torch.no_grad()
+def value_diagnostics(buf: RolloutBuffer, ret: torch.Tensor, cfg: PPOConfig) -> dict:
+    """critic の当たり具合（ログ専用。学習には使わない）。どちらも更新前の V（buf.value）と、学習に使うサンプル（learn=True）で測る。
+
+    - ev_ret: 価値の目標（GAE の収益 R = A + V）に対する explained variance。R は V 自身を含むので甘めに出る。
+    - ev_outcome: その判断の席から見た実際の終局の結果（勝ち +1・負け −1・引き分け draw_value）に対する値。
+      結果が分かるのは、このロールアウトの中で局が終わった判断だけ（γ=1・λ=1 の GAE は打ち切り値を使わずに終局の結果になる）。
+      その割合を outcome_frac に出す。"""
+    learn = buf.learn.view(-1)
+    v = buf.value.view(-1)
+    ev_ret = _explained_variance(ret.view(-1)[learn], v[learn])
+    a1 = two_seat_gae(buf.seat, buf.value, buf.done, buf.result, buf.last_seat, buf.last_value, 1.0, 1.0,
+                      draw_value=cfg.draw_value)
+    outcome = (a1 + buf.value).view(-1)
+    ended = (buf.done.long().flip(0).cumsum(0).flip(0) > 0).view(-1)  # 時刻 t 以降（t を含む）に、この窓の中で局が終わる
+    m = learn & ended
+    ev_out = _explained_variance(outcome[m], v[m])
+    frac = float(m.sum()) / max(int(learn.sum()), 1)
+    return dict(ev_ret=ev_ret, ev_outcome=ev_out, outcome_frac=frac)
+
+
 def ppo_update(agent: Agent, opt: torch.optim.Optimizer, buf: RolloutBuffer, adv, ret, cfg: PPOConfig) -> dict:
     """学習に使うサンプル（learn=True）だけで、全体で正規化した優位を使って cfg.epochs 回更新する。"""
     net = agent.net
@@ -203,6 +235,7 @@ def ppo_update(agent: Agent, opt: torch.optim.Optimizer, buf: RolloutBuffer, adv
     a_sel = A[idx_all]
     mean, std = a_sel.mean(), a_sel.std().clamp_min(1e-8)
     An = (A - mean) / std
+    vdiag = value_diagnostics(buf, ret, cfg)  # 更新の前の V で測る（ログだけ。損失・行動は変えない）
     sums = torch.zeros(6, device=buf.device)  # pg, v, ent, kl, clipfrac, 回数
     for _ in range(cfg.epochs):
         perm = idx_all[torch.randperm(M, device=buf.device)]
@@ -229,7 +262,7 @@ def ppo_update(agent: Agent, opt: torch.optim.Optimizer, buf: RolloutBuffer, adv
                 cf = ((ratio - 1).abs() > cfg.clip).float().mean()
                 sums += torch.stack([pg.detach(), vl.detach(), ent.detach(), kl, cf, torch.ones((), device=buf.device)])
     s = (sums[:5] / sums[5].clamp_min(1)).tolist()
-    return dict(loss_pg=s[0], loss_v=s[1], entropy=s[2], kl=s[3], clipfrac=s[4], samples=M, adv_std=float(std))
+    return dict(loss_pg=s[0], loss_v=s[1], entropy=s[2], kl=s[3], clipfrac=s[4], samples=M, adv_std=float(std), **vdiag)
 
 
 def make_optimizer(agent: Agent, cfg: PPOConfig):
