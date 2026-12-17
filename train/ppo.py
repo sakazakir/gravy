@@ -187,6 +187,47 @@ def compute_advantages(buf: RolloutBuffer, cfg: PPOConfig):
     return adv, ret
 
 
+def _masked_var(x: torch.Tensor, m: torch.Tensor, n: torch.Tensor) -> torch.Tensor:
+    """m が真の要素の不偏分散（n = m の数。同期しないようにテンソルのまま返す）。"""
+    mean = (x * m).sum() / n.clamp_min(1)
+    return ((x - mean).pow(2) * m).sum() / (n - 1).clamp_min(1)
+
+
+def _explained_variance(target: torch.Tensor, pred: torch.Tensor, m: torch.Tensor) -> list:
+    """1 − Var(target − pred) / Var(target)（m が真の要素で）を計算するための [n, Var(target), Var(target − pred)]。"""
+    mf = m.float()
+    n = mf.sum()
+    return [n, _masked_var(target, mf, n), _masked_var(target - pred, mf, n)]
+
+
+def _ev_value(n: float, vt: float, vr: float) -> float | None:
+    """1 = 完全に当たる、0 = 平均を言うのと同じ、負 = 平均より悪い。サンプルが 2 未満か target の分散が 0 なら None
+    （log.jsonl を厳密な JSON に保つため nan にしない）。"""
+    if n < 2 or not vt > 0:
+        return None
+    return 1.0 - vr / vt
+
+
+@torch.no_grad()
+def value_diagnostics(buf: RolloutBuffer, ret: torch.Tensor, cfg: PPOConfig) -> dict:
+    """critic の当たり具合（ログ専用。学習には使わない。buf も乱数も変えない）。compute_advantages の後・更新の前に呼ぶ。
+    どちらも更新前の V（buf.value）と、学習に使うサンプル（learn=True）で測る。GPU との同期は 1 回。
+
+    - ev_ret: 価値の目標（GAE の収益 R = A + V）に対する explained variance。R は V 自身を含むので甘めに出る。
+    - ev_outcome: その判断の席から見た実際の終局の結果（勝ち +1・負け −1・引き分け draw_value）に対する値。
+      結果が分かるのは、このロールアウトの中で局が終わった判断だけ（γ=1・λ=1 の GAE は打ち切り値を使わずに終局の結果になる）。
+      その割合を outcome_frac に出す。窓の中で終わる判断は局の終盤（当てやすい局面）に偏るので、局全体の値より高めに出る。"""
+    learn = buf.learn.view(-1)
+    v = buf.value.view(-1)
+    a1 = two_seat_gae(buf.seat, buf.value, buf.done, buf.result, buf.last_seat, buf.last_value, 1.0, 1.0,
+                      draw_value=cfg.draw_value)
+    outcome = (a1 + buf.value).view(-1)
+    ended = (buf.done.long().flip(0).cumsum(0).flip(0) > 0).view(-1)  # 時刻 t 以降（t を含む）に、この窓の中で局が終わる
+    st = torch.stack(_explained_variance(ret.view(-1), v, learn) + _explained_variance(outcome, v, learn & ended))
+    n_r, vt_r, vr_r, n_o, vt_o, vr_o = st.tolist()
+    return dict(ev_ret=_ev_value(n_r, vt_r, vr_r), ev_outcome=_ev_value(n_o, vt_o, vr_o), outcome_frac=n_o / max(n_r, 1.0))
+
+
 def ppo_update(agent: Agent, opt: torch.optim.Optimizer, buf: RolloutBuffer, adv, ret, cfg: PPOConfig) -> dict:
     """学習に使うサンプル（learn=True）だけで、全体で正規化した優位を使って cfg.epochs 回更新する。"""
     net = agent.net

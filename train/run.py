@@ -25,7 +25,7 @@ from .envs import action_table, add_cap_args, cap_kwargs, deck_card_names, deck_
 from .evaluate import RANDOM, play_match
 from .league import League
 from .model import Agent, net_from_config
-from .ppo import Collector, PPOConfig, RolloutBuffer, compute_advantages, make_optimizer, ppo_update
+from .ppo import Collector, PPOConfig, RolloutBuffer, compute_advantages, make_optimizer, ppo_update, value_diagnostics
 
 
 def build_parser():
@@ -507,6 +507,8 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
             col.compute_values()
         with tm("gae"):
             adv, ret = compute_advantages(buf, cfg)
+        with tm("vdiag"):
+            vdiag = value_diagnostics(buf, ret, cfg)  # 更新の前の V で測る（ログだけ。損失・行動は変えない）
         agent.net.train()
         lr_now = lr_at(args, it)
         for g in opt.param_groups:  # チェックポイントから読んだ最適化の状態の値より、引数（とその下げ方）を優先する
@@ -535,6 +537,7 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
             "t_rollout_other": parts["rollout_other"],
             "t_value": parts.get("value", 0.0),
             "t_gae": parts.get("gae", 0.0),
+            "t_vdiag": parts.get("vdiag", 0.0),
             "t_update": parts.get("update", 0.0),
             "t_eval": parts.get("eval", 0.0),
             "t_league": parts.get("league", 0.0),
@@ -554,6 +557,7 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
             "league_score": (cst["league_score"] / cst["league_games"]) if cst["league_games"] else None,
             "lr": lr_now,
             **ust,
+            **vdiag,
         }
         if dist is not None:
             rec.update(dist.stats(cst["deck_id"], cst["deck_res"]))
@@ -573,7 +577,8 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
         rec["t_ckpt"] = t_ck
         wall_all = time.perf_counter() - w0
         rec["wall"] = wall_all
-        measured = sum(rec[k] for k in ("t_env", "t_infer", "t_rollout_other", "t_value", "t_gae", "t_update", "t_eval",
+        measured = sum(rec[k] for k in ("t_env", "t_infer", "t_rollout_other", "t_value", "t_gae", "t_vdiag", "t_update",
+                                          "t_eval",
                                           "t_league", "t_decks", "t_ckpt"))
         rec["t_unaccounted"] = wall_all - measured
         if rec["t_unaccounted"] > max(args.warn_gap * wall_all, 0.05):
@@ -586,8 +591,9 @@ def train(args, explicit: set | frozenset = frozenset()) -> dict:
             ls = f" league={rec['league_score']:.3f}" if rec["league_score"] is not None else ""
             el = f" len={cst['avg_ep_len']:.0f} turns={cst['avg_turns']:.1f} trunc={cst['truncated']}" if cst["avg_ep_len"] else ""
             lrs = f" lr={lr_now:.2e}" if args.lr_end is not None else ""  # 下げている間だけ出す
+            evv = "".join(f" {k}={vdiag[k]:.3f}" for k in ("ev_ret", "ev_outcome") if vdiag[k] is not None)
             print(f"it {it} {rec['steps_per_s']:,.0f} 手/s (env {rec['t_env']:.2f}s 推論 {rec['t_infer']:.2f}s "
-                  f"更新 {rec['t_update']:.2f}s) ent={ust['entropy']:.3f} kl={ust['kl']:.4f}{lrs} games={cst['games']}{el}{ls}{evs}",
+                  f"更新 {rec['t_update']:.2f}s) ent={ust['entropy']:.3f} kl={ust['kl']:.4f}{evv}{lrs} games={cst['games']}{el}{ls}{evs}",
                   file=sys.stderr)
         if stop_now:
             if not args.quiet:
