@@ -32,13 +32,14 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "
         ".woff2": "font/woff2", ".woff": "font/woff", ".txt": "text/plain", ".mp3": "audio/mpeg", ".wav": "audio/wav"}
 FE_URL = "/game/play/1?playerID=1&authKey=local"
 
-
-def gravy_py_hero_name(hero: str) -> str:
-    """ヒーローの id の短い名前（levia_shadowborn_abomination → Levia）。"""
-    return hero.split("_")[0].capitalize()
 # Talishar の画面に足す CSS（FE のビルドは変えず、配る index.html に差し込む）。手札の札のラベル（「AI の手」の確率）は
 # 左右に 3dvh ずつ空けるので、スマホの幅では「100%」が「10…」に切れる。左右の余白を詰め、省略しない
 FE_STYLE = b"<style>[class*='_handCard_'] > [class^='_label_']{left:2px!important;right:2px!important;text-overflow:clip!important;padding:1px!important}</style>"
+
+
+def hero_short_name(hero: str) -> str:
+    """ヒーローの id の短い名前（levia_shadowborn_abomination → Levia）。"""
+    return hero.split("_")[0].capitalize()
 
 
 class App:
@@ -388,7 +389,7 @@ def make_handler(app: App):
             if u.path == "/api/decks":
                 return self._send(200, {"decks": [{k: d[k] for k in ("id", "name", "desc", "group")} for d in app.decks],
                                         "ckpt": app.ckpt_label + app.lookahead_label + "".join(
-                                            f"（{gravy_py_hero_name(h)} が入る対局は {m['label']}{' + 先読み' if m['picker'] is not None else ''}）" for h, m in app.hero_models.items()), "old": app.old_label or None, "hint": app.probs is not None, "eval": app.value is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
+                                            f"（{hero_short_name(h)} が入る対局は {m['label']}{' + 先読み' if m['picker'] is not None else ''}）" for h, m in app.hero_models.items()), "old": app.old_label or None, "hint": app.probs is not None, "eval": app.value is not None, "fe": FE_URL if app.fe_dist else None}, set_cookie=sc + sc2)
             if u.path == "/api/state":
                 g = app.games.get(gid)
                 return self._send(200, {"game": app.view(gid, g) if g else None}, set_cookie=sc + sc2)
