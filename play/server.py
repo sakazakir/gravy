@@ -225,6 +225,9 @@ class App:
                 v = self.games[k]
                 if v.over is None and len(v.log) > 5:
                     self._record(v, abandoned=True)
+                ob = self.bridges.get(k)
+                if ob is not None:   # 消した対局の画面の流れ（SSE）を起こす（「対局がない」を返して終わる）
+                    ob.bump()
                 del self.games[k]
                 self.bridges.pop(k, None)
                 self.last_new.pop(k, None)
@@ -257,7 +260,9 @@ class App:
         with self.lock:
             b = self.bridges.get(gid)
             if b is None:
-                b = self.bridges[gid] = Bridge(self, gid)
+                b = Bridge(self, gid)
+                if gid in self.games:   # 対局の無い id の橋渡しは残さない（鍵なしで要求を繰り返されても増えないように）
+                    self.bridges[gid] = b
             return b
 
     def _record(self, g: Game, abandoned: bool = False):
@@ -509,6 +514,8 @@ def make_handler(app: App):
                     self.wfile.write(b"data: " + json.dumps(st, ensure_ascii=False).encode() + b"\n\n")
                     self.wfile.flush()
                     first = False
+                    if "error" in st:   # 対局が無い（消えた）: 流れを閉じる（接続ごとのスレッドを残さない）
+                        return
                     while b.wait(ver, SSE_HEARTBEAT) == ver:
                         self.wfile.write(b"event: hb\ndata: {}\n\n")
                         self.wfile.flush()

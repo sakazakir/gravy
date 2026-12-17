@@ -101,6 +101,10 @@ def main(argv=None):
     api = HfApi(token=hf)
     space = f"{a.user}/{a.space}"
     exists = api.repo_exists(space, repo_type="space")
+    if a.no_key and os.environ.get("PLAY_KEY"):
+        print("注意: --no-key なので PLAY_KEY は使わない（鍵なしで公開）")
+    if not a.no_key and not os.environ.get("PLAY_KEY") and exists:
+        print("注意: PLAY_KEY が無いので Space の鍵は今のまま（鍵なしにした Space は鍵なしのまま。鍵を戻すなら PLAY_KEY を渡す）")
     key, made = (None if a.no_key else os.environ.get("PLAY_KEY")), False
     if not key and not exists and not a.no_key:
         key, made = secrets.token_urlsafe(18), True
