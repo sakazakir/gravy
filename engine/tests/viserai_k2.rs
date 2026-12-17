@@ -202,3 +202,57 @@ fn usurp_from_banish_after_usurp_has_buttons() {
     act(&mut g, Action::choose(levia_k2::Z_MYBANISH, USURP_THE_SHADOW_THRONE_BLUE));
     assert!(!legal(&g).is_empty(), "行き止まりにならない（phase {}）", phase_name(g.phase));
 }
+
+/// 決定化（探索用）: デッキを検索している途中（Become the Arknight の MYDECK の選択。選択肢はデッキの添字）に自分のデッキの
+/// 知らない部分を混ぜても、選択肢は同じカードを指したまま（付け直さないと本物の局面で合法な「このカードを選ぶ」が決定化した
+/// 世界で合法でなくなり、先読みが「候補が世界で合法でない」で止まった。12-17 の Viserai の先読み）。
+#[test]
+fn determinize_keeps_deck_search_choices() {
+    let mut s = viserai_side(&[], &[], &[]);
+    s.deck = (0..20).map(|i| if i % 5 == 2 { VANTOM_WRAITH_RED } else { VFILL }).collect();
+    let mut g0 = setup(s);
+    let n = g0.p[0].deck.len();
+    let pos: Vec<usize> = (0..n).filter(|&i| g0.p[0].deck.c[i] == VANTOM_WRAITH_RED).collect();
+    assert_eq!(pos.len(), 4);
+    g0.current = 0;
+    g0.phase = PH_MAYCHOOSEMZ;
+    g0.prompt_card = BECOME_THE_ARKNIGHT_BLUE;
+    g0.n_opts = 0;
+    for &i in &pos {
+        g0.opts[g0.n_opts as usize] = Opt::new(Z_MYDECK, i as u16);
+        g0.n_opts += 1;
+    }
+    let mut moved = 0;
+    for seed in 0..64u64 {
+        let mut g = g0.clone();
+        g.determinize(0, seed);
+        assert_eq!(g.n_opts as usize, pos.len());
+        let mut seen = std::collections::HashSet::new();
+        for o in &g.opts[..g.n_opts as usize] {
+            assert_eq!(o.zone(), Z_MYDECK);
+            assert!(seen.insert(o.idx()), "seed {seed}: 選択肢が同じ位置を 2 回指す");
+            assert_eq!(g.p[0].deck.c[o.idx() as usize], VANTOM_WRAITH_RED, "seed {seed}: 選択肢が別のカードを指す");
+        }
+        moved += (g.p[0].deck.as_slice() != g0.p[0].deck.as_slice()) as usize;
+    }
+    assert!(moved > 0, "決定化でデッキが一度も混ざらない（テストの前提）");
+}
+
+/// 位置そのものに意味がある選択肢（Jittery Bones の MYDECK-0 =「デッキの上を破壊」）は決定化で付け直さない
+/// （付け直すと本当の上のカードを追いかけて、viewer の知らない上のカードが先読みに漏れる。PR #35 レビュー）。
+#[test]
+fn determinize_keeps_deck_top_choice() {
+    let mut s = viserai_side(&[], &[], &[]);
+    s.deck = (0..20).map(|i| if i % 5 == 2 { VANTOM_WRAITH_RED } else { VFILL }).collect();
+    let mut g0 = setup(s);
+    g0.current = 0;
+    g0.phase = PH_MAYCHOOSEMZ;
+    g0.prompt_card = JITTERY_BONES_RED;
+    g0.n_opts = 1;
+    g0.opts[0] = Opt::new(Z_MYDECK, 0);
+    for seed in 0..64u64 {
+        let mut g = g0.clone();
+        g.determinize(0, seed);
+        assert_eq!((g.n_opts, g.opts[0].zone(), g.opts[0].idx()), (1, Z_MYDECK, 0), "seed {seed}: デッキの上の選択肢が動いた");
+    }
+}

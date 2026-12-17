@@ -340,26 +340,34 @@ impl Game {
         if a != b {
             return false;
         }
-        let old: [CardId; 80] = { let mut t = [0 as CardId; 80]; let n = d.len().min(80); t[..n].copy_from_slice(&d.c[..n]); t };
+        let old: [CardId; MAX_DECK] = { let mut t = [0 as CardId; MAX_DECK]; let n = d.len().min(MAX_DECK); t[..n].copy_from_slice(&d.c[..n]); t };
         d.c[..order.len()].copy_from_slice(order);
         // v3 C: 切り混ぜの直後に同じ手の中でデッキのカードを選ばせている（Become the Arknight: SHUFFLEDECK → MYDECK の選択）なら、
-        // 選択肢（デッキの添字）を新しい並びに付け直す。選択肢はカードで決まる検索の結果なので、同じカードの位置を昇順に取り直す
-        if self.current == p && self.n_opts > 0 && self.opts[..self.n_opts as usize].iter().all(|o| o.zone() == Z_MYDECK) {
-            let mut want = [0u8; crate::cards_gen::N_CARDS + 1];
-            for o in &self.opts[..self.n_opts as usize] {
-                want[old[o.idx() as usize] as usize] += 1;
-            }
-            let mut k = 0;
-            for i in 0..order.len() {
-                let c = order[i] as usize;
-                if want[c] > 0 && k < self.n_opts as usize {
-                    want[c] -= 1;
-                    self.opts[k] = Opt::new(Z_MYDECK, i as u16);
-                    k += 1;
-                }
+        // 選択肢（デッキの添字）を新しい並びに付け直す
+        self.remap_deck_opts(p, &old);
+        true
+    }
+
+    /// p がデッキのカードを選んでいる途中（選択肢が全部 MYDECK の添字）にデッキの並びが old から今の並びに変わったら、
+    /// 選択肢を新しい並びに付け直す。選択肢はカードで決まる検索の結果なので、同じカードの位置を昇順に取り直す。
+    fn remap_deck_opts(&mut self, p: u8, old: &[CardId; MAX_DECK]) {
+        if !(self.current == p && self.n_opts > 0 && self.opts[..self.n_opts as usize].iter().all(|o| o.zone() == Z_MYDECK)) {
+            return;
+        }
+        let mut want = [0u8; crate::cards_gen::N_CARDS + 1];
+        for o in &self.opts[..self.n_opts as usize] {
+            want[old[o.idx() as usize] as usize] += 1;
+        }
+        let d = &self.p[p as usize].deck;
+        let mut k = 0;
+        for i in 0..d.len() {
+            let c = d.c[i] as usize;
+            if want[c] > 0 && k < self.n_opts as usize {
+                want[c] -= 1;
+                self.opts[k] = Opt::new(Z_MYDECK, i as u16);
+                k += 1;
             }
         }
-        true
     }
 
     /// 決定化（探索用）: viewer から見えないカードを、既知情報（know.rs）を保ったまま無作為に並べ直す。
@@ -488,7 +496,15 @@ impl Game {
             let len = pl.deck.len();
             let lo = pl.kn.top_owner().min(len);
             let hi = (len - (pl.kn.bot_pub as usize).min(len)).max(lo);
+            let old: [CardId; MAX_DECK] = { let mut t = [0 as CardId; MAX_DECK]; let n = len.min(MAX_DECK); t[..n].copy_from_slice(&pl.deck.c[..n]); t };
             shuffle(&mut pl.deck.c[lo..hi], &mut rng);
+            // Become the Arknight でデッキを検索している途中（選択肢はカードで決まる検索の結果の添字）なら、選択肢を新しい並びに
+            // 付け直す（付け直さないと、本物の局面で合法な「このカードを選ぶ」手が決定化した世界で合法でなくなる）。
+            // 位置そのものに意味がある選択肢（Jittery Bones・Blood in the Water の MYDECK-0 =「デッキの上」）は付け直さない
+            // （付け直すと本当の上のカードを追いかけて、viewer の知らない情報が漏れる）
+            if self.prompt_card == crate::cards_gen::BECOME_THE_ARKNIGHT_BLUE {
+                self.remap_deck_opts(v as u8, &old);
+            }
         }
         // ゲームの中の乱数（この後の切り混ぜに使う）も引き直す。本当の局の乱数のままだと、先読みの中の切り混ぜが本当の並べ替えと
         // 同じになり、切り混ぜの前に位置が分かっていた札の本当の行き先（= 本当に引く札）が漏れる。
