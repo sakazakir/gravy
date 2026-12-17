@@ -7,6 +7,7 @@
 python3 pyenv/build.py                                    # gravy_py を作る（初回）
 python3 -m play --ckpt runs/x/ckpt_037000.pt --fe-dist ../iar-simu/play/talishar_fe/dist   # http://localhost:7860/
 PLAY_KEY=<16 文字以上> python3 -m play --ckpt ...          # 鍵あり（最初に ?k=<鍵> で開く）
+# 鍵なし: PLAY_KEY を渡さない（Space は deploy の --no-key）。URL を知っていれば誰でも遊べる。同時の対局は GRAVY_MAX_GAMES（既定 40）まで（超えたら始めた時刻の古い対局から消える。荒らしは防げない。戦績には誰の対局も入る）
 python3 -m pytest -q play                                 # テスト（AI は無作為、数秒）
 python3 -m scripts.hf_space.deploy --user sakazaki-r --ckpt <.pt> --label "<名前>" --fe ../iar-simu/play/talishar_fe   # Space（gravy-play）へ
 ```

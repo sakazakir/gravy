@@ -8,6 +8,7 @@
   README.md だけ）。コードは `git archive <commit>` を同じ非公開のモデルのリポジトリの <space>/src_<sha>.tar.gz に上げ、
   Space は起動のたびに実行時の secret HF_TOKEN でコードと重みを取り、エンジンをその場でビルドする。
 - secret: HF_TOKEN（iar-ckpt を読む。HF_SPACE_TOKEN があればそれ）、PLAY_KEY（遊ぶ人の鍵、16 文字以上）。
+  `--no-key` は鍵なし（URL を知っていれば誰でも遊べる）: Space の PLAY_KEY を消す。戻すときは PLAY_KEY を渡してもう一度打つ。
   PLAY_KEY を渡さなければ、初回だけ作って 1 回表示する（HF の secret は後から読めない）。トークンの値は表示しない。
 - もう一度打つと作り直す（進行中の対局と戦績は消える）。
 """
@@ -63,6 +64,7 @@ def main(argv=None):
     ap.add_argument("--ckpt-hero", default=None, metavar="HERO=CKPT",
                     help="対面ごとの AI: どちらかのデッキがこのヒーローの対局はこの重み（例 levia_shadowborn_abomination=ckpt_034555.pt）")
     ap.add_argument("--label-hero", default="", help="対面ごとの AI の画面の名前")
+    ap.add_argument("--no-key", action="store_true", help="鍵なしで公開する（Space の PLAY_KEY を消す）")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     root = os.path.dirname(os.path.dirname(HERE))   # リポジトリの根（git archive をサブディレクトリだけにしない）
@@ -99,8 +101,12 @@ def main(argv=None):
     api = HfApi(token=hf)
     space = f"{a.user}/{a.space}"
     exists = api.repo_exists(space, repo_type="space")
-    key, made = os.environ.get("PLAY_KEY"), False
-    if not key and not exists:
+    if a.no_key and os.environ.get("PLAY_KEY"):
+        print("注意: --no-key なので PLAY_KEY は使わない（鍵なしで公開）")
+    if not a.no_key and not os.environ.get("PLAY_KEY") and exists:
+        print("注意: PLAY_KEY が無いので Space の鍵は今のまま（鍵なしにした Space は鍵なしのまま。鍵を戻すなら PLAY_KEY を渡す）")
+    key, made = (None if a.no_key else os.environ.get("PLAY_KEY")), False
+    if not key and not exists and not a.no_key:
         key, made = secrets.token_urlsafe(18), True
     if key and len(key) < 16:
         raise SystemExit("PLAY_KEY は 16 文字以上")
@@ -132,6 +138,12 @@ def main(argv=None):
     for k, v in {"HF_TOKEN": os.environ.get("HF_SPACE_TOKEN") or hf, "PLAY_KEY": key}.items():
         if v:
             api.add_space_secret(space, k, v)
+    if a.no_key:
+        try:
+            api.delete_space_secret(space, "PLAY_KEY")
+            print("鍵（PLAY_KEY）を消した: 鍵なしで公開")
+        except Exception:   # noqa: BLE001  無ければそのまま
+            pass
     try:   # 前の版で入れた GitHub のトークンは要らない
         api.delete_space_secret(space, "GITHUB_TOKEN")
     except Exception:   # noqa: BLE001  無ければそのまま
