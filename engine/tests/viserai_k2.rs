@@ -156,3 +156,49 @@ fn playable_from_banish() {
     assert_eq!(gravy_engine::cards::play_cost(&g, ENSHRINE_SIN_RED, F_BANISH, 0), 1);
     let _ = viserai::num_runechants;
 }
+
+/// 合法手 0 の回帰（学習 vast-66275029、PR 33）: 追放に Enshrine Sin が 2 枚、Gate の窓（E_GATE、uid = 位置 | 長さ << 8）に入るのは 1 枚だけ。
+/// 資源も手札も無いので Gate の方（コスト 0）だけ出せる（Pay_resources は +1、IARCards.php:8285-8297）。並びは両方を見る（レビュー 重大1・2）。
+fn enshrine_gate_one(gate_pos: usize) {
+    let mut g = setup(viserai_side(&[], &[ENSHRINE_SIN_RED, ENSHRINE_SIN_RED], &[]));
+    g.add_effect(levia_k2::E_GATE, 0, gate_pos as u16 | 1 << 8);
+    for pos in 0..2 {
+        assert_eq!(levia_k2::banish_pos_ok(&g, 0, pos), pos == gate_pos, "位置 {pos}");
+    }
+    let plays: Vec<Action> = legal(&g).into_iter().filter(|a| a.card() == ENSHRINE_SIN_RED && matches!(a.kind(), A_CHOOSE | A_ALT)).collect();
+    assert_eq!(plays.len(), 1, "Gate の窓の 1 枚だけ: {:?}", plays.iter().map(|a| (a.kind(), a.arg())).collect::<Vec<_>>());
+    act(&mut g, plays[0]);
+    for _ in 0..4 {
+        resolve(&mut g);
+        let l = legal(&g);
+        assert!(!l.is_empty(), "行き止まりにならない（phase {}）", phase_name(g.phase));
+        if g.phase != PH_BUTTON {
+            break;
+        }
+        g.step(l[0]); // 許可のボタン（払える Gate だけ）
+    }
+    assert!(!g.has_effect(levia_k2::E_GATE, 0), "Gate の許可で出た");
+    assert_eq!(g.p[0].banish.len(), 1);
+}
+
+#[test]
+fn enshrine_two_copies_gate_first() {
+    enshrine_gate_one(0);
+}
+
+#[test]
+fn enshrine_two_copies_gate_second() {
+    enshrine_gate_one(1);
+}
+
+/// 合法手 0 の回帰（PR 33）: このターンに Usurp していれば Usurp the Shadow Throne は追放から Pay_resources で出せて、コストは 13 - 6 = 7
+/// （IARCards.php:2234-2242）。許可のボタンも 7 で払えるかを見る（印刷の 13 で見てボタンが全部消えていた）。
+#[test]
+fn usurp_from_banish_after_usurp_has_buttons() {
+    let mut g = setup(viserai_side(&[SHADOW_OF_URSUR_BLUE; 3], &[USURP_THE_SHADOW_THRONE_BLUE], &[]));
+    g.p[0].usurps = 1;
+    g.add_effect(levia_k2::E_GATE, 0, 1 << 8); // Gate の窓にも入れて、許可のボタン（Gate・Pay_resources）を出す
+    assert!(levia_k2::banish_pos_ok(&g, 0, 0));
+    act(&mut g, Action::choose(levia_k2::Z_MYBANISH, USURP_THE_SHADOW_THRONE_BLUE));
+    assert!(!legal(&g).is_empty(), "行き止まりにならない（phase {}）", phase_name(g.phase));
+}

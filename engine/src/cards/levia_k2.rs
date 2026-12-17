@@ -380,8 +380,10 @@ pub fn banish_moves(g: &Game, p: u8, phase: u8, main_ok: bool, strict: bool, sho
         if !ok.has(c) {
             continue;
         }
+        // 組の番号は banish_play_pos と同じく全部の位置で振る（払えない位置を飛ばすと、手の番号と出る位置がずれる。PR 33 レビュー 重大1）。
+        // 組の鍵に Gate・Horror の窓が入るので、同じ組なら払えるかも同じ
         let (v, new) = vs.add(c, banish_class(g, p, pos));
-        if new {
+        if new && (!strict || (shortcut && super::is_shortcut_action_g(g, c, F_BANISH)) || banish_pos_ok(g, p, pos)) {
             if let Some(a) = variant_action(v, c, Action::choose(Z_MYBANISH, c)) {
                 out.push(a);
             }
@@ -487,19 +489,42 @@ pub fn remove_played_from_banish(g: &mut Game, card: CardId, idx: u8) {
     }
 }
 
+/// 追放のカード c を許可 mode でプレイしたとき払えるか（PH_BUTTON の合法手と、追放からのプレイの手の両方で使う）。
+/// 払えない許可は行き止まり（Rune Gate 以外は印刷のコストを払う。v3: Rune Gate があると払えなくても追放から出せる。記録 g1311 #158）
+pub fn banish_mode_ok(g: &Game, p: u8, c: CardId, mode: u8) -> bool {
+    if mode == MODE_RUNEGATE {
+        return true;
+    }
+    // v3 G: Usurp the Shadow Throne はこのターンに Usurp していればコスト -6（SelfCostModifier、IARCards.php:2234-2237）。
+    // 印刷のコストで見ると、プレイの手では払えるのに許可が全部消えて合法手が 0 になる（学習 vast-66275029 の 336 反復目で停止）
+    // 他のカードも SelfCostModifier 込み（Arknight Descendancy は Runechant の数だけ安い。記録 rec_c2 g3107 #94）。Enshrine Sin だけは
+    // play_cost が前のプレイの許可（k2_ban_mode）を読むので印刷のコストから
+    let mut cost = if c == ENSHRINE_SIN_RED { ci(c).cost } else { super::play_cost(g, c, F_BANISH, 0) };
+    // v3 C: Enshrine Sin は Gate でなければコスト +1（IARCards.php:8285-8297。記録 g3200 #78）。前からの判定どおり Pay_resources の許可だけで見る
+    // （Horror の許可でも +1 にすると記録 rec_c2・rec_c3 の 1 局ずつがずれた）
+    if c == ENSHRINE_SIN_RED && mode == MODE_PAY && g.feat & FT_VISERAI != 0 {
+        cost += 1;
+    }
+    cost -= if g.feat & FT_LEVIA != 0 { levia::cost_reduction(g, p, c, F_BANISH) } else { 0 };
+    super::affordable(g, p, cost, 0)
+}
+
+/// 追放の位置 pos のカードを、どれかの許可で払ってプレイできるか（許可は位置ごとに違う。同じ名前の Enshrine Sin の一方だけ Gate の窓に
+/// 入っているとき、カードごとの判定では払えない方も出てしまい、支払いで合法手が 0 になった。無作為対局で再現）。
+pub fn banish_pos_ok(g: &Game, p: u8, pos: usize) -> bool {
+    let m = banish_modes(g, p, pos);
+    let c = g.p[p as usize].banish.c[pos];
+    (0..MODE_NAMES.len() as u8).any(|k| m & 1 << k != 0 && banish_mode_ok(g, p, c, k))
+}
+
 /// PH_BUTTON の合法手（許可のボタン）。K2 の選択肢でなければ false。
 pub fn legal_modes(g: &Game, out: &mut ActionList) -> bool {
     if g.n_opts == 0 || g.opts[0].zone() != Z_K2_MISC {
         return false;
     }
-    // 払えない許可は行き止まり（Rune Gate 以外は印刷のコストを払う。v3: Rune Gate があると払えなくても追放から出せる。記録 g1311 #158）
     let (p, c) = (g.current, g.pend_card);
-    let cost = ci(c).cost - if g.feat & FT_LEVIA != 0 { levia::cost_reduction(g, p, c, F_BANISH) } else { 0 };
     for o in &g.opts[..g.n_opts as usize] {
-        // v3 C: Pay_resources で払えないなら行き止まり（Enshrine Sin は Gate でなければコスト +1。記録 g3200 #78）
-        if (o.idx() as u8 != MODE_RUNEGATE && !super::affordable(g, p, cost, 0))
-            || (o.idx() == MODE_PAY as u16 && g.feat & FT_VISERAI != 0 && !super::viserai_k2::pay_mode_affordable(g))
-        {
+        if !banish_mode_ok(g, p, c, o.idx() as u8) {
             continue;
         }
         out.push(Action::choose(Z_K2_MISC, o.idx() as CardId));
